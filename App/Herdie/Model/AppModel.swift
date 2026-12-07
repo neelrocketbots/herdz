@@ -163,6 +163,7 @@ final class AppModel {
             approve: { [weak self] t, d, id, pending in
                 try await Self.actions(self).approve(terminal: t, decision: d, expectedToolUseID: id, currentPending: pending)
             },
+            markSeen: { [weak self] t in try await Self.terminalActions(self).markSeen(t) },
             cache: transcriptCache,
             files: FilePreviewDeps(
                 source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
@@ -174,6 +175,52 @@ final class AppModel {
     private static func actions(_ model: AppModel?) async throws -> AgentActions {
         guard let client = await model?.connection?.requests else { throw ActionError.offline }
         return AgentActions(client: client)
+    }
+
+    /// Previews and tests replace the live deps.
+    @ObservationIgnored var terminalDepsOverride: TerminalDeps?
+
+    var terminalDeps: TerminalDeps { terminalDepsOverride ?? liveTerminalDeps() }
+
+    /// Reads the connection when each call runs, like `chatDeps()`. Placement follows the plan 3 spike.
+    private func liveTerminalDeps() -> TerminalDeps {
+        TerminalDeps(
+            screen: { [weak self] t, history in try await Self.terminalActions(self).screen(t, history: history) },
+            send: { [weak self] t, text in try await Self.terminalActions(self).send(t, text: text) },
+            keys: { [weak self] t, keys in try await Self.terminalActions(self).keys(t, keys) },
+            interrupt: { [weak self] t in try await Self.terminalActions(self).interrupt(t) },
+            close: { [weak self] t in try await Self.terminalActions(self).close(t) },
+            restart: { [weak self] t in
+                do { _ = try await Self.layoutActions(self).restart(t, recipe: LayoutCapabilities.newTerminal) }
+                catch let RestartError.partial(newAddress, underlying) {
+                    // The new terminal is running; name it so the user can find it.
+                    throw ActionError.other("Started \(newAddress), but: \(underlying.terminalMessage)")
+                }
+            },
+            newTerminal: { [weak self] request in
+                _ = try await Self.layoutActions(self).newTerminal(request, recipe: LayoutCapabilities.newTerminal)
+            },
+            newTab: { [weak self] space, folder in
+                try await Self.layoutActions(self).createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
+            },
+            newSpace: { [weak self] folder in
+                _ = try await Self.layoutActions(self).createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
+            },
+            folderExists: { [weak self] path in try await Self.layoutActions(self).folderExists(path) }
+        )
+    }
+
+    private static func requestClient(_ model: AppModel?) async throws -> HCClient {
+        guard let client = await model?.connection?.requests else { throw ActionError.offline }
+        return client
+    }
+
+    private static func terminalActions(_ model: AppModel?) async throws -> TerminalActions {
+        TerminalActions(client: try await requestClient(model))
+    }
+
+    private static func layoutActions(_ model: AppModel?) async throws -> LayoutActions {
+        LayoutActions(client: try await requestClient(model))
     }
 
     /// The saved config for this target, or a new one (added and made current). Never duplicates per target.

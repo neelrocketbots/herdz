@@ -8,6 +8,8 @@ struct ChatDeps: Sendable {
     var send: @Sendable (String, String) async throws -> Void
     var stop: @Sendable (String) async throws -> String
     var approve: @Sendable (String, ApprovalDecision, String?, @Sendable () async throws -> String?) async throws -> Void
+    /// Sets Herdr's shared `herdr.seen` to the terminal's turn (best effort).
+    var markSeen: @Sendable (Terminal) async throws -> Void = { _ in }
     /// Saved transcripts, so a reopened chat shows at once. Nil: no cache.
     var cache: TranscriptCache? = nil
     /// File preview access; nil where previews aren't available.
@@ -368,12 +370,20 @@ final class ChatModel {
     /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.
     func clearApproveError() { approveError = nil }
 
+    /// An open chat means the user has seen this turn: tell Herdr, so the Mac and the Inbox agree.
+    /// No call when `herdr.seen` already says this turn; a failed write is retried at the next turn.
+    func markSeen() async {
+        guard let t = terminal, TerminalCalls.markSeen(t) != nil else { return }
+        try? await deps.markSeen(t)
+    }
+
     /// While on screen: refresh when the terminal's turn, status or process changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {
         activeRuns += 1
         // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()
+        await markSeen()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.followChanges() }
             group.addTask { await self.poll() }
@@ -413,6 +423,7 @@ final class ChatModel {
             let old = agent
             if state != agent { agent = state }
             if state.needsRefresh(since: old) { await refresh() }
+            if state != old { await markSeen() }
         }
     }
 
