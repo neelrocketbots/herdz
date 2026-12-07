@@ -86,7 +86,17 @@ final class ChatModel {
         self.terminalID = terminalID; self.store = store; self.deps = deps
         reader = TranscriptReader(source: deps.source)
         agent = ChatAgentState(store.terminal(terminalID))
+        if let runner = deps.files?.runner {
+            pastedImages = PastedImageLoader { [weak self] uuid in
+                // The current session's file: messages of an earlier session (before /clear) aren't in it, and show as unreadable.
+                guard let path = await self?.session?.transcriptPath else { throw PastedImages.LoadError.unreadable }
+                return try await PastedImageFetcher(runner: runner).blocks(uuid: uuid, path: path)
+            }
+        }
     }
+
+    /// Images pasted into user messages, read from the transcript when shown. Nil without file access.
+    @ObservationIgnored private(set) var pastedImages: PastedImageLoader?
 
     /// The live terminal from the store. For the model's own reads only: a view reading this re-renders on every event.
     var terminal: Terminal? { store.terminal(terminalID) }

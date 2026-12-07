@@ -29,10 +29,10 @@ struct ChatItemRow: View {
     @Environment(\.githubRepo) private var repo
     var body: some View {
         switch item {
-        case .user(_, let text, let images):
+        case .user(let id, let text, let images):
             HStack { Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: 4) {
-                    if images > 0 { Label("\(images) photo\(images == 1 ? "" : "s")", systemImage: "photo").font(.caption).foregroundStyle(.secondary) }
+                    if images > 0 { PastedImageStrip(uuid: id, count: images) }
                     if !text.isEmpty { LinkedText(text: text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
                 }
             }

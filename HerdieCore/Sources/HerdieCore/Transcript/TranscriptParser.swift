@@ -87,7 +87,9 @@ public enum TranscriptParser {
             }
         }
         if !plain.isEmpty || images > 0 {
-            out.append(.user(uuid: uuid, text: preview(plain.joined(separator: "\n")), imageCount: images))
+            // With images, the bubble shows them in place of Claude Code's `[Image #N]` markers.
+            let text = plain.joined(separator: "\n")
+            out.append(.user(uuid: uuid, text: preview(images > 0 ? PastedImages.stripPlaceholders(text) : text), imageCount: images))
         }
         return out
     }
