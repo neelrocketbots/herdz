@@ -27,6 +27,8 @@ final class AgentBanners {
         guard let old = last else { return }
         for alert in AgentAlerts.changes(from: old, to: snapshot, excluding: visibleChatID) {
             guard let n = names(alert.address) else { continue }
+            // A showing blocked banner is not replaced by a finished one.
+            if case .blocked? = current?.alert, case .finished = alert { return }
             current = Banner(alert: alert, heading: n.heading, title: n.title)
             return
         }
@@ -54,6 +56,7 @@ struct AgentBannerOverlay: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let banners = app.banners
@@ -75,24 +78,26 @@ struct AgentBannerOverlay: View {
                     try? await Task.sleep(for: voiceOver ? .seconds(10) : .seconds(4))
                     if !Task.isCancelled { banners.dismiss(banner.id) }
                 }
-                .haptic(Self.feedback(banner.alert), trigger: banner.id)
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy, value: banners.current?.id)
+        // On the always-present container so the first banner fires too.
+        .haptic(banners.current.map { Self.feedback($0.alert) } ?? .success, trigger: banners.current?.id) { _, new in new != nil }
     }
 
     private func content(_ banner: AgentBanners.Banner) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: Self.symbol(banner.alert)).foregroundStyle(Self.tint(banner.alert)).font(.title3)
+            Image(systemName: Self.symbol(banner.alert)).foregroundStyle(Self.tint(banner.alert)).font(.title3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(banner.heading).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if !banner.title.isEmpty { Text(banner.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                Text(banner.heading).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                if !banner.title.isEmpty { Text(banner.title).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 44)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
+        .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.75)).interactive(), in: .rect(cornerRadius: 20))
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
     static func word(_ alert: AgentAlert) -> String { if case .blocked = alert { "Needs you" } else { "Done" } }

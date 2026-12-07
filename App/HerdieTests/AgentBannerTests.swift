@@ -50,3 +50,11 @@ import Testing
     b.observe(["t1": AlertWatch(state: "blocked", turn: 1)], names: { _ in ("web", "x") })
     #expect(b.current?.alert == .blocked("t1"))
 }
+
+@MainActor @Test func finishedDoesNotReplaceBlocked() {
+    let b = AgentBanners()
+    b.observe(["t1": AlertWatch(state: "working", turn: 1), "t2": AlertWatch(state: "working", turn: 1)], names: { _ in nil })
+    b.observe(["t1": AlertWatch(state: "blocked", turn: 1), "t2": AlertWatch(state: "working", turn: 1)], names: { _ in ("web", "") })
+    b.observe(["t1": AlertWatch(state: "blocked", turn: 1), "t2": AlertWatch(state: "done", turn: 1)], names: { _ in ("web", "") })
+    #expect(b.current?.alert == .blocked("t1"))
+}

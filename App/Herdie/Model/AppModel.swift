@@ -14,6 +14,7 @@ final class AppModel {
     let preferences: Preferences
     /// Banners for other agents; follows the store from the first connection on.
     let banners = AgentBanners()
+    /// Lives for the app's lifetime: started once, never cancelled.
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     private(set) var connection: ConnectionController?
     /// What screens show for the link to the Mac.

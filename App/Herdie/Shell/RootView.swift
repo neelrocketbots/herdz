@@ -8,6 +8,7 @@ struct RootView: View {
     @State private var spacesPath: [Route] = []
 
     var body: some View {
+        ZStack(alignment: .top) {
         TabView(selection: $tab) {
             SwiftUI.Tab("Inbox", systemImage: "tray", value: RootTab.inbox) {
                 NavigationStack(path: $inboxPath) { InboxView().routeDestinations(path: inboxPath) }
@@ -16,7 +17,8 @@ struct RootView: View {
                 NavigationStack(path: $spacesPath) { SpacesView().routeDestinations(path: spacesPath) }
             }
         }
-        .overlay(alignment: .top) { AgentBannerOverlay() }
+        AgentBannerOverlay()
+        }
         .onChange(of: model.navigationRequest) { _, request in
             guard let request else { return }
             let next = RootNavigation.apply(request, to: .init(tab: tab, inbox: inboxPath, spaces: spacesPath))
