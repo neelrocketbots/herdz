@@ -16,3 +16,8 @@ import Testing
     #expect(Contrast.ratio(Palette.codeComment, Palette.codeBackground) >= 4.5)
     #expect(Contrast.ratio(Palette.codeLineNumber, Palette.codeBackground) >= 4.5)
 }
+
+@Test func lineNumbersAndCommentsPassAAOnAMarkedLine() {
+    #expect(Contrast.ratio(Palette.codeLineNumber, Palette.codeMarkedLine) >= 4.5)
+    #expect(Contrast.ratio(Palette.codeComment, Palette.codeMarkedLine) >= 4.5)
+}

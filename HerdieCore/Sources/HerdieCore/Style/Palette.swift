@@ -14,7 +14,9 @@ public enum Palette {
     /// Code comments and line numbers on the code background (white at 9% over black, about #171717).
     public static let codeBackground: UInt32 = 0x171717
     public static let codeComment: UInt32 = 0x8B93A1
-    public static let codeLineNumber: UInt32 = 0x7A808A
+    public static let codeLineNumber: UInt32 = 0x9399A3
+    /// A marked line in the file preview: green at 10% over the code background (about #1C2B25).
+    public static let codeMarkedLine: UInt32 = 0x1C2B25
 }
 
 /// WCAG 2 contrast.
