@@ -153,7 +153,7 @@ final class ChatModel {
 
     /// `refreshSubagents`, but a failed read throws (the approval re-check must not trust an old snapshot).
     private func readSubagents(tails: SubagentTracker.Tails) async throws {
-        guard let tracker, let session else { return }
+        guard let tracker, let session else { throw ActionError.promptChanged }
         let linked = Set(transcript.items.compactMap { item -> String? in
             guard case .tool(let call) = item, Transcript.subagentTools.contains(call.name), let text = call.result?.text else { return nil }
             return SubagentPaths.agentID(inResult: text)

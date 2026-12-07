@@ -187,6 +187,26 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
     #expect(m.pendingApproval == nil)
 }
 
+@MainActor @Test func recheckWithoutALiveTrackerTypesNoKeys() async throws {
+    let src = MemorySource()
+    src.set(path, toolUse("m1", [("toolu_agent", "Agent")], usage: true))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: terminalJSON(state: "blocked"))])
+    let capture = Capture()
+    let deps = ChatDeps(
+        locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
+        source: src, send: { _, _ in }, stop: { _ in "" },
+        approve: { _, _, expected, pending in
+            capture.expected = .some(expected.toolUseID)
+            capture.recheck = .some(try await pending(expected.prompt ?? PromptStamp(statusMs: nil, msg: nil)))
+        })
+    let m = ChatModel(terminalID: "t1", store: store, deps: deps)
+    await m.refresh()
+    #expect(await m.approve(.yes) == false)
+    #expect(capture.expected != nil)    // the approval reached its re-check
+    #expect(capture.recheck == .none)   // no tracker: the re-check threw, so no keys
+}
+
 @MainActor @Test func recheckThatCannotReadTheSubagentTypesNoKeys() async throws {
     let src = MemorySource()
     let runner = StatusRunner()
