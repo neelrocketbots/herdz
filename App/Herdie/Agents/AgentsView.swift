@@ -54,7 +54,7 @@ struct AgentsView: View {
                 // The mapped copy ("Can't reach Mac. Is Tailscale on?", "Remote Login is off.", …), verbatim.
                 if let lastError { Text(lastError.message).foregroundStyle(.secondary) }
             }
-            .font(.caption).padding(.vertical, 4).frame(maxWidth: .infinity).background(.orange.opacity(0.25))
+            .font(.caption).padding(.vertical, 4).frame(maxWidth: .infinity).background(.orange.opacity(0.25), ignoresSafeAreaEdges: [])
         }
     }
 
