@@ -53,3 +53,33 @@ private func records(_ name: String) throws -> [TranscriptRecord] {
     #expect(text.count < 4_100)
     #expect(text.hasSuffix("… 2996000 more characters"))
 }
+
+@Test func previewKeepsMultibyteTextUnderTheCharacterLimit() {
+    let text = String(repeating: "é", count: 3_000)   // 6000 UTF-8 bytes, 3000 characters
+    #expect(TranscriptParser.preview(text) == text)
+    let over = String(repeating: "é", count: 4_005)
+    let cut = TranscriptParser.preview(over)
+    #expect(cut.hasPrefix(String(repeating: "é", count: 4_000) + "\n"))
+    #expect(cut.hasSuffix("… 5 more characters"))
+}
+
+@Test func compactSummaryStringContentIsTruncated() {
+    let big = String(repeating: "x", count: 10_000)
+    let line = #"{"type":"user","uuid":"c","isCompactSummary":true,"message":{"content":""# + big + #""}}"#
+    guard case .compactSummary(_, let text) = TranscriptParser.parse(line: line).first else { Issue.record("no summary"); return }
+    #expect(text.count < 4_100)
+}
+
+@Test func recordsWithoutUUIDGetStableDistinctIDs() {
+    let a = #"{"type":"user","message":{"content":"first"}}"#
+    let b = #"{"type":"user","message":{"content":"second"}}"#
+    #expect(TranscriptParser.parse(line: a) == TranscriptParser.parse(line: a))
+    var t = Transcript()
+    t.append(TranscriptParser.parse(line: a) + TranscriptParser.parse(line: b))
+    #expect(t.items.count == 2)
+    let x = #"{"type":"assistant","message":{"content":[{"type":"text","text":"one"}]}}"#
+    let y = #"{"type":"assistant","message":{"content":[{"type":"text","text":"two"}]}}"#
+    var t2 = Transcript()
+    t2.append(TranscriptParser.parse(line: x) + TranscriptParser.parse(line: y))
+    #expect(t2.items.count == 2)
+}
