@@ -44,6 +44,7 @@ struct AttachmentStrip: View {
             Button { model.removeAttachment(a.id) } label: {
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .black.opacity(0.7)).font(.title3)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.plain)
