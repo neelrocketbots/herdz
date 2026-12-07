@@ -47,7 +47,7 @@ public enum Inbox {
             let location = layout.location(of: t)
             let name = location.flatMap { names[$0.spaceID] }
                 ?? SpaceNames.wherePrefix(t.labels["where"])
-                ?? (t.cwd as NSString).lastPathComponent
+                ?? Self.cwdName(t.cwd)
             return InboxRow(
                 id: t.address,
                 spaceKey: location?.spaceID ?? name,
@@ -68,6 +68,12 @@ public enum Inbox {
         func rows(_ ts: [Terminal]) -> [InboxRow] { ts.map(row).filter(matches) }
 
         return InboxSections(needsYou: rows(groups.needsYou), working: rows(groups.working), done: rows(groups.done), idle: rows(groups.idle))
+    }
+
+    /// The last path component of a cwd; "" for "/" or an empty path.
+    static func cwdName(_ cwd: String) -> String {
+        let last = (cwd as NSString).lastPathComponent
+        return last == "/" ? "" : last
     }
 
     /// Idle collapses to three rows plus "Show N more", except when expanded or while searching.

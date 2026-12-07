@@ -61,4 +61,50 @@ struct InboxTests {
         #expect(Inbox.idleRows(rows, expanded: false, searching: true).shown.count == 5)
         #expect(Inbox.idleRows(Array(rows.prefix(3)), expanded: false, searching: false).hidden == 0)
     }
+
+    @Test func noTerminalsIsEmpty() throws {
+        let s = Inbox.sections(terminals: [], layout: try T.layout())
+        #expect(s.isEmpty)
+    }
+
+    @Test func allSeenDoneAgentsAreIdle() throws {
+        let s = Inbox.sections(terminals: [T.agent("t1", "done", turn: 3, seen: 3), T.agent("t2", "done", turn: 3, seen: 5)], layout: try T.layout())
+        #expect(s.done.isEmpty)
+        #expect(Set(s.idle.map(\.id)) == ["t1", "t2"])
+    }
+
+    @Test func unknownStateIsIdle() throws {
+        let s = Inbox.sections(terminals: [T.agent("t1", "weird")], layout: try T.layout())
+        #expect(s.idle.map(\.id) == ["t1"])
+        #expect(s.needsYou.isEmpty && s.working.isEmpty && s.done.isEmpty)
+    }
+
+    @Test func errorFollowsTheDoneRule() throws {
+        let s = Inbox.sections(terminals: [T.agent("t1", "error", turn: 5, seen: 4), T.agent("t2", "error", turn: 5, seen: 5)], layout: try T.layout())
+        #expect(s.done.map(\.id) == ["t1"])
+        #expect(s.idle.map(\.id) == ["t2"])
+    }
+
+    @Test func sectionsOrderNewestFirst() throws {
+        let s = Inbox.sections(terminals: [T.agent("t1", "blocked", ms: 100), T.agent("t2", "blocked", ms: 300), T.agent("t3", "blocked", ms: 200)], layout: try T.layout())
+        #expect(s.needsYou.map(\.id) == ["t2", "t3", "t1"])
+    }
+
+    @Test func idleRowsAtTheEdges() {
+        func rows(_ n: Int) -> [InboxRow] {
+            (0..<n).map { InboxRow(id: "t\($0)", spaceKey: "k", spaceName: "n", ordinal: nil, title: "", isWorking: false, statusMs: nil) }
+        }
+        let four = Inbox.idleRows(rows(4), expanded: false, searching: false)
+        #expect(four.shown.count == 3 && four.hidden == 1)
+        let none = Inbox.idleRows([], expanded: false, searching: false)
+        #expect(none.shown.isEmpty && none.hidden == 0)
+    }
+
+    @Test func rootCwdGivesNoName() throws {
+        // T.agent's cwd is "/", it is in no space and has no where label.
+        let s = Inbox.sections(terminals: [T.agent("t99", "idle")], layout: try T.layout())
+        #expect(s.idle[0].spaceName == "")
+        #expect(Inbox.cwdName("") == "")
+        #expect(Inbox.cwdName("/Users/x/proj") == "proj")
+    }
 }
