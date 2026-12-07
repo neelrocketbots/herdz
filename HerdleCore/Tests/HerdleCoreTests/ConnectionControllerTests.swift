@@ -131,6 +131,57 @@ struct ConnectionControllerTests {
         await c.disconnect()
     }
 
+    @Test(.timeLimit(.minutes(1))) func stalledSetupTimesOutAndRetries() async throws {
+        let opener = FakeOpener(terminals: [])
+        opener.silent = ["doc.get"]
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await opener.waitForOpens(3)
+        #expect(c.state == .connecting)
+        try await waitUntil { c.state == .reconnecting(attempt: 1) }   // after ~heartbeatTimeout
+        try await opener.waitForOpens(6)
+        #expect(opener.channel(0).isClosed)
+        await c.disconnect()                                             // returns although doc.get is stuck
+        #expect(c.state == .idle)
+        #expect(c.requests == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func halfOpenDuringLayoutRefreshStillReconnects() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.silent = ["doc.get"]
+        opener.channel(2).receive(#"{"jsonrpc":"2.0","method":"event","params":{"type":"doc","seq":11}}"#)
+        try await waitUntil { opener.channel(0).sent.filter { $0.contains(#""doc.get""#) }.count == 2 }
+        let started = ContinuousClock.now
+        try await opener.waitForOpens(6)                                 // no heartbeats → watchdog fires
+        #expect(ContinuousClock.now - started < .milliseconds(1500))
+        #expect((0..<3).allSatisfy { opener.channel($0).isClosed })
+        await c.disconnect()
+        #expect(c.state == .idle)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func reconnectDuringDisconnectEndsConnected() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.holdShutdown = true
+        let first = Task { await c.disconnect() }
+        try await waitUntil { opener.shutdownCount == 1 }               // disconnect() is now suspended
+        c.connect()
+        // The new session is fully up while the old disconnect() is still suspended in shutdown.
+        try await waitUntil { c.state == .connected && c.requests != nil && opener.openCount == 6 }
+        opener.holdShutdown = false
+        await first.value
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(c.state == .connected)
+        #expect(c.requests != nil)
+        await c.disconnect()
+        #expect(c.state == .idle)
+    }
+
     @Test func probeReportsCounts() async throws {
         let opener = FakeOpener(terminals: [try Fixture.json("terminal-claude.json"), try Fixture.json("terminal-shell.json")])
         let report = try await ConnectionProbe.run(opener: opener)

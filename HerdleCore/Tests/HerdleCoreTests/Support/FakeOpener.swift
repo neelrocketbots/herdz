@@ -8,6 +8,18 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var channels: [FakeChannel] = []
     private var _shutdowns = 0
+    private var _silent: Set<String> = []
+    private var _holdShutdown = false
+    /// Methods the fake hc never answers (to simulate a stalled or half-open link).
+    var silent: Set<String> {
+        get { lock.withLock { _silent } }
+        set { lock.withLock { _silent = newValue } }
+    }
+    /// While true, shutdown() blocks (after counting itself), keeping the caller suspended.
+    var holdShutdown: Bool {
+        get { lock.withLock { _holdShutdown } }
+        set { lock.withLock { _holdShutdown = newValue } }
+    }
     var openCount: Int { lock.withLock { channels.count } }
     var shutdownCount: Int { lock.withLock { _shutdowns } }
     var allChannels: [FakeChannel] { lock.withLock { channels } }
@@ -19,7 +31,8 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
 
     func openChannel() async throws -> any HCChannel {
         let version = version, terminals = terminals
-        let ch = FakeChannel { req in
+        let ch = FakeChannel { [weak self] req in
+            if let method = req["method"]?.stringValue, self?.silent.contains(method) == true { return nil }
             switch req["method"]?.stringValue {
             case "hello": return reply(req, .object(["version": .string(version), "generation": .int(1), "methods": .array([])]))
             case "events.subscribe":
@@ -35,7 +48,10 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
         return ch
     }
 
-    func shutdown() async { lock.withLock { _shutdowns += 1 } }
+    func shutdown() async {
+        lock.withLock { _shutdowns += 1 }
+        while holdShutdown { try? await Task.sleep(for: .milliseconds(1)) }
+    }
 
     /// Channel order per session: 0 requests, 1 events, 2 doc.
     func channel(_ i: Int) -> FakeChannel { lock.withLock { channels[i] } }

@@ -63,3 +63,27 @@ import Testing
     await client.start()
     #expect(try await client.call("hello", as: V.self) == V(version: "0.1.23"))
 }
+
+@Test(.timeLimit(.minutes(1))) func cancellingACallThrowsCancellationAndClientKeepsWorking() async throws {
+    let ch = FakeChannel { req in req["method"]?.stringValue == "slow" ? nil : reply(req, .string("ok")) }
+    let client = HCClient(channel: ch)
+    await client.start()
+    let slow = Task { try await client.call("slow") }
+    try await ch.waitForSent(count: 1)
+    let started = ContinuousClock.now
+    slow.cancel()
+    await #expect(throws: CancellationError.self) { try await slow.value }
+    #expect(ContinuousClock.now - started < .seconds(1))
+    #expect(try await client.call("fast") == .string("ok"))
+}
+
+@Test(.timeLimit(.minutes(1))) func callFromAlreadyCancelledTaskThrowsCancellation() async throws {
+    let ch = FakeChannel()
+    let client = HCClient(channel: ch)
+    await client.start()
+    let t = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await client.call("never")
+    }
+    await #expect(throws: CancellationError.self) { try await t.value }
+}

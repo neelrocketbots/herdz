@@ -6,6 +6,7 @@ public actor HCClient {
     private var pending: [Int: CheckedContinuation<JSONValue, Error>] = [:]
     private var closedError: HCError?
     private var reader: Task<Void, Never>?
+    private var isClosed = false
     public nonisolated let notifications: AsyncStream<RPCNotification>
     private let notify: AsyncStream<RPCNotification>.Continuation
 
@@ -28,14 +29,22 @@ public actor HCClient {
         }
     }
 
+    /// Cancelling the calling task fails the call with `CancellationError`; the client stays usable.
     public func call(_ method: String, _ params: [String: JSONValue] = [:]) async throws -> JSONValue {
         if let closedError { throw closedError }
+        try Task.checkCancellation()
         let id = nextID
         nextID += 1
         let line = try RPCRequest.line(id: id, method: method, params: params)
-        return try await withCheckedThrowingContinuation { continuation in
-            pending[id] = continuation
-            Task { await self.transmit(line, id: id) }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                pending[id] = continuation
+                Task { await self.transmit(line, id: id) }
+            }
+        } onCancel: {
+            // Runs on the actor after `pending[id]` is set (the registration above is synchronous
+            // on the actor). Whoever removes the entry first resumes it, so there is no double resume.
+            Task { await self.cancelCall(id) }
         }
     }
 
@@ -44,9 +53,15 @@ public actor HCClient {
     }
 
     public func close() async {
+        guard !isClosed else { return }
+        isClosed = true
         reader?.cancel()
         await channel.close()
         finish(.closed(detail: "closed"))
+    }
+
+    private func cancelCall(_ id: Int) {
+        pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 
     private func transmit(_ line: String, id: Int) async {
