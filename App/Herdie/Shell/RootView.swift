@@ -8,13 +8,30 @@ struct RootView: View {
     var body: some View {
         TabView {
             SwiftUI.Tab("Inbox", systemImage: "tray") {
-                NavigationStack(path: $inboxPath) { InboxView().routeDestinations(path: inboxPath) }
+                NavigationStack(path: $inboxPath) {
+                    InboxView().routeDestinations(path: inboxPath)
+                }
+                .environment(\.pushRoute, PushRouteAction { inboxPath.append($0) })
             }
             SwiftUI.Tab("Spaces", systemImage: "square.grid.2x2") {
-                NavigationStack(path: $spacesPath) { SpacesView().routeDestinations(path: spacesPath) }
+                NavigationStack(path: $spacesPath) {
+                    SpacesView().routeDestinations(path: spacesPath)
+                }
+                .environment(\.pushRoute, PushRouteAction { spacesPath.append($0) })
             }
         }
     }
+}
+
+/// Pushes a route on the stack a screen sits in, for screens that can't use a `NavigationLink` (a sheet's button).
+struct PushRouteAction {
+    let push: (Route) -> Void
+    func callAsFunction(_ route: Route) { push(route) }
+}
+
+extension EnvironmentValues {
+    /// Nil outside a tab's stack (previews): nothing can be pushed.
+    @Entry var pushRoute: PushRouteAction? = nil
 }
 
 extension View {

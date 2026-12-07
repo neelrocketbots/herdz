@@ -8,7 +8,10 @@ struct ChatView: View {
     var routeBelow: Route?
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pushRoute) private var pushRoute
     @State private var showApprove = false
+    /// Pushed once the approve sheet is gone (its Terminal button).
+    @State private var routeAfterApprove: Route?
     @State private var openFile: FileRef?
     @State private var showFooter = false
     /// The sheet for a dialog open on the Mac (`/model`, `/config`, …).
@@ -308,7 +311,14 @@ struct ChatView: View {
         .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
         .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
-        .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
+        .sheet(isPresented: $showApprove, onDismiss: {
+            if let route = routeAfterApprove { routeAfterApprove = nil; pushRoute?(route) }
+        }) {
+            ApproveSheet(model: model, openTerminal: pushRoute.map { _ in {
+                routeAfterApprove = .terminal(model.terminalID)
+                showApprove = false
+            } })
+        }
     }
 
     /// A sheet that would block the approve sheet's presentation.
