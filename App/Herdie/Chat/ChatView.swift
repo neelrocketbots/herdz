@@ -5,6 +5,8 @@ struct ChatView: View {
     @Bindable var model: ChatModel
     @State private var showApprove = false
     @State private var openFile: FileRef?
+    /// The delayed approve-sheet presentation after a file preview is closed for an approval.
+    @State private var handoff: Task<Void, Never>?
     /// The top-most visible row. Tracking it makes the scroll view keep that row in place when
     /// earlier rows are inserted above it, so paging back doesn't jump. Used only while scrolled away:
     /// at the end it is cleared, or it would hold that row in place and pull the list off the bottom.
@@ -129,16 +131,24 @@ struct ChatView: View {
         .navigationTitle(model.terminal?.displayName ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         // Keyed on the instance: a different model for this screen restarts the loop.
-        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked { showApprove = true } } }
+        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil { showApprove = true } } }
         .onChange(of: model.isBlocked) { _, blocked in
+            // Every change supersedes a handoff still waiting.
+            handoff?.cancel(); handoff = nil
             // An approval outranks a file preview: close the preview first, then present the sheet.
-            if blocked, openFile != nil {
+            switch ApproveHandoff.decide(blocked: blocked, previewOpen: openFile != nil) {
+            case .present: showApprove = true
+            case .dismiss: showApprove = false
+            case .closePreviewThenPresent:
                 openFile = nil
-                Task { try? await Task.sleep(for: .milliseconds(600)); showApprove = model.isBlocked }
-            } else {
-                showApprove = blocked
+                handoff = Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    guard !Task.isCancelled else { return }
+                    showApprove = ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: openFile != nil)
+                }
             }
         }
+        .onDisappear { handoff?.cancel(); handoff = nil }
         .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
     }
 
@@ -247,4 +257,17 @@ enum ChatScroll {
         guard contentHeight > 0 else { return false }
         return offsetY > max(0, contentHeight + insetBottom - viewportHeight) + 1
     }
+}
+
+/// What to do with the approve sheet when the blocked state changes, given a file preview that may be open.
+enum ApproveHandoff {
+    enum Action: Equatable { case present, dismiss, closePreviewThenPresent }
+
+    static func decide(blocked: Bool, previewOpen: Bool) -> Action {
+        guard blocked else { return .dismiss }
+        return previewOpen ? .closePreviewThenPresent : .present
+    }
+
+    /// After the preview closed: present only if still blocked and no preview came back, so two sheets never overlap.
+    static func shouldPresentAfterDelay(blocked: Bool, previewOpen: Bool) -> Bool { blocked && !previewOpen }
 }

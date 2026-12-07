@@ -77,11 +77,23 @@ final class ChatModel {
     var isBlocked: Bool { terminal?.status?.phase == .blocked }
     var isWorking: Bool { terminal?.status?.phase == .working }
 
-    /// A preview for a file mentioned in this chat: relative paths start at the session's cwd, `~` at the
-    /// Mac user's home. Nil until the session is known or when previews aren't available.
+    /// A preview for a file mentioned in this chat: relative paths start at the session's cwd (or, with no
+    /// session, the terminal's foreground cwd), `~` at the Mac user's home. Nil when previews aren't available
+    /// or no cwd is known.
     func previewModel(for ref: FileRef) -> FilePreviewModel? {
-        guard let files = deps.files, let session else { return nil }
-        return FilePreviewModel(ref: ref, cwd: session.cwd, home: FilePaths.home(configDir: session.configDir), deps: files)
+        guard let files = deps.files,
+              let ctx = Self.previewContext(session: session, foregroundCwd: terminal?.foreground?.cwd) else { return nil }
+        return FilePreviewModel(ref: ref, cwd: ctx.cwd, home: ctx.home, deps: files)
+    }
+
+    /// Where file targets resolve: the session's cwd and home, else the foreground process's cwd with a home
+    /// guessed from it (`/Users/x/...`, `/home/x/...`), else `/`.
+    nonisolated static func previewContext(session: SessionRef?, foregroundCwd: String?) -> (cwd: String, home: String)? {
+        if let session { return (session.cwd, FilePaths.home(configDir: session.configDir)) }
+        guard let cwd = foregroundCwd, !cwd.isEmpty else { return nil }
+        let parts = cwd.split(separator: "/", omittingEmptySubsequences: true)
+        let home = parts.count >= 2 && (parts[0] == "Users" || parts[0] == "home") ? "/\(parts[0])/\(parts[1])" : "/"
+        return (cwd, home)
     }
 
     func refresh() async {

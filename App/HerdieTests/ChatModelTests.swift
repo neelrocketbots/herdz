@@ -514,6 +514,26 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(!ChatScroll.isPastEnd(offsetY: 50, contentHeight: 0, viewportHeight: 700, insetBottom: 0))
 }
 
+@Test func approveHandoffNeverPresentsTwoSheets() {
+    #expect(ApproveHandoff.decide(blocked: true, previewOpen: false) == .present)
+    #expect(ApproveHandoff.decide(blocked: true, previewOpen: true) == .closePreviewThenPresent)
+    #expect(ApproveHandoff.decide(blocked: false, previewOpen: true) == .dismiss)
+    #expect(ApproveHandoff.shouldPresentAfterDelay(blocked: true, previewOpen: false))
+    #expect(!ApproveHandoff.shouldPresentAfterDelay(blocked: true, previewOpen: true))
+    #expect(!ApproveHandoff.shouldPresentAfterDelay(blocked: false, previewOpen: false))
+}
+
+@Test func previewContextFallsBackToForegroundCwd() {
+    let session = SessionRef(configDir: "/Users/me/.claude", sessionID: "s", cwd: "/r", transcriptPath: "/t", updatedAt: nil)
+    let withSession = ChatModel.previewContext(session: session, foregroundCwd: "/other")
+    #expect(withSession?.cwd == "/r" && withSession?.home == "/Users/me")
+    let fallback = ChatModel.previewContext(session: nil, foregroundCwd: "/Users/me/proj")
+    #expect(fallback?.cwd == "/Users/me/proj" && fallback?.home == "/Users/me")
+    #expect(ChatModel.previewContext(session: nil, foregroundCwd: "/srv/app")?.home == "/")
+    #expect(ChatModel.previewContext(session: nil, foregroundCwd: nil) == nil)
+    #expect(ChatModel.previewContext(session: nil, foregroundCwd: "") == nil)
+}
+
 @Test func composerToolIconsAreSymbols() {
     #expect(ComposerStatus.icon(forTool: "Bash") == "terminal")
     #expect(ComposerStatus.icon(forTool: "Edit") == "pencil")

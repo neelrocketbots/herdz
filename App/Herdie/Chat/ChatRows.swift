@@ -79,7 +79,8 @@ struct ToolRow: View {
                             Text(target).font(.caption.monospaced()).foregroundStyle(Color(rgb: 0x5AA2FF)).lineLimit(1).truncationMode(.head)
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityHint("Opens the file")
+                        .accessibilityLabel("Open \((target as NSString).lastPathComponent)")
+                        .accessibilityAddTraits(.isLink)
                     } else if let target = s.target {
                         Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                     }
