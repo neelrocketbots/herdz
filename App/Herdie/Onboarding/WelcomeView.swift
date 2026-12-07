@@ -6,7 +6,8 @@ struct WelcomeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer()
-            RoundedRectangle(cornerRadius: 18).fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+            Image("Logo").resizable().clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityHidden(true)
                 .frame(width: 64, height: 64)
             Text("Herdie").font(.system(size: 34, weight: .bold))
             Text("Your Herdr agents as chats. Follow them, approve them and reply from your phone.")

@@ -9,7 +9,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    DEVELOPMENT_TEAM: ""        # set in Xcode → Signing, or here, before running on the phone
+    DEVELOPMENT_TEAM: TEAMID0000
 targets:
   Herdie:
     type: application
@@ -32,6 +32,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.herdie.Herdie
         TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   HerdieTests:
     type: bundle.unit-test
     platform: iOS
