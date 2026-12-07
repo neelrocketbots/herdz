@@ -22,6 +22,11 @@ struct PreviewTranscriptSource: TranscriptSource {
         #"{"type":"assistant","uuid":"L\#(n)","sessionId":"s1","message":{"content":[{"type":"text","text":"Message \#(n)\n\nA paragraph of filler so each row takes some room on screen."}]}}"#
     }.joined(separator: "\n")
 
+    /// `basic` with a long, multi-line pending command (`-herdiePreviewLongPrompt`).
+    static let longPrompt = basic.replacingOccurrences(
+        of: #""command":"rm -rf build""#,
+        with: #""command":"rm -rf build dist .cache node_modules/.vite && \\\n  git clean -fdx -e .env -e .env.local && \\\n  npm ci --prefer-offline --no-audit && \\\n  npm run build -- --mode production --sourcemap""#)
+
     var text = PreviewTranscriptSource.basic
     /// Per-read delay, like a slow link.
     var delay: Duration = .zero
@@ -38,7 +43,7 @@ struct PreviewTranscriptSource: TranscriptSource {
 
 @MainActor
 enum ChatPreviewData {
-    static func model(blocked: Bool = true, slow: Bool = false) -> ChatModel {
+    static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
@@ -52,7 +57,8 @@ enum ChatPreviewData {
         let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: "/preview.jsonl", updatedAt: nil)
         let deps = ChatDeps(
             locate: { _ in session },
-            source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1)) : PreviewTranscriptSource(),
+            source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
+                : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt : PreviewTranscriptSource.basic),
             send: { _, _ in },
             stop: { _ in "" },
             approve: { _, _, _, _ in },
@@ -66,9 +72,11 @@ enum ChatPreviewData {
 struct ChatPreviewScreen: View {
     /// `-herdiePreviewIdle`: the agent is idle, so no approve sheet covers the chat.
     /// `-herdiePreviewSlow`: 600 messages over a link that takes 1 s per read.
+    /// `-herdiePreviewLongPrompt`: the pending command runs over four lines.
     @State private var model = ChatPreviewData.model(
         blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"),
-        slow: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlow"))
+        slow: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlow"),
+        longPrompt: ProcessInfo.processInfo.arguments.contains("-herdiePreviewLongPrompt"))
     var body: some View { NavigationStack { ChatView(model: model) } }
 }
 

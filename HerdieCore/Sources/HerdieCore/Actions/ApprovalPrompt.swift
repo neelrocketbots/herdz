@@ -1,0 +1,74 @@
+import Foundation
+
+/// What the approve sheet shows for one permission prompt: a question, the full request, then the decisions.
+public struct ApprovalPrompt: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        /// The pending tool call is known: Allow and Deny.
+        case ready
+        /// Herdr reports a prompt but Claude Code hasn't written the request yet. No decisions while reading.
+        case reading
+        /// Gave up reading the request: only Deny.
+        case unreadable
+    }
+
+    public var status: Status
+    /// "Run this command?", "Edit README.md?", …
+    public var question: String
+    /// The tool's name ("Bash", "Edit") for the request card; nil when the request is unknown.
+    public var tool: String?
+    /// The command, path, pattern or URL, in full. Never truncated.
+    public var target: String?
+    public var diff: [DiffLine]
+    public var added: Int
+    public var removed: Int
+    public var decisions: [ApprovalDecision]
+
+    /// A target longer than this many lines, or than `wideTarget` characters, opens the sheet large.
+    public static let shortTargetLines = 2
+    public static let wideTarget = 120
+
+    public init(pending: ToolCall?, isReading: Bool = false) {
+        guard let pending else {
+            status = isReading ? .reading : .unreadable
+            question = isReading ? "Reading the prompt…" : "Couldn't read this prompt"
+            tool = nil; target = nil; diff = []; added = 0; removed = 0
+            decisions = isReading ? [] : [.no]
+            return
+        }
+        let summary = ToolSummary(pending)
+        status = .ready
+        question = switch pending.name {
+        case "Bash": "Run this command?"
+        case "Edit", "MultiEdit", "NotebookEdit", "Write", "Read": "\(summary.title)?"
+        default: "Use \(summary.title)?"
+        }
+        tool = pending.name
+        target = summary.target
+        diff = summary.diff
+        added = summary.diff.count(where: { $0.kind == .added })
+        removed = summary.diff.count(where: { $0.kind == .removed })
+        decisions = [.yes, .no]
+    }
+
+    public static func label(_ decision: ApprovalDecision) -> String {
+        switch decision {
+        case .yes: "Allow"
+        case .no: "Deny"
+        }
+    }
+
+    /// True when the sheet must open at its large detent so the whole request fits above the decisions:
+    /// any diff, a long or multi-line target, or an accessibility text size.
+    public func opensLarge(accessibilitySize: Bool) -> Bool {
+        if accessibilitySize || !diff.isEmpty { return true }
+        guard let target else { return false }
+        let lines = target.split(separator: "\n", omittingEmptySubsequences: false).count
+        return lines > Self.shortTargetLines || target.count > Self.wideTarget
+    }
+
+    /// "3 lines added, 1 removed", for VoiceOver; nil without a diff.
+    public var spokenDiffStats: String? {
+        guard added + removed > 0 else { return nil }
+        return "\(added) line\(added == 1 ? "" : "s") added, \(removed) removed"
+    }
+}

@@ -1,41 +1,41 @@
 import SwiftUI
+import UIKit
 import HerdieCore
-
-struct ApproveContent: Equatable {
-    var title: String
-    var target: String?
-    var diff: [DiffLine]
-    var decisions: [ApprovalDecision]
-
-    init(pending: ToolCall?) {
-        if let pending {
-            let s = ToolSummary(pending)
-            title = s.title; target = s.target; diff = s.diff
-            decisions = [.yes, .no]
-        } else {
-            title = "Couldn't read this prompt"; target = nil; diff = []
-            decisions = [.no]
-        }
-    }
-
-    static func label(_ d: ApprovalDecision) -> String {
-        switch d { case .yes: "Yes"; case .no: "No" }
-    }
-}
 
 struct ApproveSheet: View {
     @Bindable var model: ChatModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let content = ApproveContent(pending: model.transcript.pendingToolUse)
+        let prompt = ApprovalPrompt(pending: model.transcript.pendingToolUse)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(content.title).font(.title3.weight(.semibold))
-                    if let target = content.target { Text(target).font(.callout.monospaced()).textSelection(.enabled) }
-                    if !content.diff.isEmpty { DiffView(lines: content.diff).padding(10).card() }
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    switch prompt.status {
+                    case .ready:
+                        ApprovalRequestCard(prompt: prompt)
+                    case .reading:
+                        ProgressView().accessibilityLabel("Reading the prompt")
+                    case .unreadable:
+                        Label("Can't read the request", systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     if let error = model.approveError { Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange) }
+                    // The decisions sit after the whole request, never over it: reaching Allow means scrolling past it.
+                    VStack(spacing: 8) {
+                        ForEach(prompt.decisions, id: \.self) { d in
+                            Button { Task { await answer(d) } } label: {
+                                Label(ApprovalPrompt.label(d), systemImage: d == .no ? "xmark" : "checkmark")
+                                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(d == .no ? .red : .green)
+                            .disabled(model.isAnswering)
+                        }
+                    }
+                    .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
@@ -44,26 +44,50 @@ struct ApproveSheet: View {
             .onChange(of: model.approveError) { _, error in
                 if let error { AccessibilityNotification.Announcement(error).post() }
             }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 8) {
-                    ForEach(content.decisions, id: \.self) { d in
-                        Button { Task { await answer(d) } } label: { Text(ApproveContent.label(d)).frame(maxWidth: .infinity).padding(.vertical, 6) }
-                            .buttonStyle(.borderedProminent)
-                            .tint(d == .no ? .red : .green)
-                            .disabled(model.isAnswering)
-                    }
-                }
-                .padding()
-            }
-            .navigationTitle("Approve")
+            .navigationTitle("Claude needs you")
+            .navigationSubtitle(model.terminal?.displayName ?? "")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Later") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Label("Later", systemImage: "xmark") }
+                }
+            }
         }
-        .presentationDetents([.medium, .large])
+        // Large whenever the request might not fit above the fold at medium.
+        .presentationDetents(prompt.opensLarge(accessibilitySize: typeSize.isAccessibilitySize) ? [.large] : [.medium, .large])
     }
 
     private func answer(_ d: ApprovalDecision) async {
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
+    }
+}
+
+/// The request in full: tool, diff counts, the command or path (with Copy), and the diff.
+struct ApprovalRequestCard: View {
+    let prompt: ApprovalPrompt
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if let tool = prompt.tool { Text(tool).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                if let stats = prompt.spokenDiffStats {
+                    Text("+\(prompt.added) −\(prompt.removed)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityLabel(stats)
+                }
+                Spacer()
+                if let target = prompt.target {
+                    Button { UIPasteboard.general.string = target } label: { Image(systemName: "doc.on.doc") }
+                        .accessibilityLabel("Copy").buttonStyle(.borderless)
+                }
+            }
+            if let target = prompt.target {
+                Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            if !prompt.diff.isEmpty { DiffView(lines: prompt.diff) }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }

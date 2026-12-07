@@ -165,7 +165,7 @@ private final class ApproveCapture: @unchecked Sendable {
     }
     await model.refresh()
     #expect(model.transcript.pendingToolUse == nil)
-    #expect(ApproveContent(pending: model.transcript.pendingToolUse).decisions == [.no])
+    #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse).decisions == [.no])
     await model.approve(.yes)
     #expect(capture.expected == .some(nil))
     #expect(capture.recheck == .some(nil))
@@ -190,7 +190,7 @@ private final class ApproveCapture: @unchecked Sendable {
         capture.recheck = .some(try await pending())
     }
     await model.refresh()
-    #expect(ApproveContent(pending: model.transcript.pendingToolUse).decisions == [.yes, .no])
+    #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse).decisions == [.yes, .no])
     await model.approve(.yes)
     #expect(capture.expected == .some("toolu_1"))
     #expect(capture.recheck == .some("toolu_1"))
