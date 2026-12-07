@@ -92,10 +92,14 @@ public enum PromptSteps {
 
     static func answerSteps(_ set: QuestionSet, _ answers: [QuestionAnswer], screen: PromptScreen?) -> [PromptStep]? {
         guard set.isValid(answers) else { return nil }
-        // 2.1.339 shows a lone multiSelect without a tab bar, and Enter on its own Submit row submits: no review page.
-        // Anything else that reviews (a tab bar, or no screen to tell) goes through the review page.
+        // A lone multiSelect lays out per build: 2.1.337 has a tab bar and a review page; 2.1.339 has neither, and Enter
+        // on its own Submit row submits. The screen tells which, and must show this question: no screen, no steps.
         let lone = set.questions.count == 1 && set.questions[0].multiSelect
-        let submitsDirectly = lone && (screen.map { $0.tabs.isEmpty && $0.question != nil } ?? false)
+        var submitsDirectly = false
+        if lone {
+            guard let screen, screen.satisfies(.question(set.questions[0].question)) else { return nil }
+            submitsDirectly = screen.tabs.isEmpty
+        }
         var steps: [PromptStep] = []
         for (n, (q, a)) in zip(set.questions, answers).enumerated() {
             // The question is on screen, and (after the first) the tab before it shows as answered.

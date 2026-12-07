@@ -297,7 +297,8 @@ public indirect enum ScreenCheck: Equatable, Sendable {
     /// Nothing: no read. Only for Esc, which is safe on every prompt kind hc names.
     case noRead
     case all([ScreenCheck])
-    /// The inner check does not hold (e.g. the cursor is not yet on a text row a digit would type into).
+    /// The inner check does not hold (e.g. the cursor is not yet on a text row a digit would type into). An unparseable
+    /// screen satisfies every `.not`, so it must always sit inside `.all` beside a check that needs a parsed screen.
     case not(ScreenCheck)
     /// The question tab with this title shows as answered (`✔` / `☒`).
     case tabAnswered(String)

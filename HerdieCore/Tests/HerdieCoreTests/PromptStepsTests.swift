@@ -131,7 +131,7 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
 }
 
 @Test func multiSelectTogglesInOrderThenRightThenSubmit() throws {
-    let steps = try #require(PromptSteps.make(.answer([.multi([3, 1], other: nil)]), card: try question(PromptJSON.toppings), screen: nil))
+    let steps = try #require(PromptSteps.make(.answer([.multi([3, 1], other: nil)]), card: try question(PromptJSON.toppings), screen: try promptScreen("ask-multiselect")))
     #expect(steps.map(\.input) == [.keys(["1"]), .keys(["3"]), .keys(["right"]), .keys(["1"])])
     #expect(try promptScreen("ask-multiselect").satisfies(steps[0].check))
     #expect(!(try promptScreen("ask-multiselect-toggled").satisfies(steps[0].check)))   // already toggled on the Mac
@@ -140,7 +140,7 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
 }
 
 @Test func multiSelectTextIsCheckedBeforeSubmit() throws {
-    let steps = try #require(PromptSteps.make(.answer([.multi([2], other: "mush")]), card: try question(PromptJSON.toppings), screen: nil))
+    let steps = try #require(PromptSteps.make(.answer([.multi([2], other: "mush")]), card: try question(PromptJSON.toppings), screen: try promptScreen("ask-multiselect")))
     #expect(steps.map(\.input) == [.keys(["2"]), .keys(["5"]), .keys(["m", "u", "s", "h"]), .keys(["down"]), .keys(["enter"]), .keys(["1"])])
     #expect(try promptScreen("ask-multiselect").satisfies(steps[0].check))
     // After typing: row 5 reads `[✔] mush`, Ham still checked, cursor on the text row.
@@ -152,7 +152,7 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
     #expect(!(try promptScreen("ask-multiselect-onsubmit").satisfies(steps[4].check)))   // that screen's text row is empty
     #expect(!(try promptScreen("ask-multiselect-typing-keys").satisfies(steps[4].check))) // cursor still on the text row
     // Text that can't be typed key by key is refused before any key.
-    #expect(PromptSteps.make(.answer([.multi([2], other: "Mush!")]), card: try question(PromptJSON.toppings), screen: nil) == nil)
+    #expect(PromptSteps.make(.answer([.multi([2], other: "Mush!")]), card: try question(PromptJSON.toppings), screen: try promptScreen("ask-multiselect")) == nil)
 }
 
 @Test func actionsMustFitTheCard() throws {
@@ -245,4 +245,26 @@ private let lonePicks = #"{"questions":[{"question":"Which toppings?","header":"
     let steps = try #require(PromptSteps.make(.answer([.multi([1], other: nil)]), card: try question(PromptJSON.toppings),
                                               screen: try promptScreen("ask-multiselect")))
     #expect(steps.map(\.input) == [.keys(["1"]), .keys(["right"]), .keys(["1"])])
+}
+
+@Test func loneMultiSelectNeedsAScreen() throws {
+    #expect(PromptSteps.make(.answer([.multi([1], other: nil)]), card: try question(PromptJSON.toppings), screen: nil) == nil)
+    #expect(PromptSteps.make(.answer([.multi([1], other: nil)]), card: try question(PromptJSON.toppings), screen: PromptScreen()) == nil)
+}
+
+@Test func directSubmitNeedsTheQuestionOnScreen() throws {
+    // No tab bar, but another question's screen: not the lone multiSelect asked about.
+    let elsewhere = try promptScreen("ask-single")
+    var bare = elsewhere
+    bare.tabs = []
+    #expect(PromptSteps.make(.answer([.multi([1], other: nil)]), card: try question(lonePicks), screen: bare) == nil)
+}
+
+@Test func anUnparseableScreenFailsTheDigitSteps() throws {
+    let blank = PromptScreen()
+    let plan = try plan(try promptScreen("plan-approval"))
+    let revise = try #require(PromptSteps.make(.revisePlan("x"), card: plan, screen: blank))
+    #expect(!blank.satisfies(revise[0].check))
+    let other = try #require(PromptSteps.make(.answer([.other("Purple")]), card: try question(PromptJSON.colour), screen: nil))
+    #expect(!blank.satisfies(other[0].check))
 }
