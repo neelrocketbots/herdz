@@ -324,6 +324,29 @@ private final class LocateCount: @unchecked Sendable { var n = 0 }
     #expect(model.transcript.items.count == 230)
 }
 
+/// A caller that joined a page finds the slot free once the page is in, so its next call reads the next page.
+/// A finished page left in the slot answered again without suspending, and `while hasEarlier { await loadEarlier() }`
+/// spun the main actor forever (the page's starter could never run to clear it).
+@MainActor @Test(.timeLimit(.minutes(1))) func pageJoinerFindsTheSlotFreeWhenThePageLands() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...450))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    await model.refresh()
+    src.delay.withLock { $0 = .milliseconds(50) }
+    let starter = Task { await model.loadEarlier() }
+    try await waitUntil { model.isLoadingEarlier }
+    #expect(await model.loadEarlier())          // joins the starter's page
+    #expect(!model.isLoadingEarlier)            // the page is in: nothing is loading
+    let readsBefore = src.reads.withLock { $0.count }
+    #expect(await model.loadEarlier())          // the next page, read now
+    #expect(src.reads.withLock { $0.count } == readsBefore + 1)
+    #expect(await starter.value)
+    #expect(model.transcript.items.count == 430)
+}
+
 @MainActor @Test func cachedTranscriptShowsBeforeTheNetworkAnswers() async throws {
     let src = MemorySource()
     let path = "/c/projects/-r/s1.jsonl"

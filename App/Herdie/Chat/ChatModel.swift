@@ -265,12 +265,17 @@ final class ChatModel {
     func loadEarlier() async -> Bool {
         if let earlierLoad { return await earlierLoad.value }
         isLoadingEarlier = true
-        let task = Task { await loadEarlierPage() }
+        // The page clears its own slot as it finishes (on the main actor, before anyone sees it done), not the
+        // caller that started it: a joiner can resume first, and a finished page left in the slot would answer
+        // its next call at once, without suspending, so a `while hasEarlier` loop would spin the main actor.
+        let task = Task {
+            let ok = await loadEarlierPage()
+            earlierLoad = nil
+            isLoadingEarlier = false
+            return ok
+        }
         earlierLoad = task
-        let ok = await task.value
-        earlierLoad = nil
-        isLoadingEarlier = false
-        return ok
+        return await task.value
     }
 
     /// The first row scrolled into view: page in what is above it.
