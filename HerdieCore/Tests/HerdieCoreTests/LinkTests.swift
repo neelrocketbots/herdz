@@ -119,3 +119,28 @@ private struct StubRunner: CommandRunner {
     let none = GitOrigin(runner: StubRunner(out: "", code: 128, seen: StubRunner.Mutex()))
     #expect(await none.repo(cwd: "/x") == nil)
 }
+
+@Test(arguments: ["git@github.com:o/r)x", "git@github.com:o/r)[x](javascript:alert(1)", "https://github.com/o_x/r", "git@github.com:o/r name", "git@github.com:\(String(repeating: "a", count: 40))/r"])
+func rejectsUnsafeOwnerOrName(remote: String) {
+    #expect(GitHubRepo.parse(remote: remote) == nil)
+}
+
+@Test func plainLinksDropDiscardedSchemes() {
+    #expect(PlainLinks.spans(in: "read file:///etc/passwd now", repo: nil).isEmpty)
+}
+
+@Test func gitOriginRetriesAfterFailure() async {
+    final class Flip: @unchecked Sendable { var fail = true }
+    struct R: CommandRunner {
+        let flip: Flip
+        func run(_ line: String, timeout: Int) async throws -> ExecResult {
+            if flip.fail { throw CancellationError() }
+            return ExecResult(code: 0, stdout: Data("git@github.com:me/herdie.git".utf8))
+        }
+    }
+    let flip = Flip()
+    let origin = GitOrigin(runner: R(flip: flip))
+    #expect(await origin.repo(cwd: "/x") == nil)
+    flip.fail = false
+    #expect(await origin.repo(cwd: "/x") == GitHubRepo(owner: "me", name: "herdie"))
+}

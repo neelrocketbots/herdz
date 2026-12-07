@@ -34,6 +34,9 @@ struct ChatView: View {
     @State private var expandedRows: Set<String> = []
     @State private var holdAnchor = false
     @State private var holdTask: Task<Void, Never>?
+    /// A re-pin to the end that had to wait (the keyboard hid during a drag; a reply came during the expand hold).
+    @State private var repinPending = false
+    @State private var repinTick = 0
     @FocusState private var composerFocused: Bool
     /// The last message seen at the bottom; messages after it are counted on the jump button.
     @State private var lastSeenID: String?
@@ -43,7 +46,13 @@ struct ChatView: View {
     private func setExpanded(_ id: String, _ open: Bool) {
         holdAnchor = true
         holdTask?.cancel()
-        holdTask = Task { try? await Task.sleep(for: .milliseconds(600)); if !Task.isCancelled { holdAnchor = false } }
+        holdTask = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            holdAnchor = false
+            if repinPending, !scrolledAway { repinTick += 1 }
+            repinPending = false
+        }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
             if open { expandedRows.insert(id) } else { expandedRows.remove(id) }
         }
@@ -88,7 +97,8 @@ struct ChatView: View {
                 isScrolling = phase != .idle
                 if phase == .idle {
                     scrolledAway = !atBottom
-                    if pastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
+                    if pastEnd || (repinPending && !scrolledAway && !holdAnchor) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    if !holdAnchor { repinPending = false }
                 }
                 if !isScrolling, showRows { show(model.transcript.items, proxy: proxy) }
             }
@@ -103,7 +113,8 @@ struct ChatView: View {
             }
             // The keyboard showing or hiding resizes the viewport; at the end, stay on the end without animating.
             .onScrollGeometryChange(for: CGFloat.self) { g in g.containerSize.height + g.contentInsets.bottom } action: { old, new in
-                guard old != new, !scrolledAway, !isScrolling, !holdAnchor else { return }
+                guard old != new, !scrolledAway else { return }
+                guard !isScrolling, !holdAnchor else { repinPending = true; return }
                 var t = Transaction(animation: nil)
                 t.disablesAnimations = true
                 withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -124,7 +135,10 @@ struct ChatView: View {
             }
             .overlay { ChatPlaceholder(model: model) }
             .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = model.transcript.items; showRows = true } }
-            .onChange(of: model.transcript.items) { _, items in if showRows, !isScrolling { show(items, proxy: proxy) } }
+            .onChange(of: repinTick) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.transcript.items) { _, items in
+                if holdAnchor, !scrolledAway { repinPending = true }
+                if showRows, !isScrolling { show(items, proxy: proxy) } }
             .onChange(of: rows.first?.id) { old, _ in
                 // A page landed above. Scrolled up, `scrollPosition` keeps the top row in place (rows only
                 // change while the list is still). At the end, stay there: the bottom anchor lets go as soon
@@ -148,7 +162,7 @@ struct ChatView: View {
         .environment(\.openFile, OpenFileAction { openFile = $0 })
         .environment(\.githubRepo, model.githubRepo)
         .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
-        .herdieLinks()
+        .herdieLinks(openFile: OpenFileAction { openFile = $0 })
         .task(id: model.previewCwd) { await model.loadGitHubRepo() }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
         .safeAreaInset(edge: .bottom) {

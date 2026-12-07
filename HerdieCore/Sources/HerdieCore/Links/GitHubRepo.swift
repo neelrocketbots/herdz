@@ -20,7 +20,9 @@ public struct GitHubRepo: Equatable, Hashable, Sendable {
         if s.hasSuffix("/") { s.removeLast() }
         if s.hasSuffix(".git") { s.removeLast(4) }
         let parts = s.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        guard parts.count == 2,
+              parts[0].range(of: #"^[A-Za-z0-9-]{1,39}$"#, options: .regularExpression) != nil,
+              parts[1].range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil else { return nil }
         return GitHubRepo(owner: String(parts[0]), name: String(parts[1]))
     }
 
@@ -41,10 +43,12 @@ public actor GitOrigin {
     public func repo(cwd: String) async -> GitHubRepo? {
         if let hit = cache[cwd] { return hit }
         let found: GitHubRepo?
-        if let r = try? await runner.run(Self.line(cwd: cwd), timeout: 10), r.code == 0 {
+        let result = try? await runner.run(Self.line(cwd: cwd), timeout: 10)
+        if let r = result, r.code == 0 {
             found = GitHubRepo.parse(remote: r.stdoutText)
         } else { found = nil }
-        if !Task.isCancelled { cache[cwd] = .some(found) }
+        // Only a clean answer is kept; a failed or cancelled lookup is retried on the next ask.
+        if !Task.isCancelled, let r = result, r.code == 0 { cache[cwd] = .some(found) }
         return found
     }
 }

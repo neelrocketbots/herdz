@@ -22,7 +22,7 @@ public enum PlainLinks {
         where !out.contains(where: { $0.range.overlaps(m.range) }) {
             out.append(Span(range: m.range, url: m.url))
         }
-        return out.sorted { $0.range.lowerBound < $1.range.lowerBound }
+        return out.filter { LinkRoute($0.url) != .ignore }.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
     public static func attributed(_ text: String, repo: GitHubRepo?) -> AttributedString {

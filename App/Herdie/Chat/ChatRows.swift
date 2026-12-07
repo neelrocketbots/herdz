@@ -3,9 +3,12 @@ import HerdieCore
 
 /// Which disclosure rows are open, by item id, so a recycled row keeps its state. `set` also tells the list
 /// to hold its bottom anchor while the row resizes, so the tapped header stays where it is.
-struct RowExpansion {
+struct RowExpansion: Equatable {
     var open: Set<String> = []
     var set: (String, Bool) -> Void = { _, _ in }
+    /// Equal when the open set is: the action is a fresh closure every time, and comparing it would
+    /// re-render every row on every `ChatView` update.
+    static func == (a: Self, b: Self) -> Bool { a.open == b.open }
     func binding(_ id: String) -> Binding<Bool> {
         Binding(get: { open.contains(id) }, set: { set(id, $0) })
     }

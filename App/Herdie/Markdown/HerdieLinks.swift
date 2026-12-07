@@ -31,26 +31,33 @@ struct LinkedText: View {
 /// Routes every tapped link: files to the preview, web and system schemes to the system (which picks
 /// GitHub, Linear, Mail... or Safari), other apps' schemes after a confirmation.
 struct HerdieLinks: ViewModifier {
-    @Environment(\.openFile) private var openFile
+    /// Passed in, not read from the environment: a modifier sees the environment outside its own position,
+    /// and the `\.openFile` value is set just before it is applied.
+    let openFile: OpenFileAction
     @State private var pending: URL?
     @State private var failed = false
 
     func body(content: Content) -> some View {
         content
             .environment(\.openURL, OpenURLAction { url in
-                switch LinkRoute(url) {
-                case .file(let ref): openFile(ref)
-                case .open(let url): open(url)
-                case .confirm(let url): pending = url
-                case .ignore: return .discarded
-                }
-                return .handled
+                Self.handle(url, openFile: { openFile($0) }, open: open, confirm: { pending = $0 }) ? .handled : .discarded
             })
             .confirmationDialog(pending.map(LinkRoute.confirmTitle) ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
                 Button("Open") { if let url = pending { open(url) } }
                 Button("Cancel", role: .cancel) {}
             }
             .alert("Can't open link", isPresented: $failed) { Button("OK", role: .cancel) {} }
+    }
+
+    /// The routing for a tapped link, with the three outcomes as closures so it can be tested.
+    @MainActor static func handle(_ url: URL, openFile: (FileRef) -> Void, open: (URL) -> Void, confirm: (URL) -> Void) -> Bool {
+        switch LinkRoute(url) {
+        case .file(let ref): openFile(ref)
+        case .open(let url): open(url)
+        case .confirm(let url): confirm(url)
+        case .ignore: return false
+        }
+        return true
     }
 
     private func open(_ url: URL) {
@@ -61,6 +68,5 @@ struct HerdieLinks: ViewModifier {
 }
 
 extension View {
-    /// Apply below the `\.openFile` environment value, so file links reach the right screen.
-    func herdieLinks() -> some View { modifier(HerdieLinks()) }
+    func herdieLinks(openFile: OpenFileAction) -> some View { modifier(HerdieLinks(openFile: openFile)) }
 }
