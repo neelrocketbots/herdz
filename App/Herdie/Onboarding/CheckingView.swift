@@ -10,6 +10,7 @@ struct CheckingView: View {
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
     @State private var running = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         List {
@@ -23,7 +24,7 @@ struct CheckingView: View {
                 } header: {
                     Text("This Mac's key")
                 } footer: {
-                    Label("Pinned. A different key is refused.", systemImage: "lock.shield")
+                    Label("Saved the first time Herdie saw this Mac. A different key is refused.", systemImage: "lock.shield")
                 }
             }
             if let failure {
@@ -45,8 +46,12 @@ struct CheckingView: View {
                     Text(onDone == nil ? "Open Herdie" : "Done").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent).controlSize(.large)
-                .padding(.horizontal, 20).padding(.bottom, 8)
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .background(Color.black, ignoresSafeAreaEdges: .bottom)
             }
+        }
+        .onChange(of: failure) { _, new in
+            if let new { AccessibilityNotification.Announcement(new.message).post() }
         }
         .task { await run() }
     }
@@ -55,15 +60,16 @@ struct CheckingView: View {
 
     private func row(_ step: CheckStep, _ title: String, detail: String? = nil) -> some View {
         let state = OnboardingCheck.state(of: step, finished: report != nil, running: running, failure: failure, hostPinned: hostPinned)
-        return HStack {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        return layout {
             switch state {
             case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
             case .checking: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
             case .pending: Image(systemName: "circle").foregroundStyle(.secondary)
             }
-            Text(title)
-            Spacer()
+            Text(title).fixedSize(horizontal: false, vertical: true)
+            if !typeSize.isAccessibilitySize { Spacer() }
             if let detail { Text(detail).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
