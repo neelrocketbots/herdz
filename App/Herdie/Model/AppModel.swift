@@ -15,6 +15,9 @@ final class AppModel {
     var connectionState: ConnectionState? { previewConnectionState ?? connection?.state }
     /// DEBUG screenshot previews only: reported instead of the live state.
     var previewConnectionState: ConnectionState?
+    /// What Settings shows for Herdr's version; the preview override wins.
+    var hcVersion: String? { previewHcVersion ?? connection?.hcVersion }
+    var previewHcVersion: String?
     private(set) var key: SSHKey?
     /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
@@ -63,8 +66,8 @@ final class AppModel {
         self.transcriptCache = transcriptCache
         self.keyProvider = keyProvider
         self.connect = connect
-        let saved = UserDefaults.standard.dictionary(forKey: "herdie.lastSeenTurn") as? [String: Int] ?? [:]
-        store.lastSeenTurn = saved.mapValues { UInt64($0) }
+        // Read state lives in Herdr's shared `herdr.seen` label now; drop the old phone-only copy.
+        UserDefaults.standard.removeObject(forKey: "herdie.lastSeenTurn")
         onboardingComplete = defaults.bool(forKey: "herdie.onboardingComplete")
     }
 
@@ -143,6 +146,10 @@ final class AppModel {
         return m
     }
 
+    func terminalScreenModel(for terminalID: String) -> TerminalScreenModel {
+        TerminalScreenModel(terminalID: terminalID, store: store, deps: terminalDeps)
+    }
+
     /// Memory warning: keep only the chat in use. The others reopen from the transcript cache.
     func trimChatModels() {
         for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
@@ -163,6 +170,7 @@ final class AppModel {
             approve: { [weak self] t, d, expected, pending in
                 try await Self.actions(self).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
             },
+            markSeen: { [weak self] t in try await Self.terminalActions(self).markSeen(t) },
             cache: transcriptCache,
             files: FilePreviewDeps(
                 source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
@@ -179,6 +187,48 @@ final class AppModel {
     private static func actions(_ model: AppModel?) async throws -> AgentActions {
         guard let client = await model?.connection?.requests else { throw ActionError.offline }
         return AgentActions(client: client)
+    }
+
+    /// Previews and tests replace the live deps.
+    @ObservationIgnored var terminalDepsOverride: TerminalDeps?
+
+    var terminalDeps: TerminalDeps { terminalDepsOverride ?? liveTerminalDeps() }
+
+    /// Reads the connection when each call runs, like `chatDeps()`. Placement follows the plan 3 spike.
+    private func liveTerminalDeps() -> TerminalDeps {
+        TerminalDeps(
+            screen: { [weak self] t, history in try await Self.terminalActions(self).screen(t, history: history) },
+            send: { [weak self] t, text in try await Self.terminalActions(self).send(t, text: text) },
+            keys: { [weak self] t, keys in try await Self.terminalActions(self).keys(t, keys) },
+            interrupt: { [weak self] t in try await Self.terminalActions(self).interrupt(t) },
+            close: { [weak self] t in try await Self.terminalActions(self).close(t) },
+            restart: { [weak self] t in
+                do { _ = try await Self.layoutActions(self).restart(t, recipe: LayoutCapabilities.newTerminal) }
+                catch let error as RestartError { throw error.surfaced }
+            },
+            newTerminal: { [weak self] request in
+                _ = try await Self.layoutActions(self).newTerminal(request, recipe: LayoutCapabilities.newTerminal)
+            },
+            newTab: { [weak self] space, folder in
+                try await Self.layoutActions(self).createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
+            },
+            newSpace: { [weak self] folder in
+                _ = try await Self.layoutActions(self).createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
+            }
+        )
+    }
+
+    private static func requestClient(_ model: AppModel?) async throws -> HCClient {
+        guard let client = await model?.connection?.requests else { throw ActionError.offline }
+        return client
+    }
+
+    private static func terminalActions(_ model: AppModel?) async throws -> TerminalActions {
+        TerminalActions(client: try await requestClient(model))
+    }
+
+    private static func layoutActions(_ model: AppModel?) async throws -> LayoutActions {
+        LayoutActions(client: try await requestClient(model))
     }
 
     /// The saved config for this target, or a new one (added and made current). Never duplicates per target.
@@ -236,11 +286,6 @@ final class AppModel {
         if !configs.macs.isEmpty { await restartConnection(); return }
         onboardingComplete = false
         defaults.set(false, forKey: "herdie.onboardingComplete")
-    }
-
-    func markSeen(_ id: String) {
-        store.markSeen(id)
-        UserDefaults.standard.set(store.lastSeenTurn.mapValues { Int($0) }, forKey: "herdie.lastSeenTurn")
     }
 
     /// On return to the foreground, whether to replace the connection rather than keep it:

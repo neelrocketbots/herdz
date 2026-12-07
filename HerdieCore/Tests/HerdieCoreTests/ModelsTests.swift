@@ -89,3 +89,34 @@ import Testing
 @Test func negativeSeqEventIsNil() throws {
     #expect(HerdrEvent(params: try JSONValue(parsing: #"{"type":"x","seq":-1}"#)) == nil)
 }
+
+private func terminal(_ json: String) throws -> Terminal { try JSONValue(parsing: json).decode(Terminal.self) }
+
+@Test func seenTurnComesFromHerdrSeenLabel() throws {
+    let t = try Fixture.json("terminal-claude.json").decode(Terminal.self)
+    #expect(t.seenTurn == 251)
+    #expect(!t.isUnseen)
+}
+
+// Review Focus 5.
+@Test func missingOrJunkSeenCountsAsZero() throws {
+    #expect(try terminal(#"{"address":"t1","turn":3,"labels":{}}"#).isUnseen)
+    #expect(try terminal(#"{"address":"t1","turn":3,"labels":{"herdr.seen":"abc"}}"#).seenTurn == nil)
+    #expect(try terminal(#"{"address":"t1","turn":3,"labels":{"herdr.seen":"9"}}"#).isUnseen == false)
+    #expect(try terminal(#"{"address":"t1","turn":0,"labels":{}}"#).isUnseen == false)
+}
+
+@Test func programNameComesFromTheForegroundProgram() throws {
+    #expect(try Fixture.json("terminal-shell.json").decode(Terminal.self).programName == "zsh")       // "-zsh"
+    #expect(try Fixture.json("terminal-claude.json").decode(Terminal.self).programName == "claude")   // name is "2.1.337"
+    #expect(try terminal(#"{"address":"t1","foreground":{"pid":1,"argv":["/opt/homebrew/bin/node","vite"],"name":"node","cwd":"/"}}"#).programName == "node")
+    #expect(try terminal(#"{"address":"t1","foreground":{"pid":1,"argv":[],"name":"vim","cwd":"/"}}"#).programName == "vim")
+    #expect(try terminal(#"{"address":"t1","argv":["/bin/zsh","-l"]}"#).programName == "zsh")
+    #expect(try terminal(#"{"address":"t1"}"#).programName == "Terminal")
+}
+
+@Test func paneTitleIsTheSessionTitleForClaude() throws {
+    #expect(try Fixture.json("terminal-claude.json").decode(Terminal.self).paneTitle == "Disk usage")
+    #expect(try terminal(#"{"address":"t1","state":"live","title":"","status":{"app":"claude-code","state":"idle"}}"#).paneTitle == "Claude")
+    #expect(try Fixture.json("terminal-shell.json").decode(Terminal.self).paneTitle == "zsh")
+}

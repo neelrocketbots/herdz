@@ -9,7 +9,24 @@ public struct HerdrLayout: Sendable, Equatable {
     /// `doc` is the `value` of `doc.get {name: "herdr-app"}`; null when never written.
     public init(doc: JSONValue) throws {
         guard let spaces = doc["spaces"] else { self.spaces = []; return }
-        self.spaces = try spaces.decode([Space].self)
+        self.spaces = try spaces.decode(Lossy<Space>.self).items
+    }
+}
+
+/// An array that skips entries that fail to decode, so one bad space or tab doesn't lose the layout.
+struct Lossy<Element: Decodable>: Decodable {
+    var items: [Element]
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        var out: [Element] = []
+        while !c.isAtEnd {
+            if let item = try? c.decode(Element.self) {
+                out.append(item)
+            } else {
+                _ = try c.decode(JSONValue.self)   // step past it, whatever it is
+            }
+        }
+        items = out
     }
 }
 
@@ -26,7 +43,7 @@ public struct Space: Decodable, Sendable, Equatable, Identifiable {
         id = try c.decode(String.self, forKey: .id)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         folder = try c.decodeIfPresent(String.self, forKey: .folder) ?? ""
-        tabs = try c.decodeIfPresent([Tab].self, forKey: .tabs) ?? []
+        tabs = try c.decodeIfPresent(Lossy<Tab>.self, forKey: .tabs)?.items ?? []
     }
 
     public var displayName: String { name.isEmpty ? (folder as NSString).lastPathComponent : name }

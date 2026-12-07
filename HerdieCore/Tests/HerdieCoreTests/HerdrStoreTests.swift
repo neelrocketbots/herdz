@@ -63,14 +63,22 @@ struct HerdrStoreTests {
         #expect(s.groups == AgentGroups(needsYou: [], working: [], done: [], idle: []))
     }
 
-    @Test func doneIsUnreadUntilSeen() throws {
-        let s = try snapshotStore()
-        #expect(s.groups.done.map(\.address) == ["t16"])
-        s.markSeen("t16")
+    @Test func doneIsUnseenUntilHerdrSeenCatchesUp() throws {
+        let s = try snapshotStore()   // t16: done, turn 251, herdr.seen 251
         #expect(s.groups.done.isEmpty)
         #expect(s.groups.idle.map(\.address) == ["t16"])
         s.apply(HerdrEvent(type: "turn", terminal: "t16", seq: 101, data: ["turn": .int(252)]))
         #expect(s.groups.done.map(\.address) == ["t16"])
+        s.apply(HerdrEvent(type: "labels", terminal: "t16", seq: 102, data: ["labels": .object([
+            "herdr.seen": .string("252"), "herdr.space": .string("spae80a80b187091f89e82a46d84c31a27"), "where": .string("Dev / 1"),
+        ])]))
+        #expect(s.groups.done.isEmpty)
+        #expect(s.groups.idle.map(\.address) == ["t16"])
+    }
+
+    @Test func groupsAreAPureFunctionOfTerminals() throws {
+        let s = try snapshotStore()
+        #expect(AgentGroups.make(from: s.terminals) == s.groups)
     }
 
     @Test func groupsSortNewestFirst() throws {

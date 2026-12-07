@@ -10,6 +10,8 @@ struct ChatDeps: Sendable {
     /// Terminal, decision, what the sheet showed, and the re-check: given the live prompt from `terminal.get`,
     /// the call it is for now (see `AgentActions.approve`).
     var approve: @Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void
+    /// Sets Herdr's shared `herdr.seen` to the terminal's turn (best effort).
+    var markSeen: @Sendable (Terminal) async throws -> Void = { _ in }
     /// Saved transcripts, so a reopened chat shows at once. Nil: no cache.
     var cache: TranscriptCache? = nil
     /// File preview access; nil where previews aren't available.
@@ -114,6 +116,7 @@ final class ChatModel {
         reader = TranscriptReader(source: deps.source)
         agent = ChatAgentState(store.terminal(terminalID))
         blockedPrompt = PromptStamp(blocked: store.terminal(terminalID))
+        updateSpaceID()
         if let runner = deps.files?.runner {
             pastedImages = PastedImageLoader { [weak self] uuid in
                 // The current session's file: messages of an earlier session (before /clear) aren't in it, and show as unreadable.
@@ -130,6 +133,13 @@ final class ChatModel {
     var terminal: Terminal? { store.terminal(terminalID) }
     var isBlocked: Bool { agent.isBlocked }
     var isWorking: Bool { agent.isWorking }
+    /// The space this agent sits in, for the chat header's link.
+    /// Stored, not computed: a view reading it must not depend on every terminal event. Kept up to date by `updateSpaceID`.
+    private(set) var spaceID: String?
+    private func updateSpaceID() {
+        let id = terminal.flatMap { store.layout.location(of: $0)?.spaceID }
+        if id != spaceID { spaceID = id }
+    }
     /// The tool call the blocked agent is asking about, if it is in the transcript.
     /// Only a call the approval target names as the main agent's. With no target, the main agent's single open
     /// call counts only when no unfinished subagent could be the one asking.
@@ -543,12 +553,20 @@ final class ChatModel {
     /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.
     func clearApproveError() { approveError = nil }
 
+    /// An open chat means the user has seen this turn: tell Herdr, so the Mac and the Inbox agree.
+    /// No call when `herdr.seen` already says this turn; a failed write is retried at the next turn.
+    func markSeen() async {
+        guard !isWorking, let t = terminal, TerminalCalls.markSeen(t) != nil else { return }
+        try? await deps.markSeen(t)
+    }
+
     /// While on screen: refresh when the terminal's turn, status or process changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {
         activeRuns += 1
         // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()
+        await markSeen()
         await refreshStatus(force: true)
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.followChanges() }
@@ -597,6 +615,7 @@ final class ChatModel {
     private func followChanges() async {
         // The blocked prompt too: a new prompt can replace the last without a state change.
         for await watched in store.watch(terminalID, { Watched(agent: ChatAgentState($0), prompt: PromptStamp(blocked: $0)) }) {
+            updateSpaceID()
             let state = watched.agent
             let old = agent
             if state != agent { agent = state }
@@ -606,6 +625,7 @@ final class ChatModel {
                 await refresh()
                 requestStatusRefresh()
             }
+            if state != old { await markSeen() }
         }
     }
 
@@ -631,6 +651,7 @@ final class ChatModel {
             do { try await Task.sleep(for: isReadingPrompt ? PromptRead.retryInterval : Self.pollInterval) } catch { return }
             let due = isWorking || isReadingPrompt || wasWorking
             wasWorking = isWorking
+            updateSpaceID()
             if due { await refresh() }
             // Subagents can run on while the main agent is idle; the repo is re-read once per turn.
             await refreshStatus(force: false)

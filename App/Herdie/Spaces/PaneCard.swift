@@ -1,0 +1,115 @@
+import SwiftUI
+import HerdieCore
+
+/// One pane on the Space screen: title, live preview, and a … menu. A Claude card opens the chat;
+/// any other card opens the Terminal screen.
+struct PaneCard: View {
+    let terminal: Terminal
+    let onStop: () -> Void
+    let onClose: () -> Void
+    /// Nil hides Restart (Task 0 found the phone can't place a terminal into a tab).
+    let onRestart: (() -> Void)?
+    /// An action on this pane is running: its menu is off and a spinner shows.
+    let busy: Bool
+    /// This card's own message (an action failed or did nothing).
+    let notice: String?
+    /// For the VoiceOver label.
+    let spaceName: String?
+    @State private var preview: PanePreviewModel
+    /// The … button's size: grows with Dynamic Type, never below a 44 pt hit target.
+    @ScaledMetric(relativeTo: .body) private var menuSize: CGFloat = 44
+
+    init(
+        terminal: Terminal,
+        screen: @escaping @Sendable (String, Int) async throws -> String,
+        onStop: @escaping () -> Void,
+        onClose: @escaping () -> Void,
+        onRestart: (() -> Void)? = nil,
+        busy: Bool = false,
+        notice: String? = nil,
+        spaceName: String? = nil
+    ) {
+        self.busy = busy
+        self.notice = notice
+        self.spaceName = spaceName
+        self.terminal = terminal
+        self.onStop = onStop
+        self.onClose = onClose
+        self.onRestart = onRestart
+        _preview = State(initialValue: PanePreviewModel(terminalID: terminal.address, screen: screen))
+    }
+
+    var body: some View {
+        NavigationLink(value: Route.pane(terminal)) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    stateIcon
+                    if busy { ProgressView().controlSize(.small).accessibilityLabel("Working on it") }
+                    Spacer(minLength: max(menuSize, 44) - 4)   // room for the … menu
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(preview.lines.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .accessibilityHidden(true)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
+                if let notice { Text(notice).font(.footnote).foregroundStyle(.orange) }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label)
+        .overlay(alignment: .topTrailing) { menu.padding(2) }
+        // Polling runs only while the card is on screen: the LazyVStack builds visible cards and `.task` is
+        // cancelled when one scrolls away. That is the bound on concurrent reads. It restarts (an immediate
+        // read) when the turn or status changes. A terminal that is not live is read once, not polled.
+        .task(id: RefreshKey(turn: terminal.turn, state: terminal.status?.state, live: terminal.isLive)) {
+            if PanePreviewModel.polls(terminal) { await preview.run() } else { await preview.refresh() }
+        }
+    }
+
+    private struct RefreshKey: Equatable {
+        let turn: UInt64
+        let state: String?
+        let live: Bool
+    }
+
+    /// SF Symbol and VoiceOver word for the pane's state.
+    private var state: (symbol: String, word: String, tint: Color)? {
+        if !terminal.isLive { return ("power", "Exited", .secondary) }
+        switch terminal.status?.phase {
+        case .blocked: return ("hand.raised.fill", "Needs you", .orange)
+        case .working: return ("sparkles", "Working", .secondary)
+        case .done: return ("checkmark.circle", "Done", .secondary)
+        default: return nil
+        }
+    }
+
+    @ViewBuilder private var stateIcon: some View {
+        if let state {
+            Image(systemName: state.symbol).font(.caption).foregroundStyle(state.tint).accessibilityLabel(state.word)
+        }
+    }
+
+    private var label: String {
+        [terminal.paneTitle, state?.word, spaceName, busy ? "Working on it" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var menu: some View {
+        Menu {
+            Button("Stop", systemImage: "stop.circle", action: onStop)
+            if let onRestart { Button("Restart…", systemImage: "arrow.clockwise", action: onRestart) }
+            Button("Close…", systemImage: "xmark.circle", role: .destructive, action: onClose)
+        } label: {
+            Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: max(menuSize, 44), height: max(menuSize, 44)).contentShape(Rectangle())
+        }
+        .disabled(busy)
+        .accessibilityLabel("Actions for \(terminal.paneTitle)")
+    }
+}

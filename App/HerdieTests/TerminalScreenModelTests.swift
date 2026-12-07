@@ -1,0 +1,255 @@
+import Foundation
+import Testing
+@testable import Herdie
+@testable import HerdieCore
+
+private final class Log: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func add(_ s: String) { lock.withLock { items.append(s) } }
+    var all: [String] { lock.withLock { items } }
+}
+
+@MainActor private func screenModel(_ deps: TerminalDeps) -> TerminalScreenModel {
+    TerminalScreenModel(terminalID: "t2", store: HerdrStore(), deps: deps)
+}
+
+@MainActor @Test func refreshShowsCleanLines() async {
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in "\u{1B}[32m$ ls\u{1B}[0m\nREADME.md   \n\n\n" }
+    let m = screenModel(d)
+    await m.refresh()
+    #expect(m.lines == ["$ ls", "README.md"])
+    #expect(m.error == nil)
+}
+
+@MainActor @Test func refreshAsksForScrollback() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.screen = { t, history in log.add("\(t):\(history)"); return "" }
+    await screenModel(d).refresh()
+    #expect(log.all == ["t2:200"])
+}
+
+@MainActor @Test func readFailureShowsTerminalCopy() async {
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in throw ActionError.notFound }
+    let m = screenModel(d)
+    await m.refresh()
+    #expect(m.error == "This terminal is gone.")
+}
+
+@MainActor @Test func sendTypesTheCommandAndClearsTheField() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.send = { t, text in log.add("\(t):\(text)") }
+    let m = screenModel(d)
+    m.draft = "git status"
+    await m.send()
+    #expect(log.all == ["t2:git status"])
+    #expect(m.draft.isEmpty)
+}
+
+@MainActor @Test func sendFailureKeepsTheCommand() async {
+    var d = TerminalDeps.noop
+    d.send = { _, _ in throw ActionError.finished }
+    let m = screenModel(d)
+    m.draft = "npm test"
+    await m.send()
+    #expect(m.draft == "npm test")
+    #expect(m.error == "This terminal has exited.")
+}
+
+@MainActor @Test func blankCommandIsNotSent() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.send = { _, text in log.add(text) }
+    let m = screenModel(d)
+    m.draft = "   \n"
+    await m.send()
+    #expect(log.all.isEmpty)
+    #expect(!m.canSend)
+}
+
+@MainActor @Test func keyBarSendsHcKeyNames() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.map(\.hcName).joined(separator: ",")) }
+    let m = screenModel(d)
+    await m.press(.ctrlC)
+    await m.press(.down)
+    await m.press(.shiftTab)
+    await m.press(.left)
+    await m.press(.right)
+    #expect(log.all == ["ctrl+c", "down", "shift+tab", "left", "right"])
+}
+
+@MainActor @Test func keyBarOrderSymbolsAndSpokenNames() {
+    #expect(TerminalKey.allCases == [.esc, .ctrlC, .tab, .shiftTab, .left, .up, .down, .right, .enter])
+    #expect(TerminalKey.allCases.map(\.symbol) == [nil, nil, "arrow.right.to.line", nil, "arrow.left", "arrow.up", "arrow.down", "arrow.right", "return"])
+    #expect(TerminalKey.allCases.map(\.spokenName) == [
+        "Escape", "Control C", "Tab", "Shift Tab", "Left arrow", "Up arrow", "Down arrow", "Right arrow", "Return",
+    ])
+    #expect(TerminalKey.allCases.filter { $0.symbol == nil }.map(\.label) == ["esc", "^C", "⇧tab"])
+}
+
+@MainActor @Test func keyFailureShowsTerminalCopy() async {
+    var d = TerminalDeps.noop
+    d.keys = { _, _ in throw ActionError.finished }
+    let m = screenModel(d)
+    await m.press(.shiftTab)
+    #expect(m.error == "This terminal has exited.")
+}
+
+/// Polls `condition` until true or two seconds pass.
+@MainActor private func eventually(_ condition: () -> Bool) async -> Bool {
+    for _ in 0..<200 {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
+}
+
+@MainActor @Test func runPollsUntilCancelled() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in log.add("read"); return "" }
+    let m = screenModel(d)
+    let task = Task { await m.run(every: .milliseconds(5)) }
+    #expect(await eventually { log.all.count >= 3 })
+    task.cancel()
+    await task.value
+    let reads = log.all.count
+    try? await Task.sleep(for: .milliseconds(60))
+    #expect(log.all.count == reads)
+}
+
+@MainActor @Test func canSendIsFalseWhileSending() async {
+    let gate = AsyncStream<Void>.makeStream()
+    var d = TerminalDeps.noop
+    d.send = { _, _ in for await _ in gate.stream { break } }
+    let m = screenModel(d)
+    m.draft = "sleep 5"
+    let task = Task { await m.send() }
+    #expect(await eventually { m.isSending })
+    m.draft = "next"
+    #expect(!m.canSend)
+    gate.continuation.yield()
+    await task.value
+    #expect(!m.isSending)
+    #expect(m.canSend)
+}
+
+@MainActor @Test func sendLeavesEnterToHc() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.send = { _, text in log.add("send:\(text)") }
+    d.keys = { _, keys in log.add("keys:\(keys.count)") }
+    let m = screenModel(d)
+    m.draft = "ls\n"
+    await m.send()
+    // terminal.send pastes the text and presses Enter itself: no separate key press, no stray newline.
+    #expect(log.all == ["send:ls"])
+}
+
+@MainActor @Test func failedSendDoesNotOverwriteNewTyping() async {
+    let gate = AsyncStream<Void>.makeStream()
+    var d = TerminalDeps.noop
+    d.send = { _, _ in
+        for await _ in gate.stream { break }
+        throw ActionError.finished
+    }
+    let m = screenModel(d)
+    m.draft = "old"
+    let task = Task { await m.send() }
+    #expect(await eventually { m.isSending })
+    m.draft = "new"
+    gate.continuation.yield()
+    await task.value
+    #expect(m.draft == "new")
+}
+
+@MainActor @Test func errorsClearAfterTheirLifetime() async {
+    var d = TerminalDeps.noop
+    d.keys = { _, _ in throw ActionError.finished }
+    let m = TerminalScreenModel(terminalID: "t2", store: HerdrStore(), deps: d, errorLifetime: .milliseconds(40))
+    await m.press(.esc)
+    #expect(m.error == "This terminal has exited.")
+    #expect(await eventually { m.error == nil })
+}
+
+@MainActor @Test func aLaterReadDoesNotClearAFreshError() async {
+    var d = TerminalDeps.noop
+    d.keys = { _, _ in throw ActionError.finished }
+    let m = TerminalScreenModel(terminalID: "t2", store: HerdrStore(), deps: d, errorLifetime: .seconds(30))
+    await m.press(.esc)
+    await m.refresh()
+    #expect(m.error == "This terminal has exited.")
+}
+
+@MainActor @Test func staleRefreshIsDropped() async {
+    // The first read is slow and returns old text; the second is quick. The newer result must win.
+    let calls = Log()
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in
+        calls.add("c")
+        if calls.all.count == 1 { try await Task.sleep(for: .milliseconds(150)); return "old" }
+        return "new"
+    }
+    let m = screenModel(d)
+    let first = Task { await m.refresh() }
+    #expect(await eventually { calls.all.count == 1 })
+    await m.refresh()
+    await first.value
+    #expect(m.lines == ["new"])
+}
+
+@MainActor @Test func cancelledRefreshReportsNoError() async {
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in try await Task.sleep(for: .seconds(5)); throw ActionError.notFound }
+    let m = screenModel(d)
+    let task = Task { await m.refresh() }
+    try? await Task.sleep(for: .milliseconds(30))
+    task.cancel()
+    await task.value
+    #expect(m.error == nil)
+}
+
+@MainActor @Test func missingFolderSurfacesItsOwnWords() {
+    #expect(TerminalScreenModel.message(NewSpaceError.noFolder("/x/app"), fallback: "f") == "There's no folder at /x/app on your Mac.")
+}
+
+@MainActor @Test func runBacksOffWhileReadsFail() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in log.add("read"); throw ActionError.unavailable }
+    let m = screenModel(d)
+    let task = Task { await m.run(every: .milliseconds(30)) }
+    try? await Task.sleep(for: .milliseconds(200))
+    task.cancel()
+    await task.value
+    // Reads at about 0, 30, 90, 210 ms; a fixed 30 ms interval would read seven times.
+    #expect(log.all.count <= 5)
+}
+
+@MainActor @Test func repeatedFailureIsAnnouncedOnce() async {
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in throw ActionError.notFound }
+    let m = TerminalScreenModel(terminalID: "t2", store: HerdrStore(), deps: d, errorLifetime: .milliseconds(30))
+    await m.refresh()
+    #expect(m.error == "This terminal is gone.")
+    #expect(await eventually { m.error == nil })
+    await m.refresh()
+    #expect(m.error == nil)
+}
+
+@MainActor @Test func exitedTerminalIsReadOnceNotPolled() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t2","state":"exited","turn":1}"#)])
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in log.add("read"); return "" }
+    let m = TerminalScreenModel(terminalID: "t2", store: store, deps: d)
+    await m.run(every: .milliseconds(5))   // returns by itself
+    #expect(log.all.count == 1)
+}

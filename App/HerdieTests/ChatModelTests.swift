@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 import Observation
 @testable import Herdie
 @testable import HerdieCore
@@ -830,4 +831,63 @@ private final class Flag: @unchecked Sendable { var on = false }
     let after = model.transcript.items.count
     try await Task.sleep(for: .milliseconds(600))
     #expect(model.transcript.items.count == after)
+}
+
+private final class SeenLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func add(_ s: String) { lock.withLock { items.append(s) } }
+    var all: [String] { lock.withLock { items } }
+}
+
+@MainActor private func runBriefly(_ model: ChatModel) async throws {
+    let task = Task { await model.run() }
+    try await Task.sleep(for: .milliseconds(200))
+    task.cancel()
+    await task.value
+}
+
+@MainActor @Test func openingAChatMarksItsTurnSeen() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":5,"labels":{"herdr.seen":"3"},"status":{"state":"done","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let seen = SeenLog()
+    var d = deps(MemorySource(), path: "/x.jsonl")
+    d.markSeen = { t in seen.add("\(t.address)@\(t.turn)") }
+    try await runBriefly(ChatModel(terminalID: "t1", store: store, deps: d))
+    #expect(seen.all == ["t1@5"])
+}
+
+@MainActor @Test func aWorkingChatIsNotMarkedSeen() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":5,"status":{"state":"working","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let seen = SeenLog()
+    var d = deps(MemorySource(), path: "/x.jsonl")
+    d.markSeen = { t in seen.add(t.address) }
+    try await runBriefly(ChatModel(terminalID: "t1", store: store, deps: d))
+    #expect(seen.all.isEmpty)
+}
+
+@MainActor @Test func alreadySeenChatWritesNothing() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":5,"labels":{"herdr.seen":"5"},"status":{"state":"done","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let seen = SeenLog()
+    var d = deps(MemorySource(), path: "/x.jsonl")
+    d.markSeen = { t in seen.add(t.address) }
+    try await runBriefly(ChatModel(terminalID: "t1", store: store, deps: d))
+    #expect(seen.all.isEmpty)
+}
+
+@MainActor @Test func chatKnowsItsSpace() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    store.setLayout(try HerdrLayout(doc: JSONValue(parsing: #"{"spaces":[{"id":"spA","name":"","folder":"/r","tabs":[{"id":"tb1","name":"","root":{"id":"tb1","type":"row","children":[{"id":"p1","type":"block","content":{"terminal":"t1"}}]}}]}]}"#)))
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(model.spaceID == "spA")
+}
+
+@MainActor @Test func chatOutsideAnySpaceHasNoSpaceLink() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(model.spaceID == nil)
 }

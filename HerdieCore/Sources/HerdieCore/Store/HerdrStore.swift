@@ -18,7 +18,6 @@ public final class HerdrStore {
     public private(set) var terminals: [Terminal] = []
     public private(set) var layout: HerdrLayout = .empty
     public private(set) var seq: UInt64 = 0
-    public var lastSeenTurn: [String: UInt64] = [:]
 
     @ObservationIgnored private var raw: [String: JSONValue] = [:]
     @ObservationIgnored private var decoded: [String: Terminal] = [:]
@@ -75,25 +74,7 @@ public final class HerdrStore {
 
     public var agents: [Terminal] { terminals.filter(\.isClaudeAgent) }
 
-    public var groups: AgentGroups {
-        var g = AgentGroups(needsYou: [], working: [], done: [], idle: [])
-        for t in agents {
-            switch t.status?.phase {
-            case .blocked: g.needsYou.append(t)
-            case .working: g.working.append(t)
-            case .done, .error:
-                if t.turn > (lastSeenTurn[t.address] ?? 0) { g.done.append(t) } else { g.idle.append(t) }
-            default: g.idle.append(t)
-            }
-        }
-        let newest: (Terminal, Terminal) -> Bool = { ($0.statusMs ?? 0) > ($1.statusMs ?? 0) }
-        g.needsYou.sort(by: newest); g.working.sort(by: newest); g.done.sort(by: newest); g.idle.sort(by: newest)
-        return g
-    }
-
-    public func markSeen(_ id: String) {
-        if let t = terminal(id) { lastSeenTurn[id] = t.turn }
-    }
+    public var groups: AgentGroups { AgentGroups.make(from: terminals) }
 
     /// Decodes one terminal and puts it in place, leaving `terminals` untouched when its value didn't change
     /// (status events arrive often while agents work; decoding every terminal on each one adds up).
@@ -159,4 +140,24 @@ final class TerminalWatch<Value: Equatable & Sendable> {
     }
 
     func stop() { stopped = true }
+}
+
+extension AgentGroups {
+    /// Needs you (blocked), Working, Done (finished a turn nobody has seen: `herdr.seen` < `turn`), Idle.
+    /// Each group newest status first. Only Claude agents.
+    public static func make(from terminals: [Terminal]) -> AgentGroups {
+        var g = AgentGroups(needsYou: [], working: [], done: [], idle: [])
+        for t in terminals where t.isClaudeAgent {
+            switch t.status?.phase {
+            case .blocked: g.needsYou.append(t)
+            case .working: g.working.append(t)
+            case .done, .error:
+                if t.isUnseen { g.done.append(t) } else { g.idle.append(t) }
+            default: g.idle.append(t)
+            }
+        }
+        let newest: (Terminal, Terminal) -> Bool = { ($0.statusMs ?? 0) > ($1.statusMs ?? 0) }
+        g.needsYou.sort(by: newest); g.working.sort(by: newest); g.done.sort(by: newest); g.idle.sort(by: newest)
+        return g
+    }
 }

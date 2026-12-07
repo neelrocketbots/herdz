@@ -3,6 +3,9 @@ import HerdieCore
 
 struct ChatView: View {
     @Bindable var model: ChatModel
+    /// The screen just below this chat in the stack. When it is this chat's own space, the link is hidden:
+    /// it would only deepen the stack.
+    var routeBelow: Route?
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showApprove = false
@@ -248,6 +251,12 @@ struct ChatView: View {
                         .labelStyle(.titleAndIcon)
                         .font(.footnote.monospacedDigit())
                         .accessibilityLabel(SubagentLabels.running(model.subagents.runningCount))
+                }
+            }
+            if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: Route.space(spaceID)) { Image(systemName: "square.grid.2x2") }
+                        .accessibilityLabel("Open space")
                 }
             }
         }
