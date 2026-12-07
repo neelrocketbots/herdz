@@ -65,3 +65,43 @@ struct LayoutIndexTests {
         #expect(tab.terminals(in: []).isEmpty)
     }
 }
+
+struct LayoutLossyTests {
+    @Test func aMalformedSpaceOrTabIsSkipped() throws {
+        let doc = try JSONValue(parsing: #"""
+        {"spaces":[
+          {"name":"no id"},
+          "junk",
+          {"id":"sp1","folder":"/a","tabs":[
+            {"id":"tbBad"},
+            7,
+            {"id":"tb1","root":{"id":"r","type":"row","children":[{"id":"p1","type":"block","content":{"terminal":"t1"}}]}}
+          ]}
+        ]}
+        """#)
+        let layout = try HerdrLayout(doc: doc)
+        #expect(layout.spaces.map(\.id) == ["sp1"])
+        #expect(layout.spaces.first?.tabs.map(\.id) == ["tb1"])
+        #expect(layout.spaces.first?.terminalIDs == ["t1"])
+    }
+
+    @Test func nilTerminalLeafAndDuplicateAddressesDoNotCrash() throws {
+        let doc = try JSONValue(parsing: #"""
+        {"spaces":[{"id":"sp1","tabs":[{"id":"tb1","root":{"id":"r","type":"row","size":{"weight":3},"children":[
+          {"id":"p1","type":"block","size":{"weight":2},"content":{"terminal":"t1"}},
+          {"id":"p2","type":"block"},
+          {"id":"p3","type":"block","content":{"terminal":"t1"}}
+        ]}}]}]}
+        """#)
+        let layout = try HerdrLayout(doc: doc)
+        let root = try #require(layout.spaces.first?.tabs.first?.root)
+        #expect(root.weight == 3)
+        #expect(root.panes.map(\.paneID) == ["p1", "p3"])
+        #expect(root.terminalIDs == ["t1", "t1"])
+        guard case .split(_, _, _, let children) = root else { Issue.record("not a split"); return }
+        #expect(children.map(\.weight) == [2, 1, 1])
+        let shell = try Fixture.json("terminal-shell.json").decode(Terminal.self)
+        #expect(layout.spaces.first?.tabs.first?.terminals(in: [shell, shell]).isEmpty == true)
+        #expect(layout.space(id: "sp1")?.terminalIDs == ["t1", "t1"])
+    }
+}
