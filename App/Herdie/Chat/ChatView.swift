@@ -133,13 +133,19 @@ struct ChatView: View {
                         .accessibilityLabel("Loading earlier messages")
                 }
             }
+            // Only while the list is still: during a drag or fling it would move under the finger, and on the
+            // way down after a tap it has nothing left to do.
             .overlay(alignment: .bottomTrailing) {
-                if showRows && scrolledAway {
-                    JumpToLatestButton(unseen: unseenCount) {
-                        withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                let showJump = showRows && scrolledAway && !isScrolling
+                ZStack {
+                    if showJump {
+                        JumpToLatestButton(unseen: unseenCount) {
+                            withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                        .padding(16)
                     }
-                    .padding(16)
                 }
+                .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.25), value: showJump)
             }
             .overlay { ChatPlaceholder(model: model) }
             .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = model.transcript.items; showRows = true } }
@@ -174,7 +180,8 @@ struct ChatView: View {
         .herdieLinks(openFile: OpenFileAction { openFile = $0 })
         .task(id: model.previewCwd) { await model.loadGitHubRepo() }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
-        .safeAreaInset(edge: .bottom) {
+        // A bar, not an inset: rows scrolling under the composer fade behind it instead of showing through.
+        .safeAreaBar(edge: .bottom) {
             VStack(spacing: 0) {
                 if let note = model.answerNote {
                     Label(note, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -267,6 +274,7 @@ struct ChatView: View {
 
 /// Floating "jump to latest" while scrolled up, with a count of messages that arrived meanwhile.
 struct JumpToLatestButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let unseen: Int
     let action: () -> Void
 
@@ -288,7 +296,9 @@ struct JumpToLatestButton: View {
             }
         }
         .accessibilityLabel(unseen > 0 ? "Jump to latest, \(unseen) new" : "Jump to latest")
-        .transition(.opacity)
+        .transition(reduceMotion ? .opacity
+                    : .asymmetric(insertion: .scale(scale: 0.6, anchor: .bottom).combined(with: .opacity),
+                                  removal: .scale(scale: 0.85).combined(with: .opacity)))
     }
 }
 
