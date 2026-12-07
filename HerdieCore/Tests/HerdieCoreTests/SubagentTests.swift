@@ -159,3 +159,36 @@ private let dir = "/c/projects/-r/s1/subagents"
     let item = try JSONDecoder().decode(ChatItem.self, from: Data(old.utf8))
     #expect(item == .notice(id: "n1", title: "Background task finished: x", detail: nil, taskID: nil))
 }
+
+@Test func trackerBoundsMetaAndTranscriptReads() async throws {
+    let src = MemorySource()
+    let runner = ListingRunner()
+    var listing = "10000\n"
+    for i in 0..<30 {
+        let id = String(format: "f%02d", i)
+        let running = i < 8
+        listing += "\(running ? 9990 - i : 5000 - i) agent-\(id).jsonl\n"
+        src.set(dir + "/agent-\(id).jsonl", "")
+        src.set(dir + "/agent-\(id).meta.json", #"{"description":"d","finished":\#(!running)}"#)
+    }
+    runner.listing.withLock { $0 = listing }
+    let tracker = SubagentTracker(source: src, runner: runner)
+    func counts() -> (metas: [String], tails: Set<String>) {
+        let paths = src.reads.withLock { $0.map(\.path) }
+        src.reads.withLock { $0.removeAll() }
+        return (paths.filter { $0.hasSuffix(".meta.json") }, Set(paths.filter { $0.hasSuffix(".jsonl") }))
+    }
+    let snap = try await tracker.refresh(session: session, linkedIDs: ["f27"])
+    #expect(snap.runningCount == 8)
+    var c = counts()
+    #expect(c.metas.count == 25)
+    #expect(c.metas.contains(dir + "/agent-f27.meta.json"))
+    #expect(c.tails.count == 6)
+
+    // f00 and f01 finish: their last read comes first and counts within the cap.
+    for id in ["f00", "f01"] { src.set(dir + "/agent-\(id).meta.json", #"{"description":"d","finished":true}"#) }
+    _ = try await tracker.refresh(session: session, linkedIDs: ["f27"])
+    c = counts()
+    #expect(c.tails.count <= 6)
+    #expect(c.tails.isSuperset(of: [dir + "/agent-f00.jsonl", dir + "/agent-f01.jsonl"]))
+}

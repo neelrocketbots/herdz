@@ -61,21 +61,28 @@ public actor SubagentTracker {
             SubagentState(id: f.id, meta: metas[f.id], modified: f.modified,
                           phase: SubagentPhase.of(meta: metas[f.id], modified: f.modified, now: listing.now), transcript: nil)
         }
-        let read: Set<String> = switch tails {
+        let reading: [String] = switch tails {
         case .none: []
-        case .running: Set(states.filter { $0.phase == .running }.prefix(Self.maxTails).map(\.id))
-        case .unfinished: Set(states.filter { $0.phase != .done }.prefix(Self.maxTails).map(\.id))
+        case .running: states.filter { $0.phase == .running }.map(\.id)
+        case .unfinished: states.filter { $0.phase != .done }.map(\.id)
         }
         // A subagent that just finished gets one last read, so its card shows how it ended.
-        let finishing = Set(states.filter { $0.phase == .done && readers[$0.id] != nil }.map(\.id))
-        for id in read.union(finishing) {
+        // Those come first; together with the rest they stay within `maxTails`.
+        let finishing = states.filter { $0.phase == .done && readers[$0.id] != nil }.map(\.id)
+        var seen = Set<String>()
+        let toRead = (finishing + reading).filter { seen.insert($0).inserted }.prefix(Self.maxTails)
+        for id in toRead {
             let reader = readers[id] ?? TranscriptReader(source: source, includeSidechain: true)
             readers[id] = reader
             let ref = SessionRef(configDir: session.configDir, sessionID: id, cwd: session.cwd,
                                  transcriptPath: SubagentPaths.transcript(directory: dir, id: id), updatedAt: nil)
             transcripts[id] = try await reader.refresh(session: ref)
         }
-        for id in finishing { readers[id] = nil }
+        for id in finishing where toRead.contains(id) { readers[id] = nil }
+        // Forget subagents that left the listing.
+        readers = readers.filter { listed.contains($0.key) }
+        transcripts = transcripts.filter { listed.contains($0.key) }
+        metas = metas.filter { listed.contains($0.key) }
         for i in states.indices { states[i].transcript = transcripts[states[i].id] }
         return SubagentSnapshot(now: listing.now, agents: states)
     }
