@@ -10,44 +10,45 @@ struct AttachmentStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 if pasteboardHasImage && model.attachments.count < ImageUploadPolicy.maxImages {
                     PasteButton(supportedContentTypes: [.image]) { providers in
                         ImageLoading.add(providers, to: model)
                     }
                     .labelStyle(.iconOnly).buttonBorderShape(.circle)
                     .frame(minWidth: 44, minHeight: 44)
+                    .padding(.top, 22).padding(.trailing, 8)
                 }
-                ForEach(model.attachments) { a in
-                    thumbnail(a)
+                ForEach(Array(model.attachments.enumerated()), id: \.element.id) { index, a in
+                    thumbnail(a, index: index)
                 }
             }
-            .padding(.top, 8)   // room for the remove button above the thumbnail corner
         }
     }
 
-    private func thumbnail(_ a: ComposerAttachment) -> some View {
-        Group {
-            if let image = UIImage(data: a.thumbnail) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Color.secondary.opacity(0.3)
+    /// The remove button sits inside the cell (padding top and trailing), so the scroll view never clips it
+    /// and it never overlaps the next thumbnail.
+    private func thumbnail(_ a: ComposerAttachment, index: Int) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if let image = UIImage(data: a.thumbnail) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Color.secondary.opacity(0.3)
+                }
             }
-        }
-        .frame(width: 56, height: 56)
-        .clipShape(.rect(cornerRadius: 10))
-        .accessibilityHidden(true)
-        .overlay(alignment: .topTrailing) {
+            .frame(width: 56, height: 56)
+            .clipShape(.rect(cornerRadius: 10))
+            .accessibilityHidden(true)
+            .padding(.top, 22).padding(.trailing, 22)
             Button { model.removeAttachment(a.id) } label: {
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .black.opacity(0.7)).font(.title3)
                     .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .offset(x: 14, y: -14)
-            .accessibilityLabel("Remove image")
+            .accessibilityLabel("Remove image \(index + 1) of \(model.attachments.count)")
         }
-        .padding(.trailing, 8)
     }
 }
 
@@ -55,9 +56,13 @@ enum ImageLoading {
     private struct Box: @unchecked Sendable { let provider: NSItemProvider }
 
     /// Loads each provider's picture and attaches it.
+    /// One after another, so the limit is checked in order and encodes don't pile up.
     @MainActor static func add(_ providers: [NSItemProvider], to model: ChatModel) {
-        for box in providers.map(Box.init) {
-            Task { if let d = await data(from: box.provider) { await model.addImage(d) } }
+        let boxes = providers.map(Box.init)
+        Task {
+            for box in boxes {
+                if let d = await data(from: box.provider) { await model.addImage(d) }
+            }
         }
     }
 

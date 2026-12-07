@@ -19,9 +19,9 @@ struct Composer: View {
                 SlashList(commands: matches) { model.pickCommand($0) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange) }
-            if !model.attachments.isEmpty || pasteboardHasImage {
-                AttachmentStrip(model: model, pasteboardHasImage: pasteboardHasImage)
+            if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
+            if !model.attachments.isEmpty || (pasteboardHasImage && !model.isBlocked) {
+                AttachmentStrip(model: model, pasteboardHasImage: pasteboardHasImage && !model.isBlocked)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
@@ -54,6 +54,7 @@ struct Composer: View {
             Task { for item in items { if let d = try? await item.loadTransferable(type: Data.self) { await model.addImage(d) } } }
         }
         .onDrop(of: [.image], isTargeted: nil) { providers in
+            guard !model.isBlocked else { return false }
             ImageLoading.add(providers, to: model)
             return !providers.isEmpty
         }

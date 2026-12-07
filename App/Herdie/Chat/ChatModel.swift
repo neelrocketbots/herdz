@@ -526,8 +526,11 @@ final class ChatModel {
     /// Encodes off the main actor, then attaches. Never touches the draft.
     func addImage(_ original: Data) async {
         guard attachments.count < ImageUploadPolicy.maxImages else { return }
-        guard let a = await ImageAttachmentEncoder.make(from: original) else { error = "Image too large."; return }
-        attach(a)
+        switch await ImageAttachmentEncoder.make(from: original) {
+        case .success(let a): attach(a)
+        case .failure(.unreadable): error = "Couldn't read image."
+        case .failure(.tooLarge): error = "Image too large."
+        }
     }
 
     /// One order for every composer feature: resolve the text, guard, gate, snapshot, capture, upload, send, follow up.
@@ -564,8 +567,9 @@ final class ChatModel {
             // 9. (Task 6: schedule the stored slash follow-up here.)
         } catch {
             pending.removeAll { $0.token == entry.token }
-            draft = text
-            attachments = files
+            // Keep anything typed or attached while the send was in flight.
+            if draft.isEmpty { draft = text }
+            attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
             if !(error is CancellationError) {
                 self.error = (error as? ActionError)?.message ?? "Couldn't send."
             }

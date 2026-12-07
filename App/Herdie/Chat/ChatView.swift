@@ -78,7 +78,9 @@ struct ChatView: View {
                         // Same bubble as the user row it turns into, so the swap doesn't flash.
                         HStack { Spacer(minLength: 40)
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                                if !text.isEmpty {
+                                    Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                                }
                                 HStack(spacing: 4) {
                                     if pending.images > 0 {
                                         Image(systemName: "photo")

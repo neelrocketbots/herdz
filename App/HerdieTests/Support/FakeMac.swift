@@ -9,6 +9,7 @@ final class FakeMac: Sendable {
     let screens: Mutex<[String]>
     let keys = Mutex<[[String]]>([])
     let puts = Mutex<[String]>([])
+    let putData = Mutex<[Data]>([])
     let screenError = Mutex<Error?>(nil)
     /// Called with the key names of each `keys` call (after it is recorded).
     let onKeys = Mutex<(@Sendable ([String]) -> Void)?>(nil)
@@ -27,7 +28,7 @@ final class FakeMac: Sendable {
                 self.keys.withLock { $0.append(k) }
                 self.onKeys.withLock { $0 }?(k)
             },
-            put: { _, name, _ in self.puts.withLock { $0.append(name) }; return "/Users/n/.hc/put/\(name)" },
+            put: { _, name, data in self.puts.withLock { $0.append(name) }; self.putData.withLock { $0.append(data) }; return "/Users/n/.hc/put/\(name)" },
             catalog: catalog,
             pause: { _ in })
     }
