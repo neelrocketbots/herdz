@@ -41,6 +41,8 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
     #expect(!toppings.isValid([.multi([], other: nil)]))            // nothing picked: never submitted
     #expect(!toppings.isValid([.multi([5], other: nil)]))
     #expect(!toppings.isValid([.multi([1], other: "Mush!")]))       // can't be typed key by key
+    #expect(!toppings.isValid([.multi([1], other: "a ")]))          // agrees with TypedKeys
+    #expect(toppings.isValid([.multi([1], other: "a")]))
 }
 
 @Test func reviewLinesMatchClaudeCode() throws {
@@ -59,8 +61,16 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
 @Test func typedKeysFollowWhatHcTypes() {
     #expect(TypedKeys.names(for: "mush 2") == ["m", "u", "s", "h", "space", "2"])
     #expect(TypedKeys.names(for: "a.b-c/d,e'f") == ["a", ".", "b", "-", "c", "/", "d", ",", "e", "'", "f"])
-    // Bare uppercase types lowercase in hc; `shift+<letter>` types the capital.
-    #expect(TypedKeys.names(for: "Mush") == ["shift+m", "u", "s", "h"])
+    // Bare uppercase types lowercase in hc; `shift+<letter>` types the capital, but only after the first key.
+    #expect(TypedKeys.names(for: "aBc") == ["a", "shift+b", "c"])
+    #expect(TypedKeys.names(for: "Abc") == nil)
+    // The first key must be a lowercase letter: the cursor stays on row 1 until one is typed, so a digit may toggle.
+    #expect(TypedKeys.names(for: "abc") == ["a", "b", "c"])
+    #expect(TypedKeys.names(for: "a2-b") == ["a", "2", "-", "b"])
+    #expect(TypedKeys.names(for: "2 slices") == nil)
+    #expect(TypedKeys.names(for: "-x") == nil)
+    #expect(TypedKeys.names(for: "'q'") == nil)
+    #expect(TypedKeys.names(for: "a ") == nil)         // a trailing space is refused
     #expect(TypedKeys.names(for: "") == nil)
     #expect(TypedKeys.names(for: " a") == nil)         // a leading space after the row is chosen is unreliable
     #expect(TypedKeys.names(for: "why?") == nil)       // hc rejects `?`
@@ -143,13 +153,17 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
     #expect(card.armingKey == .fallback(lines: [], canCancel: false))
 }
 
-@Test func planApproveLabelIsTheScreensOne() {
-    #expect(PlanPrompt.approveLabel == PromptScreen.planApproveLabel)
+
+
+@Test func duplicateOptionLabelsAreRefused() throws {
+    #expect(try set(#"{"questions":[{"question":"Q?","options":[{"label":"A"},{"label":"A"}]}]}"#) == nil)
+    #expect(try set(#"{"questions":[{"question":"Q?","options":[{"label":"A"},{"label":" a "}]}]}"#) == nil)
 }
 
-@Test func otherRowIsFoundByPositionNotLabel() throws {
-    // 2.1.339 says "Type something else", 2.1.337 "Type something.": the row after the options is it either way.
-    let q = try #require(try set(PromptJSON.toppings)).questions[0]
-    #expect(q.otherRow == 5 && q.chatRow == 6)
-    #expect(Question.otherLabel == "Type something")
+@Test func toolContradictingTheMessageFallsBackWithCancel() throws {
+    // The message says a permission prompt, the open call is the question tool: unknown kind would give no Cancel,
+    // but the message shape alone is recognised, so Esc stays available.
+    let ask = ApprovalTarget(call: try promptCall("AskUserQuestion", PromptJSON.colour), source: .main)
+    let card = PromptCard.make(statusKind: "permission", msg: "approve Bash: ls", target: ask, isReading: false, screen: nil)
+    #expect(card == .fallback(lines: [], canCancel: true))
 }

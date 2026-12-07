@@ -19,10 +19,10 @@ public struct Question: Equatable, Sendable {
     /// The rows Claude Code adds after the options: "Type something" (free text), then "Chat about this".
     public var otherRow: Int { options.count + 1 }
     public var chatRow: Int { options.count + 2 }
-    /// 2.1.339 says "Type something else", 2.1.337 "Type something.": a prefix only, never matched on; the row is found by position.
-    public static let otherLabel = "Type something"
+    /// The "Type something" row (its label differs per build) is found by position, never by label.
     public static let chatLabel = "Chat about this"
-    public static let submitLabel = "Submit answers"
+    /// The review page's submit row. A multiSelect's own last row may read "Next" instead (when more questions follow).
+    public static let submitLabel = PromptScreen.submitAnswers
 
     /// How the review page writes an answer: the label, the typed text, or the picks in option order joined by ", "
     /// with the typed text last.
@@ -66,8 +66,11 @@ public struct QuestionSet: Equatable, Sendable {
             guard let text = item["question"]?.stringValue, !text.trimmingCharacters(in: .whitespaces).isEmpty,
                   let raw = item["options"]?.arrayValue, (1...Self.maxOptions).contains(raw.count) else { return nil }
             var options: [Question.Option] = []
+            var seen = Set<String>()
             for o in raw {
                 guard let label = o["label"]?.stringValue, !label.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+                // Rows are told apart by label on the screen.
+                guard seen.insert(PromptScreen.squash(label).lowercased()).inserted else { return nil }
                 options.append(Question.Option(label: label, description: o["description"]?.stringValue))
             }
             var multi = false
@@ -151,8 +154,10 @@ public enum TypedKeys {
     static let named: [Character: String] = [" ": "space", ".": ".", ",": ",", "-": "-", "'": "'", "/": "/"]
 
     public static func names(for text: String) -> [String]? {
-        // A space typed straight after the row is chosen leaves no leading space (spike): refuse it.
-        guard !text.isEmpty, text.first != " " else { return nil }
+        // The cursor stays on row 1 until a letter is typed, so a digit first may toggle an option, and a capital
+        // (`shift+<letter>`) was never verified as a first key: the first character is a lowercase ASCII letter.
+        // A space just after the row is chosen leaves no leading space, and a trailing one is refused too.
+        guard let first = text.first, first.isASCII, first.isLowercase, first.isLetter, text.last != " " else { return nil }
         var keys: [String] = []
         for c in text {
             if let name = named[c] { keys.append(name); continue }
