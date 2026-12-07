@@ -5,6 +5,8 @@ import HerdieCore
 struct SlashList: View {
     let commands: [SlashCommand]
     let pick: (SlashCommand) -> Void
+    /// Grows with text size, so large text still shows a few rows; capped to keep the chat visible.
+    @ScaledMetric(relativeTo: .body) private var maxHeight: CGFloat = 240
 
     var body: some View {
         ScrollView {
@@ -27,7 +29,7 @@ struct SlashList: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: 240)
+        .frame(maxHeight: min(maxHeight, 420))
         .fixedSize(horizontal: false, vertical: true)
         .background(.ultraThinMaterial, in: .rect(cornerRadius: 16))
     }
