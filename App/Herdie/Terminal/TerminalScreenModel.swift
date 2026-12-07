@@ -93,6 +93,7 @@ final class TerminalScreenModel {
 
     /// hc failures in terminal words; anything else gets `fallback`.
     static func message(_ error: Error, fallback: String) -> String {
-        (error as? ActionError)?.terminalMessage ?? fallback
+        if let missing = error as? NewSpaceError { return missing.message }
+        return (error as? ActionError)?.terminalMessage ?? fallback
     }
 }

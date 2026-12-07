@@ -12,8 +12,8 @@ struct TerminalDeps: Sendable {
     var newTerminal: @Sendable (_ request: NewTerminal) async throws -> Void
     /// Returns the new tab's id.
     var newTab: @Sendable (_ spaceID: String, _ folder: String) async throws -> String
+    /// Throws `NewSpaceError.noFolder` when the Mac has no such folder.
     var newSpace: @Sendable (_ folder: String) async throws -> Void
-    var folderExists: @Sendable (_ path: String) async throws -> Bool
 }
 
 extension TerminalDeps {
@@ -27,8 +27,7 @@ extension TerminalDeps {
         restart: { _ in },
         newTerminal: { _ in },
         newTab: { _, _ in "" },
-        newSpace: { _ in },
-        folderExists: { _ in true }
+        newSpace: { _ in }
     )
 }
 

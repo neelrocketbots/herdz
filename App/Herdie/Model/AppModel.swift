@@ -209,8 +209,7 @@ final class AppModel {
             },
             newSpace: { [weak self] folder in
                 _ = try await Self.layoutActions(self).createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
-            },
-            folderExists: { [weak self] path in try await Self.layoutActions(self).folderExists(path) }
+            }
         )
     }
 

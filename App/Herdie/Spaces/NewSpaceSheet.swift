@@ -25,11 +25,12 @@ struct NewSpaceSheet: View {
                         .accessibilityLabel("Folder on your Mac")
                 } header: {
                     Text("Folder on your Mac")
-                } footer: {
-                    Text("Herdr opens a shell there, in a new space.")
                 }
                 if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    Section {
+                        Label { Text(error) } icon: { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
+                            .foregroundStyle(.red)
+                    }
                 }
             }
             .onChange(of: folder) { error = nil }
@@ -59,10 +60,6 @@ struct NewSpaceSheet: View {
         defer { isCreating = false }
         let deps = model.terminalDeps
         do {
-            guard try await deps.folderExists(path) else {
-                error = "There's no folder at \(path) on your Mac."
-                return
-            }
             try await deps.newSpace(path)
             dismiss()
         } catch is CancellationError {

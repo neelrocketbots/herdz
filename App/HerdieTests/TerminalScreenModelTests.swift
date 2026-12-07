@@ -214,3 +214,7 @@ private final class Log: @unchecked Sendable {
     await task.value
     #expect(m.error == nil)
 }
+
+@MainActor @Test func missingFolderSurfacesItsOwnWords() {
+    #expect(TerminalScreenModel.message(NewSpaceError.noFolder("/x/app"), fallback: "f") == "There's no folder at /x/app on your Mac.")
+}

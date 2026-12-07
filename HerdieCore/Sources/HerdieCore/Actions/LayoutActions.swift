@@ -165,6 +165,8 @@ public struct LayoutActions: Sendable {
     @discardableResult
     public func createSpace(folder: String, recipe: LayoutRecipe) async throws -> String {
         guard recipe != .unsupported else { throw ActionError.other(Self.unsupportedMessage) }
+        // Checked here so every caller gets it: no shell starts for a folder the Mac lacks.
+        guard try await folderExists(folder) else { throw NewSpaceError.noFolder(folder) }
         let spaceID = HerdrIDs.make("sp"), tabID = HerdrIDs.make("tb"), paneID = HerdrIDs.make("p")
         let terminal = try await terminals.newTerminal(NewTerminal(cwd: folder, spaceID: spaceID, tabID: tabID))
         if recipe == .doc {

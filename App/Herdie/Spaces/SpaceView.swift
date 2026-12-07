@@ -79,7 +79,7 @@ struct SpaceView: View {
     @State private var notices: [String: String] = [:]
     /// Addresses with an action running; a second action on one is ignored.
     @State private var busy: Set<String> = []
-    /// The space's own message (a new tab or terminal failed).
+    /// The space's own message: a new tab or terminal failed. Pane failures stay on their card.
     @State private var notice: String?
     @State private var isAddingTab = false
     @State private var isAddingTerminal = false
@@ -136,6 +136,7 @@ struct SpaceView: View {
         .background(AppBackground())
         .navigationTitle(space.map { SpaceNames.name(of: $0, terminals: model.store.terminals) } ?? "Space")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: selectedTab) { notice = nil }
         .confirmationDialog(confirm?.title ?? "", isPresented: isConfirming, titleVisibility: .visible, presenting: confirm) { c in
             Button(c.action, role: .destructive) { perform(c) }
         } message: { c in
@@ -216,6 +217,7 @@ struct SpaceView: View {
         guard !busy.contains(address) else { return }
         busy.insert(address)
         notices[address] = nil
+        notice = nil
         let deps = model.terminalDeps
         Task {
             defer { busy.remove(address) }
@@ -223,10 +225,7 @@ struct SpaceView: View {
                 notices[address] = try await c.run(deps)
             } catch is CancellationError {
             } catch {
-                let message = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
-                // A restart may have replaced this card already; say it above the cards too.
-                if case .restart = c { notice = message }
-                notices[address] = message
+                notices[address] = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
             }
         }
     }

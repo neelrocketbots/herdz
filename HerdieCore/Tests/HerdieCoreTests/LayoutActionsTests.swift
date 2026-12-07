@@ -11,8 +11,11 @@ private func written(_ log: CallLog, _ i: Int = 0) throws -> HerdrLayout { try H
 /// doc.get answers the fixture (version 7, 8, …); doc.set fails `setFailures` times, then succeeds.
 private func hc(_ log: CallLog, doc: JSONValue, setFailures: Int = 0, run: String = "t50") async -> HCClient {
     let gets = Counter(), sets = Counter()
-    return await recordingClient(log) { method, _ in
+    return await recordingClient(log) { method, params in
         switch method {
+        case "machine.exec":
+            // `test -d`: only "/nope" is missing.
+            .ok(.object(["code": .int(params["argv"]?.arrayValue?.last == .string("/nope") ? 1 : 0), "stdout": .string(""), "stderr": .string(""), "timed_out": .bool(false)]))
         case "doc.get": .ok(.object(["value": doc, "version": .int(Int64(7 + gets.next()))]))
         case "doc.set": sets.next() < setFailures ? .fail("conflict") : .ok(.object(["version": .int(99)]))
         case "terminal.run": .ok(.object(["address": .string(run)]))
@@ -194,7 +197,7 @@ struct LayoutActionsTests {
         let log = CallLog()
         let client = await hc(log, doc: try doc())
         let id = try await LayoutActions(client: client).createSpace(folder: "/x/new", recipe: .doc)
-        #expect(log.methods == ["terminal.run", "doc.get", "doc.set"])
+        #expect(log.methods == ["machine.exec", "terminal.run", "doc.get", "doc.set"])
         let run = try #require(log.params("terminal.run").first)
         #expect(run["labels"]?["herdr.space"]?.stringValue == id)
         #expect(run["cwd"] == .string("/x/new"))
@@ -208,7 +211,18 @@ struct LayoutActionsTests {
         let log = CallLog()
         let client = await hc(log, doc: try doc())
         try await LayoutActions(client: client).createSpace(folder: "/x/new", recipe: .labels)
-        #expect(log.methods == ["terminal.run"])
+        #expect(log.methods == ["machine.exec", "terminal.run"])
+        #expect(log.params("machine.exec").first?["argv"] == .array([.string("test"), .string("-d"), .string("/x/new")]))
+    }
+
+    @Test func createSpaceRefusesAMissingFolder() async throws {
+        let log = CallLog()
+        let client = await hc(log, doc: try doc())
+        await #expect(throws: NewSpaceError.noFolder("/nope")) {
+            try await LayoutActions(client: client).createSpace(folder: "/nope", recipe: .labels)
+        }
+        #expect(log.methods == ["machine.exec"])   // no shell started
+        #expect(NewSpaceError.noFolder("/nope").message == "There's no folder at /nope on your Mac.")
     }
 
     @Test func createSpaceCleansUpItsShellWhenTheWriteFails() async throws {

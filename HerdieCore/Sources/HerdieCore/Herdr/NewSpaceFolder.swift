@@ -22,3 +22,14 @@ public enum NewSpaceFolder {
         return nil
     }
 }
+
+/// "New space" was asked for a folder the Mac doesn't have; nothing was started.
+public enum NewSpaceError: Error, Equatable, Sendable {
+    case noFolder(String)
+
+    public var message: String {
+        switch self {
+        case .noFolder(let path): "There's no folder at \(path) on your Mac."
+        }
+    }
+}
