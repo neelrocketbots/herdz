@@ -127,7 +127,12 @@ final class AppModel {
             if chatModelsMacID != nil { let cache = transcriptCache; Task { await cache.clear() } }
             chatModelsMacID = configs.currentID
         }
-        if let m = chatModels[terminalID] { return m }
+        if let m = chatModels[terminalID] {
+            // Its `agent` stopped following the store when the chat closed: catch up before the view reads it,
+            // so a block that began meanwhile isn't taken as new (haptic, sheet) on reopen.
+            m.syncAgent()
+            return m
+        }
         let m = ChatModel(terminalID: terminalID, store: store, deps: chatDeps())
         chatModels[terminalID] = m
         return m

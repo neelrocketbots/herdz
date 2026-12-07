@@ -77,3 +77,15 @@ struct ForegroundReturnTests {
     _ = model.macConfig(for: SSHTarget(host: "b", username: "u"))
     #expect(model.chatModel(for: "t1") !== chat)
 }
+
+@MainActor @Test func reopenedChatStartsFromTheCurrentAgent() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let app = AppModel(configs: MacConfigStore(defaults: defaults))
+    app.store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let chat = app.chatModel(for: "t1")
+    #expect(!chat.isBlocked)
+    // Blocked while the chat was closed: reopening sees it at once, so the view doesn't take it as a new block.
+    app.store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 2, data: ["status": .object(["state": .string("blocked")])]))
+    #expect(app.chatModel(for: "t1") === chat)
+    #expect(chat.isBlocked)
+}

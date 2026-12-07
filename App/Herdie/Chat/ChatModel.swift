@@ -76,7 +76,8 @@ final class ChatModel {
     /// The single background backfill, started by `refresh` while `run` is active.
     @ObservationIgnored private var backfillTask: Task<Void, Never>?
     /// Overlapping `run` calls (a quick pop and re-push) each count: one ending must not stop the other.
-    @ObservationIgnored private var activeRuns = 0
+    /// Internal (read-only) for tests.
+    @ObservationIgnored private(set) var activeRuns = 0
 
     /// A poll re-locates the session at least this often (the file moves on /clear).
     static let relocateInterval: Duration = .seconds(10)
@@ -209,8 +210,12 @@ final class ChatModel {
 
     /// While `run` is active: page back whenever the current reader still needs it (a late session, Retry,
     /// or a new reader after a pid change). One backfill at a time.
-    private func startBackfillIfNeeded() async {
+    /// Internal for tests.
+    func startBackfillIfNeeded() async {
         guard activeRuns > 0, backfillTask == nil, await reader.needsBackfill else { return }
+        // Checked again after the await: another caller may have started one meanwhile, and a second
+        // task would orphan the first (the run's end cancels only the one in `backfillTask`).
+        guard activeRuns > 0, backfillTask == nil else { return }
         backfillTask = Task { [weak self] in
             let finished = await self?.backfill() ?? false
             let cancelled = Task.isCancelled
@@ -393,11 +398,15 @@ final class ChatModel {
         }
     }
 
-    /// The fallback timer: idle chats only wake to check, and read nothing.
+    /// The fallback timer: idle chats only wake to check, and read nothing. One read more on the tick after
+    /// work ends: Claude can write its last line after Herdr's done event.
     private func poll() async {
+        var wasWorking = isWorking
         while !Task.isCancelled {
             do { try await Task.sleep(for: isReadingPrompt ? PromptRead.retryInterval : Self.pollInterval) } catch { return }
-            if isWorking || isReadingPrompt { await refresh() }
+            let due = isWorking || isReadingPrompt || wasWorking
+            wasWorking = isWorking
+            if due { await refresh() }
             // Ten seconds on, a prompt still unread is given up even without a refresh.
             updatePromptRead()
         }

@@ -728,3 +728,45 @@ private final class Flag: @unchecked Sendable { var on = false }
     running.cancel()
     await running.value
 }
+
+@MainActor @Test func doneEventGetsOneTrailingRead() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, userLine("u1", "hi"))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON.replacingOccurrences(of: "idle", with: "working"))])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    let running = Task { await model.run() }
+    try await Task.sleep(for: .milliseconds(200))
+    store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 2, data: ["status": .object(["state": .string("done")])]))
+    try await Task.sleep(for: .milliseconds(200))
+    // Claude's last line lands after Herdr's done event: the next poll tick still reads it.
+    src.set(path, userLine("u1", "hi") + userLine("u2", "last"))
+    try await Task.sleep(for: .milliseconds(1_800))
+    #expect(model.transcript.items.map(\.id) == ["u1", "u2"])
+    running.cancel()
+    await running.value
+}
+
+@MainActor @Test(.timeLimit(.minutes(1))) func concurrentBackfillStartsShareOneTask() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...450))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    await model.refresh()                       // no run yet: no backfill
+    src.delay.withLock { $0 = .milliseconds(100) }
+    let running = Task { await model.run() }
+    try await waitUntil { model.activeRuns == 1 }
+    // Both pass the empty-slot check before either fills it (the check awaits the reader).
+    async let a: Void = model.startBackfillIfNeeded()
+    async let b: Void = model.startBackfillIfNeeded()
+    _ = await (a, b)
+    running.cancel()
+    await running.value
+    // The run's end stopped the only backfill: nothing keeps paging once it's gone.
+    let after = model.transcript.items.count
+    try await Task.sleep(for: .milliseconds(600))
+    #expect(model.transcript.items.count == after)
+}
