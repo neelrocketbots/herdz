@@ -33,6 +33,7 @@ final class FilePreviewModel {
     private(set) var scrollTarget: ScrollTarget?
     /// Coloured lines for the current window, same order as `TextWindow.lines`.
     private(set) var highlighted: [AttributedString] = []
+    private(set) var theme: TerminalTheme = .herdie
     private(set) var isPaging = false
     private(set) var pagingError: String?
     /// Markdown files: show the source with line numbers instead of the rendered page.
@@ -234,12 +235,13 @@ final class FilePreviewModel {
             && Array(w.lines.prefix(highlightedSource.count)) == highlightedSource
         let from = appended ? highlightedSource.count : 0
         let startBlock = appended ? blockStateAtEnd : false
+        let theme = self.theme
         let base = appended ? highlighted : []
         let newLines = Array(w.lines[from...])
         highlightGeneration += 1
         let generation = highlightGeneration
         let (coloured, endBlock) = await Task.detached(priority: .userInitiated) {
-            Self.colour(newLines, language, startingInBlock: startBlock)
+            Self.colour(newLines, language, startingInBlock: startBlock, theme: theme)
         }.value
         guard generation == highlightGeneration else { return }    // a newer window superseded this one
         highlighted = base + coloured
@@ -247,7 +249,7 @@ final class FilePreviewModel {
         blockStateAtEnd = endBlock
     }
 
-    nonisolated static func colour(_ lines: [String], _ language: SyntaxLanguage, startingInBlock: Bool) -> ([AttributedString], Bool) {
+    nonisolated static func colour(_ lines: [String], _ language: SyntaxLanguage, startingInBlock: Bool, theme: TerminalTheme = .herdie) -> ([AttributedString], Bool) {
         var inBlock = startingInBlock
         var out: [AttributedString] = []
         out.reserveCapacity(lines.count)
@@ -255,10 +257,19 @@ final class FilePreviewModel {
             if line.utf16.count > maxHighlightedLine {
                 out.append(AttributedString(displayed(line)))
             } else {
-                out.append(SyntaxStyle.attributed(SyntaxHighlighter.tokens(line, language, inBlockComment: &inBlock)))
+                out.append(theme.attributed(SyntaxHighlighter.tokens(line, language, inBlockComment: &inBlock)))
             }
         }
         return (out, inBlock)
+    }
+
+    /// Colours code with `theme`; a window already showing is coloured again.
+    func apply(theme new: TerminalTheme) async {
+        guard new != theme else { return }
+        theme = new
+        guard case .lines(let w) = content else { return }
+        highlighted = []; highlightedSource = []; blockStateAtEnd = false
+        await show(w)
     }
 
     private func mark(_ line: Int) {

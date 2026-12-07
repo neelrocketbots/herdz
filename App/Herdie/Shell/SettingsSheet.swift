@@ -32,7 +32,14 @@ struct SettingsSheet: View {
                         Label("Appearance", systemImage: "circle.lefthalf.filled")
                     }
                     .pickerStyle(.navigationLink)
-                    // Terminal theme and Font (Task 10)
+                    NavigationLink { ThemePicker() } label: {
+                        LabeledContent { Text(prefs.terminalTheme.name) } label: { Label("Terminal theme", systemImage: "apple.terminal") }
+                    }
+                    NavigationLink { FontPicker() } label: {
+                        LabeledContent {
+                            Text("\(prefs.terminalFont.isEmpty ? "System" : prefs.terminalFont) \(Int(prefs.terminalFontSize))")
+                        } label: { Label("Font", systemImage: "textformat") }
+                    }
                 }
                 // Input (Task 11)
                 Section("Chat") {

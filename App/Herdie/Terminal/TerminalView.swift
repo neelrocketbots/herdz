@@ -18,7 +18,8 @@ struct TerminalView: View {
             ScrollView([.vertical, .horizontal]) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.lines.joined(separator: "\n"))
-                        .font(.system(.caption, design: .monospaced))
+                        .terminalFont()
+                        .foregroundStyle(prefs.terminalTheme.foregroundColor)
                         .fixedSize()
                         .textSelection(.enabled)
                     Color.clear.frame(width: 1, height: 1).id("bottom")
@@ -35,10 +36,11 @@ struct TerminalView: View {
         }
         .overlay(alignment: .bottom) { errorBanner }
         .animation(.default, value: model.error)
-        .background(AppBackground())
+        .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) { controls }
         .navigationTitle(model.terminal?.programName ?? "Terminal")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
         .task(id: model.terminalID) { await model.run() }
         .onChange(of: model.draft) { old, new in
             if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
@@ -84,6 +86,8 @@ struct TerminalView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        // Sits on the theme's background, so it reads in the theme's scheme.
+        .environment(\.colorScheme, prefs.terminalTheme.isLight ? .light : .dark)
     }
 }
 

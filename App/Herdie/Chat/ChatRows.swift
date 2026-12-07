@@ -29,6 +29,7 @@ struct ChatItemRow: View {
     let item: ChatItem
     @Environment(\.rowExpansion) private var expansion
     @Environment(\.githubRepo) private var repo
+    @Environment(Preferences.self) private var prefs
     var body: some View { content.messageActions(MessageCopy.text(for: item)) }
 
     @ViewBuilder private var content: some View {
@@ -44,7 +45,7 @@ struct ChatItemRow: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("You")
         case .assistant(_, let text):
-            ChatMarkdown(text: text, repo: repo, selectable: false).equatable().frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdown(text: text, repo: repo, selectable: false, codeTheme: prefs.terminalTheme).equatable().frame(maxWidth: .infinity, alignment: .leading)
                 // A named container, so its headings, code and links stay separate elements.
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Claude")

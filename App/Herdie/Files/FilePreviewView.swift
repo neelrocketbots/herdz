@@ -32,6 +32,7 @@ struct FilePreviewView: View {
     @State private var next: FileRef?
     @State private var askLine = false
     @State private var lineText = ""
+    @Environment(Preferences.self) private var prefs
 
     var body: some View {
         content
@@ -39,6 +40,8 @@ struct FilePreviewView: View {
             .background(AppBackground())
             .navigationTitle(model.name)
             .navigationBarTitleDisplayMode(.inline)
+            // Bar text follows the code's background, not the app appearance.
+            .toolbarColorScheme(showsCode ? (prefs.terminalTheme.isLight ? .light : .dark) : nil, for: .navigationBar)
             .toolbar {
                 if model.kind == .markdown, model.hasLines {
                     ToolbarItem(placement: .principal) {
@@ -68,7 +71,8 @@ struct FilePreviewView: View {
             .environment(\.openFile, OpenFileAction { next = $0 })
             .herdieLinks(openFile: OpenFileAction { next = $0 })
             .navigationDestination(item: $next) { ref in FilePreviewScreen(model: model.model(for: ref)) }
-            .task { await model.load() }
+            .task { await model.apply(theme: prefs.terminalTheme); await model.load() }
+            .onChange(of: prefs.terminalThemeID) { Task { await model.apply(theme: prefs.terminalTheme) } }
             .onDisappear { model.stopPaging() }
     }
 
@@ -86,6 +90,11 @@ struct FilePreviewView: View {
                     .accessibilityLabel("Share")
             }
         }
+    }
+
+    private var showsCode: Bool {
+        if case .lines = model.content { return !(model.kind == .markdown && !model.showSource) }
+        return false
     }
 
     @ViewBuilder private var content: some View {
@@ -116,8 +125,10 @@ struct FilePreviewView: View {
 struct CodeLinesView: View {
     let model: FilePreviewModel
     let window: TextWindow
+    @Environment(Preferences.self) private var prefs
 
     var body: some View {
+        let theme = prefs.terminalTheme
         let numbers = Array(window.firstLine..<(window.firstLine + window.lines.count))
         let digits = max(2, String(window.totalLines).count)
         ScrollViewReader { proxy in
@@ -133,7 +144,8 @@ struct CodeLinesView: View {
                             number: n,
                             text: i < model.highlighted.count ? model.highlighted[i] : AttributedString(FilePreviewModel.displayed(window.lines[i])),
                             marked: n == model.markedLine,
-                            digits: digits
+                            digits: digits,
+                            theme: theme
                         )
                         .id(n)
                         .onAppear { if n == window.lastLine, window.hasMore { model.startMore() } }
@@ -153,6 +165,7 @@ struct CodeLinesView: View {
             .task(id: model.scrollTarget) {
                 if let target = model.scrollTarget { proxy.scrollTo(target.line, anchor: .center) }
             }
+            .background(theme.backgroundColor.ignoresSafeArea())
         }
     }
 }
@@ -162,16 +175,17 @@ struct CodeLineRow: View {
     let text: AttributedString
     let marked: Bool
     let digits: Int
+    let theme: TerminalTheme
     @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 13
     @ScaledMetric(relativeTo: .body) private var digitWidth: CGFloat = 8.5
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(String(number))
-                .foregroundStyle(SyntaxStyle.lineNumber)
+                .foregroundStyle(theme.lineNumberColor)
                 .frame(width: CGFloat(digits) * digitWidth, alignment: .trailing)
             Text(text.characters.isEmpty ? AttributedString(" ") : text)
-                .foregroundStyle(SyntaxStyle.plain)
+                .foregroundStyle(theme.foregroundColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: fontSize, design: .monospaced))
@@ -187,10 +201,11 @@ struct CodeLineRow: View {
 
 struct MarkdownFileView: View {
     let window: TextWindow
+    @Environment(Preferences.self) private var prefs
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                ChatMarkdown(text: window.lines.joined(separator: "\n"))
+                ChatMarkdown(text: window.lines.joined(separator: "\n"), codeTheme: prefs.terminalTheme)
                 if window.hasMore {
                     Text("Showing the first \(window.lines.count) lines. Switch to Source for the rest.")
                         .font(.footnote).foregroundStyle(.secondary)

@@ -4,6 +4,7 @@ import HerdieCore
 /// One pane on the Space screen: title, live preview, and a … menu. A Claude card opens the chat;
 /// any other card opens the Terminal screen.
 struct PaneCard: View {
+    @Environment(Preferences.self) private var prefs
     let terminal: Terminal
     let onStop: () -> Void
     let onClose: () -> Void
@@ -54,11 +55,13 @@ struct PaneCard: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(preview.lines.enumerated()), id: \.offset) { _, line in
-                        Text(line).font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(line).terminalFont(sizeOffset: -1).foregroundStyle(prefs.terminalTheme.foregroundColor).lineLimit(1)
                     }
                 }
                 .accessibilityHidden(true)
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
+                .padding(8)
+                .background(prefs.terminalTheme.backgroundColor, in: .rect(cornerRadius: 10))
                 if let notice { Text(notice).font(.footnote).foregroundStyle(.orange) }
             }
             .padding(14)
