@@ -25,25 +25,52 @@ public struct ApprovalTarget: Equatable, Sendable {
     /// - Parameters:
     ///   - main: the main transcript.
     ///   - subagents: the session's subagents, with the transcripts of the unfinished ones read.
-    ///   - blockedSinceMs: the terminal's `status_ms` while it is blocked (Mac clock); nil when unknown.
+    ///   - blockedSinceMs: the terminal's `status_ms` while it is blocked (Mac clock); nil or 0 when unknown.
+    ///   - listedAtSec: when `subagents` was listed (Mac clock, seconds). A listing from before the block
+    ///     began can't show who is asking, so nil or earlier than the block start means unknown.
+    ///   - statusMsg: the terminal's status message. When it reads `approve <Tool>: ...`, the resolved call
+    ///     must be a `<Tool>` call; otherwise it is unknown. Nil or any other shape skips the check.
     ///   - backgroundPrompts: true when a background subagent's prompt blocks the terminal while the main
-    ///     transcript has no open call (Task 0, `SubagentApproval.backgroundPromptsBlockTerminal`).
+    ///     transcript has no open call (Task 0, `SubagentApproval.backgroundPromptsBlockTerminal`). The main
+    ///     call is then named only when no live subagent has an open call.
+    ///
+    /// Known limit: a subagent that crashed less than `freshness` before the block, leaving an open call,
+    /// still counts as live, so it can be named by mistake (or make the answer unknown).
     public static func resolve(main: Transcript, subagents: [SubagentState], blockedSinceMs: UInt64?,
-                               backgroundPrompts: Bool) -> ApprovalTarget? {
-        if let call = main.pendingToolUse { return ApprovalTarget(call: call, source: .main) }
+                               listedAtSec: Int?, statusMsg: String?, backgroundPrompts: Bool) -> ApprovalTarget? {
+        let mainCall = main.pendingToolUse
+        if let mainCall, !backgroundPrompts {
+            return matches(statusMsg, mainCall) ? ApprovalTarget(call: mainCall, source: .main) : nil
+        }
         let open = main.openToolCalls
         // Any open main call that isn't a subagent launch could be what is being asked about.
-        guard open.allSatisfy({ Transcript.subagentTools.contains($0.name) }) else { return nil }
-        if open.isEmpty, !backgroundPrompts { return nil }
-        guard let blockedSinceMs else { return nil }
-        let since = Int64(blockedSinceMs / 1000) - freshness
-        let live = subagents.filter { $0.phase != .done && $0.modified >= since }
+        guard mainCall != nil || open.allSatisfy({ Transcript.subagentTools.contains($0.name) }) else { return nil }
+        if mainCall == nil, open.isEmpty, !backgroundPrompts { return nil }
+        guard let blockedSinceMs, blockedSinceMs > 0, let listedAtSec else { return nil }
+        let blockStart = Int64((blockedSinceMs + 999) / 1000)
+        guard Int64(listedAtSec) >= blockStart else { return nil }
+        let live = subagents.filter { $0.phase != .done && $0.modified >= blockStart - freshness }
         // An unread live subagent might be the one asking.
         guard live.allSatisfy({ $0.transcript != nil }) else { return nil }
         let asking = live.filter { !($0.transcript?.openToolCalls.isEmpty ?? true) }
+        if let mainCall {
+            guard asking.isEmpty, matches(statusMsg, mainCall) else { return nil }
+            return ApprovalTarget(call: mainCall, source: .main)
+        }
         guard asking.count == 1, let agent = asking.first, let calls = agent.transcript?.openToolCalls,
-              calls.count == 1, let call = calls.first, !Transcript.subagentTools.contains(call.name) else { return nil }
+              calls.count == 1, let call = calls.first, !Transcript.subagentTools.contains(call.name),
+              matches(statusMsg, call) else { return nil }
         return ApprovalTarget(call: call, source: .subagent(id: agent.id, description: agent.meta?.description))
+    }
+
+    /// `approve <Tool>: ...` names the tool being asked about; true when `call` is that tool or the
+    /// message is nil or not of that shape.
+    static func matches(_ statusMsg: String?, _ call: ToolCall) -> Bool {
+        guard let msg = statusMsg?.trimmingCharacters(in: .whitespaces), msg.hasPrefix("approve "),
+              let colon = msg.firstIndex(of: ":") else { return true }
+        let tool = msg[msg.index(msg.startIndex, offsetBy: 8)..<colon].trimmingCharacters(in: .whitespaces)
+        guard !tool.isEmpty, !tool.contains(where: \.isWhitespace) else { return true }
+        return call.name == tool
     }
 }
 
