@@ -74,7 +74,12 @@ struct FilePreviewView: View {
         case .loading:
             ProgressView()
         case .failed(let message):
-            ContentUnavailableView(message, systemImage: "exclamationmark.triangle")
+            // The path tried, so a wrong resolution (cwd, ~) is visible and can be copied.
+            ContentUnavailableView {
+                Label(message, systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(model.path).font(.caption.monospaced()).textSelection(.enabled)
+            }
         case .unsupported(let size):
             UnsupportedFileCard(name: model.name, size: size)
         case .image(let image):
