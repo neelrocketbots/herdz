@@ -17,6 +17,16 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```\n\nPR https://github.com/example/herdie/pull/12/files#diff-abc and apple/swift#70000. Mail me@example.com."}]}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
+    /// The pasted-image message's uuid in `withImage`.
+    static let imageUUID = "5f0c2a9e-1b7d-4c3e-9a8f-2d6b0e4c7a11"
+
+    /// `basic` plus a message with a pasted image before the last reply (the default `-herdiePreviewChat`).
+    static let withImage: String = {
+        let data = FilePreviewData.gradientPNG.base64EncodedString()
+        let line = #"{"type":"user","uuid":"\#(imageUUID)","sessionId":"s1","imagePasteIds":[1],"message":{"role":"user","content":[{"type":"text","text":"[Image #1] like this"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"\#(data)"}}]}}"#
+        return basic.replacingOccurrences(of: #"{"type":"assistant","uuid":"a4""#, with: line + "\n" + #"{"type":"assistant","uuid":"a4""#)
+    }()
+
     /// 600 assistant messages, for checking paging (`-herdiePreviewSlow`).
     static let long = (1...600).map { n in
         #"{"type":"assistant","uuid":"L\#(n)","sessionId":"s1","message":{"content":[{"type":"text","text":"Message \#(n)\n\nA paragraph of filler so each row takes some room on screen."}]}}"#
@@ -27,7 +37,7 @@ struct PreviewTranscriptSource: TranscriptSource {
         of: #""command":"rm -rf build""#,
         with: #""command":"rm -rf build dist .cache node_modules/.vite && \\\n  git clean -fdx -e .env -e .env.local && \\\n  npm ci --prefer-offline --no-audit && \\\n  npm run build -- --mode production --sourcemap""#)
 
-    var text = PreviewTranscriptSource.basic
+    var text = PreviewTranscriptSource.withImage
     /// Per-read delay, like a slow link.
     var delay: Duration = .zero
 
@@ -38,6 +48,19 @@ struct PreviewTranscriptSource: TranscriptSource {
         let end = limit.map { min(lines.count, first - 1 + $0) } ?? lines.count
         let slice = first <= end ? lines[(first - 1)..<end].joined() : ""
         return FileReadResult(first: first, last: first - 1 + (first <= end ? end - first + 1 : 0), lines: lines.count, text: slice)
+    }
+}
+
+/// Answers the pasted-image `grep` from the preview transcript, and everything else like the file preview's runner.
+struct TranscriptGrepRunner: CommandRunner {
+    let text: String
+    func run(_ line: String, timeout: Int) async throws -> ExecResult {
+        guard line.hasPrefix("grep "), let match = line.firstMatch(of: /"uuid":"([0-9a-fA-F-]{36})"/) else {
+            return try await FilePreviewData.Runner().run(line, timeout: timeout)
+        }
+        let key = #""uuid":"\#(match.1)""#
+        guard let found = text.split(separator: "\n").first(where: { $0.contains(key) }) else { return ExecResult(code: 1, stdout: Data()) }
+        return ExecResult(code: 0, stdout: Data((found + "\n").utf8))
     }
 }
 
@@ -58,11 +81,11 @@ enum ChatPreviewData {
         let deps = ChatDeps(
             locate: { _ in session },
             source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
-                : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt : PreviewTranscriptSource.basic),
+                : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt : PreviewTranscriptSource.withImage),
             send: { _, _ in },
             stop: { _ in "" },
             approve: { _, _, _, _ in },
-            files: FilePreviewData.deps
+            files: FilePreviewDeps(source: FilePreviewData.Source(), runner: TranscriptGrepRunner(text: PreviewTranscriptSource.withImage))
         )
         return ChatModel(terminalID: "t1", store: store, deps: deps)
     }
@@ -87,7 +110,19 @@ struct ChatPreviewScreen: View {
         longPrompt: ProcessInfo.processInfo.arguments.contains("-herdiePreviewLongPrompt"))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
-    var body: some View { NavigationStack { ChatView(model: model) }.environment(app) }
+    /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.
+    @State private var viewingImage = false
+    var body: some View {
+        NavigationStack { ChatView(model: model) }.environment(app)
+            .task {
+                guard ProcessInfo.processInfo.arguments.contains("-herdiePreviewImage") else { return }
+                try? await Task.sleep(for: .seconds(1.5))
+                viewingImage = true
+            }
+            .fullScreenCover(isPresented: $viewingImage) {
+                PastedImageViewer(uuid: PreviewTranscriptSource.imageUUID, index: 0, count: 1, placeholder: nil, loader: model.pastedImages)
+            }
+    }
 }
 
 #Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.environment(ChatPreviewData.appModel()).preferredColorScheme(.dark) }

@@ -10,6 +10,13 @@ public struct ConnectionNotice: Equatable, Sendable {
         self.title = title; self.detail = detail; self.offersRetry = offersRetry
     }
 
+    /// What VoiceOver reads: the title, then why ("Offline. Reconnecting… Can't reach Mac. Is Tailscale on?").
+    public var spoken: String {
+        guard let detail else { return title }
+        let ended = title.last.map { ".…!?".contains($0) } ?? true
+        return title + (ended ? " " : ". ") + detail
+    }
+
     /// What to show for `state`; nil when there is nothing to say.
     /// The Agents list has its own "connecting…" header and failure card, so it passes `includeConnecting:
     /// false, includeFailure: false`; pushed screens (Chat) show everything.

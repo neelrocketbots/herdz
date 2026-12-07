@@ -60,7 +60,8 @@ public enum TranscriptParser {
                 guard let id = block["tool_use_id"]?.stringValue else { continue }
                 out.append(.toolResult(toolUseID: id, text: preview(resultText(block["content"])), isError: block["is_error"] == .bool(true)))
             case "text": if let t = block["text"]?.stringValue { texts.append(t) }
-            case "image": images += 1
+            // Only images Herdie can show: each one gets a chip, matched by position to `PastedImages.blocks`.
+            case "image" where PastedImages.isBase64(block): images += 1
             default: continue
             }
         }
@@ -87,7 +88,9 @@ public enum TranscriptParser {
             }
         }
         if !plain.isEmpty || images > 0 {
-            out.append(.user(uuid: uuid, text: preview(plain.joined(separator: "\n")), imageCount: images))
+            // With images, the bubble shows them in place of Claude Code's `[Image #N]` markers.
+            let text = plain.joined(separator: "\n")
+            out.append(.user(uuid: uuid, text: preview(images > 0 ? PastedImages.stripPlaceholders(text) : text), imageCount: images))
         }
         return out
     }

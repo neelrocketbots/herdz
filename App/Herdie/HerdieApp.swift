@@ -13,6 +13,10 @@ struct HerdieApp: App {
                     PreviewScreen(kind: kind)
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewWelcome") {
                     OnboardingFlow()
+                } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewFindMac") {
+                    NavigationStack { FindMacView(draft: .constant(MacDraft(host: "my-mac", username: "me"))) {} }
+                } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewChecking") {
+                    NavigationStack { CheckingView(draft: MacDraft(host: "my-mac.ts.net", username: "me")) }
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewChat") {
                     ChatPreviewScreen()
                 } else if let mode = UserDefaults.standard.string(forKey: "herdiePreviewFile") {
