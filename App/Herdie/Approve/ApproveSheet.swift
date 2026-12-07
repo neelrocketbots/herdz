@@ -13,7 +13,7 @@ struct ApproveSheet: View {
     @State private var guarded: ApprovalPrompt?
 
     var body: some View {
-        let prompt = ApprovalPrompt(pending: model.transcript.pendingToolUse)
+        let prompt = ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -50,6 +50,7 @@ struct ApproveSheet: View {
             .onChange(of: model.approveError) { _, error in
                 if let error { AccessibilityNotification.Announcement(error).post() }
             }
+            .sensoryFeedback(.error, trigger: model.approveError) { _, error in error != nil }
             .navigationTitle("Claude needs you")
             .navigationSubtitle(model.terminal?.displayName ?? "")
             .navigationBarTitleDisplayMode(.inline)
@@ -74,7 +75,7 @@ struct ApproveSheet: View {
 
     private func answer(_ d: ApprovalDecision) async {
         // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
-        guard guarded == ApprovalPrompt(pending: model.transcript.pendingToolUse), tapGuard.allows() else { return }
+        guard guarded == ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt), tapGuard.allows() else { return }
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
     }

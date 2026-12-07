@@ -169,6 +169,11 @@ struct ChatView: View {
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
+                if let note = model.answerNote {
+                    Label(note, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                        .task(id: note) { try? await Task.sleep(for: .seconds(4)); model.clearAnswerNote() }
+                }
                 if model.isBlocked {
                     Button { showApprove = true } label: {
                         Label("Needs your approval", systemImage: "hand.raised.fill").font(.headline).frame(maxWidth: .infinity)
@@ -197,6 +202,7 @@ struct ChatView: View {
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
         .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
+        .sensoryFeedback(.success, trigger: model.answerNote) { _, note in note != nil }
         .onChange(of: model.isBlocked) { _, blocked in
             // Every change supersedes a handoff still waiting.
             handoff?.cancel(); handoff = nil

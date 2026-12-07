@@ -53,6 +53,10 @@ final class ChatModel {
     private(set) var isAnswering = false
     /// True while a stop is in flight; a second stop is ignored.
     private(set) var isStopping = false
+    /// Blocked, but the request isn't in the transcript yet: the chat re-reads every second for up to 10 s.
+    private(set) var isReadingPrompt = false
+    /// "Allowed · waiting for Claude" after an answer went through; the chat shows it for a few seconds.
+    private(set) var answerNote: String?
     var draft = ""
 
     @ObservationIgnored private let store: HerdrStore
@@ -64,6 +68,8 @@ final class ChatModel {
     @ObservationIgnored private var locatedAt: ContinuousClock.Instant?
     @ObservationIgnored private var locatedTurn: UInt64?
     @ObservationIgnored private var earlierLoad: Task<Bool, Never>?
+    /// When this chat first saw the agent blocked (nil while not blocked).
+    @ObservationIgnored private var blockedSince: ContinuousClock.Instant?
     /// The single background backfill, started by `refresh` while `run` is active.
     @ObservationIgnored private var backfillTask: Task<Void, Never>?
     /// Overlapping `run` calls (a quick pop and re-push) each count: one ending must not stop the other.
@@ -116,6 +122,20 @@ final class ChatModel {
     }
 
     func refresh() async {
+        await reload()
+        updatePromptRead()
+    }
+
+    /// Whether the approve sheet is still waiting for the request. `now` is for tests.
+    func updatePromptRead(now: ContinuousClock.Instant = .now) {
+        if isBlocked { blockedSince = blockedSince ?? now } else { blockedSince = nil }
+        let reading = PromptRead.isReading(blockedFor: blockedSince.map { now - $0 }, hasPending: transcript.pendingToolUse != nil)
+        if reading != isReadingPrompt { isReadingPrompt = reading }
+    }
+
+    func clearAnswerNote() { answerNote = nil }
+
+    private func reload() async {
         // No terminal or foreground process yet (still connecting): stay in the current phase, loading on a first open.
         guard let pid = terminal?.foreground?.pid else { return }
         do {
@@ -312,6 +332,7 @@ final class ChatModel {
                 await self?.refresh()
                 return await self?.transcript.pendingToolUse?.id
             }
+            answerNote = decision == .yes ? "Allowed · waiting for Claude" : "Denied"
             return true
         } catch ActionError.promptChanged {
             await refresh()
@@ -336,9 +357,12 @@ final class ChatModel {
         onFirstRefresh()
         var last = (terminal?.turn, terminal?.status?.state)
         while !Task.isCancelled {
-            do { try await Task.sleep(for: isWorking ? .milliseconds(1500) : .milliseconds(500)) } catch { break }
+            let interval: Duration = isReadingPrompt ? PromptRead.retryInterval : (isWorking ? .milliseconds(1500) : .milliseconds(500))
+            do { try await Task.sleep(for: interval) } catch { break }
             let now = (terminal?.turn, terminal?.status?.state)
-            if isWorking || now != last { await refresh(); last = now }
+            if isWorking || isReadingPrompt || now != last { await refresh(); last = now }
+            // Ten seconds on, a prompt still unread is given up even without a refresh.
+            updatePromptRead()
         }
         // Leave before waiting, so the cancelled backfill can't see this run as active and start another.
         activeRuns -= 1

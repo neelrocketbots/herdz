@@ -601,3 +601,60 @@ private final class Flag: @unchecked Sendable { var on = false }
     await run2.value
     #expect(model.transcript.items.count == 430)
 }
+
+@MainActor @Test func unreadPromptIsReadAgainThenGivenUp() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, userLine("u1", "hi"))                    // blocked, but no tool_use written yet
+    let (model, _) = try blockedModel(src, path: path)
+    await model.refresh()                                  // first sees the agent blocked
+    let start = ContinuousClock.now
+    model.updatePromptRead(now: start)
+    #expect(model.isReadingPrompt)
+    #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt).status == .reading)
+    model.updatePromptRead(now: start + .seconds(9))
+    #expect(model.isReadingPrompt)
+    model.updatePromptRead(now: start + .seconds(10))
+    #expect(!model.isReadingPrompt)
+    #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt).decisions == [.no])
+}
+
+@MainActor @Test func promptThatArrivesLateIsShown() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, userLine("u1", "hi"))
+    let (model, _) = try blockedModel(src, path: path)
+    await model.refresh()
+    #expect(model.isReadingPrompt)
+    src.set(path, userLine("u1", "hi") + toolUseLine("a1", [("toolu_1", "Bash")]))
+    await model.refresh()
+    #expect(!model.isReadingPrompt)
+    #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt).decisions == [.yes, .no])
+}
+
+@MainActor @Test func pollingRereadsAnUnreadPrompt() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, userLine("u1", "hi"))
+    let (model, _) = try blockedModel(src, path: path)
+    let running = Task { await model.run() }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(model.isReadingPrompt)
+    src.set(path, userLine("u1", "hi") + toolUseLine("a1", [("toolu_1", "Bash")]))
+    try await Task.sleep(for: .milliseconds(1_500))        // one retry interval, nothing else changed
+    #expect(model.transcript.pendingToolUse?.id == "toolu_1")
+    running.cancel()
+    await running.value
+}
+
+@MainActor @Test func answeredPromptLeavesANote() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, toolUseLine("a1", [("toolu_1", "Bash")]))
+    let (model, _) = try blockedModel(src, path: path)
+    await model.refresh()
+    #expect(await model.approve(.yes))
+    #expect(model.answerNote == "Allowed · waiting for Claude")
+    model.clearAnswerNote()
+    #expect(model.answerNote == nil)
+}

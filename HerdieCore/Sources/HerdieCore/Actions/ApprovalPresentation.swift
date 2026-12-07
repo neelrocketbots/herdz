@@ -11,6 +11,19 @@ public struct TapGuard: Equatable, Sendable {
     public func allows(at now: ContinuousClock.Instant = .now) -> Bool { now - armedAt >= Self.delay }
 }
 
+/// Herdr can report `blocked` a moment before Claude Code writes the `tool_use` line. While that may be
+/// the case, the chat re-reads every `retryInterval` and the sheet says "Reading the prompt…".
+public enum PromptRead {
+    public static let retryInterval: Duration = .seconds(1)
+    public static let giveUpAfter: Duration = .seconds(10)
+
+    /// True while blocked for less than `giveUpAfter` with no pending request read yet.
+    public static func isReading(blockedFor: Duration?, hasPending: Bool) -> Bool {
+        guard let blockedFor, !hasPending else { return false }
+        return blockedFor < giveUpAfter
+    }
+}
+
 /// When the approve sheet may present itself.
 public enum ApprovalPresentation {
     /// How long after the composer loses focus the user still counts as typing.

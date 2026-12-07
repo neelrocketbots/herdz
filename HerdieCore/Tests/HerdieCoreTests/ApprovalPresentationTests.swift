@@ -17,3 +17,11 @@ import Testing
     #expect(ApprovalPresentation.autoPresents(composerFocused: false, focusLostAt: now - .seconds(2), now: now))
     #expect(ApprovalPresentation.autoPresents(composerFocused: false, focusLostAt: nil, now: now))
 }
+
+@Test func promptIsReadForTenSecondsThenGivenUp() {
+    #expect(PromptRead.isReading(blockedFor: .zero, hasPending: false))
+    #expect(PromptRead.isReading(blockedFor: .seconds(9), hasPending: false))
+    #expect(!PromptRead.isReading(blockedFor: .seconds(10), hasPending: false))
+    #expect(!PromptRead.isReading(blockedFor: .seconds(1), hasPending: true))
+    #expect(!PromptRead.isReading(blockedFor: nil, hasPending: false))      // not blocked
+}
