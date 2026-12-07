@@ -171,9 +171,10 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 if model.isBlocked {
                     Button { showApprove = true } label: {
-                        Label("Needs your approval", systemImage: "hand.raised.fill").frame(maxWidth: .infinity)
+                        Label("Needs your approval", systemImage: "hand.raised.fill").font(.headline).frame(maxWidth: .infinity)
+                            .foregroundStyle(Color(rgb: Palette.needsYouText))
                     }
-                    .buttonStyle(.borderedProminent).tint(.orange).padding(.horizontal, 12)
+                    .buttonStyle(.borderedProminent).tint(Color(rgb: Palette.needsYouFill)).padding(.horizontal, 12)
                 }
                 Composer(model: model, focused: $composerFocused)
             }

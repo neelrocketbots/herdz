@@ -14,9 +14,9 @@ enum SyntaxStyle {
     static let plain = Color(rgb: 0xC3C7CD)
     static let keyword = Color(rgb: 0xC792EA)
     static let string = Color(rgb: 0x7BE3B6)
-    static let comment = Color(rgb: 0x6B7280)
+    static let comment = Color(rgb: Palette.codeComment)
     static let number = Color(rgb: 0xFFC266)
-    static let lineNumber = Color(rgb: 0x5E646D)
+    static let lineNumber = Color(rgb: Palette.codeLineNumber)
     static let lineMark = Color(rgb: 0x4BE0A4)
 
     static func color(_ kind: SyntaxToken.Kind) -> Color {

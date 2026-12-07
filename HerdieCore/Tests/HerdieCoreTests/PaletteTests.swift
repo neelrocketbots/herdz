@@ -1,0 +1,18 @@
+import Testing
+@testable import HerdieCore
+
+@Test func contrastMatchesKnownValues() {
+    #expect(Contrast.ratio(0xFFFFFF, 0x000000) == 21)
+    #expect(abs(Contrast.ratio(0xFFFFFF, 0x30D158) - 2.02) < 0.01)    // the audit's failing Yes button
+}
+
+@Test func approveControlsPassAA() {
+    #expect(Contrast.ratio(Palette.allowText, Palette.allowFill) >= 4.5)
+    #expect(Contrast.ratio(Palette.denyText, Palette.denyFill) >= 4.5)
+    #expect(Contrast.ratio(Palette.needsYouText, Palette.needsYouFill) >= 4.5)
+}
+
+@Test func codeCommentsAndLineNumbersPassAA() {
+    #expect(Contrast.ratio(Palette.codeComment, Palette.codeBackground) >= 4.5)
+    #expect(Contrast.ratio(Palette.codeLineNumber, Palette.codeBackground) >= 4.5)
+}

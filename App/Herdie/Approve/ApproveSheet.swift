@@ -34,9 +34,10 @@ struct ApproveSheet: View {
                             Button { Task { await answer(d) } } label: {
                                 Label(ApprovalPrompt.label(d), systemImage: d == .no ? "xmark" : "checkmark")
                                     .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                                    .foregroundStyle(Color(rgb: d == .no ? Palette.denyText : Palette.allowText))
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(d == .no ? .red : .green)
+                            .tint(Color(rgb: d == .no ? Palette.denyFill : Palette.allowFill))
                             .disabled(model.isAnswering || !armed)
                         }
                     }
