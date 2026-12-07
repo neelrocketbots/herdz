@@ -62,10 +62,10 @@ struct ConnectionFailureCard: View {
         switch recovery {
         case .tryAgain:
             if prominentRetry {
-                Button { Task { await model.restartConnection() } } label: { Image(systemName: "arrow.clockwise") }
+                Button { keyMoved = false; Task { await model.restartConnection() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.glassProminent).accessibilityLabel("Try again")
             } else {
-                Button { Task { await model.restartConnection() } } label: { Image(systemName: "arrow.clockwise") }
+                Button { keyMoved = false; Task { await model.restartConnection() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.glass).accessibilityLabel("Try again")
             }
         case .trustNewKey:
