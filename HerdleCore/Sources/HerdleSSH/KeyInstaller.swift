@@ -1,6 +1,7 @@
 import Citadel
 import Foundation
 import HerdleCore
+import NIOCore
 
 public enum KeyInstaller {
     /// Tailscale's address ranges (CGNAT IPv4 and the tailnet IPv6 prefix).
@@ -40,11 +41,36 @@ public enum KeyInstaller {
             connectTimeout: .seconds(10)
         )
         do {
-            _ = try await client.executeCommand(command(for: publicKey))
+            var output = ""
+            do {
+                for try await chunk in try await client.executeCommandStream(command(for: publicKey)) {
+                    switch chunk {
+                    case .stdout(let bytes), .stderr(let bytes): output += String(buffer: bytes)
+                    }
+                }
+            } catch let failed as SSHClient.CommandFailed {
+                throw KeyInstallError.commandFailed(exitCode: failed.exitCode, output: output)
+            }
         } catch {
             try? await client.close()
             throw error
         }
         try? await client.close()
+    }
+}
+
+public enum KeyInstallError: Error, Equatable {
+    /// The install command ran but exited non-zero; `output` is its stdout and stderr.
+    case commandFailed(exitCode: Int, output: String)
+
+    public var message: String { "Couldn't add the key on your Mac." }
+
+    /// For the Details area: exit code and whatever the command printed.
+    public var details: String {
+        switch self {
+        case .commandFailed(let code, let output):
+            let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? "Exit code \(code)" : "Exit code \(code)\n\(text)"
+        }
     }
 }

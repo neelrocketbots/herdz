@@ -46,3 +46,17 @@ final class PinningValidator: NIOSSHClientServerAuthenticationDelegate, @uncheck
         }
     }
 }
+
+extension HostKeyFingerprint {
+    /// What to run on the Mac to see this key's fingerprint, for comparing with the one Herdle shows.
+    public static func verifyCommand(openSSH: String) -> String {
+        let type = openSSH.split(separator: " ").first.map(String.init) ?? ""
+        let name = switch type {
+        case "ssh-ed25519": "ed25519"
+        case let t where t.hasPrefix("ecdsa-"): "ecdsa"
+        case let t where t == "ssh-rsa" || t.hasPrefix("rsa-"): "rsa"
+        default: "*"
+        }
+        return "ssh-keygen -lf /etc/ssh/ssh_host_\(name)_key.pub"
+    }
+}

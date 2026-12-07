@@ -1,4 +1,5 @@
 import SwiftUI
+import HerdleSSH
 
 struct FindMacView: View {
     @Binding var draft: MacDraft
@@ -14,7 +15,13 @@ struct FindMacView: View {
             } header: {
                 Text("Address")
             } footer: {
-                Text("Your Mac's Tailscale name or IP, and the account you log in with.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Your Mac's Tailscale name or IP, and the account you log in with.")
+                    if !draft.target.host.isEmpty, !TailscaleHost.isTailscale(draft.target.host) {
+                        Label("This doesn't look like a Tailscale address. Herdle's key only works over Tailscale (a 100.x address or a .ts.net name).", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                }
             }
         }
         .scrollContentBackground(.hidden)

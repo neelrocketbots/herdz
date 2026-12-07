@@ -10,6 +10,7 @@ struct KeyView: View {
     @State private var publicKey = ""
     @State private var working = false
     @State private var error: String?
+    @State private var errorDetails: String?
 
     var body: some View {
         Form {
@@ -40,7 +41,14 @@ struct KeyView: View {
             }
 
             if let error {
-                Section { Text(error).foregroundStyle(.red) }
+                Section {
+                    Text(error).foregroundStyle(.red)
+                    if let errorDetails {
+                        DisclosureGroup("Details") {
+                            Text(errorDetails).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
+                }
             }
         }
         .scrollContentBackground(.hidden)
@@ -53,6 +61,8 @@ struct KeyView: View {
 
     private func install() async {
         working = true
+        error = nil
+        errorDetails = nil
         defer { working = false; password = "" }
         do {
             let mac = model.macConfig(for: draft.target)
@@ -62,6 +72,9 @@ struct KeyView: View {
                 onHostKey: { seen in Task { @MainActor in model.pinHostKeyIfNeeded(macID: mac.id, seen: seen) } }
             )
             next()
+        } catch let failed as KeyInstallError {
+            error = failed.message
+            errorDetails = failed.details
         } catch {
             self.error = SSHErrorMapping.map(error) == .authRefused
                 ? "Password not accepted. Use the command below instead."

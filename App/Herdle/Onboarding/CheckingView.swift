@@ -15,6 +15,9 @@ struct CheckingView: View {
             row("Herdr found", done: report != nil, detail: report.map { "hc \($0.hcVersion)" })
             row("Connected to Herdr", done: report != nil, detail: report.map { "\($0.terminalCount) terminals" })
             row("Claude Code sessions", done: report != nil, detail: report.map { "\($0.sessionsFound) of \($0.agentCount) agents" })
+            if let pinned = model.configs.current?.pinnedHostKey {
+                Section("This Mac's key") { HostKeyFingerprintView(openSSH: pinned) }
+            }
             if let failure {
                 Section {
                     Text(failure.message).foregroundStyle(.red)
