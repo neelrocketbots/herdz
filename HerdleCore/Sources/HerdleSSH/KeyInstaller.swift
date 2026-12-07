@@ -16,8 +16,11 @@ public enum KeyInstaller {
     /// The line sits in single quotes, so its double quotes reach the file as-is.
     public static func command(for publicKey: String) -> String {
         let line = authorizedKeysLine(for: publicKey)
-        return "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
-            + " && (grep -qxF '\(line)' ~/.ssh/authorized_keys || echo '\(line)' >> ~/.ssh/authorized_keys)"
+        let file = "~/.ssh/authorized_keys"
+        // If the last line has no trailing newline, add one first so the key is not glued onto it.
+        let endLine = #"{ [ ! -s \#(file) ] || [ -z "$(tail -c1 \#(file))" ] || echo >> \#(file); }"#
+        return "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch \(file) && chmod 600 \(file)"
+            + " && (grep -qxF '\(line)' \(file) || { \(endLine) && echo '\(line)' >> \(file); })"
     }
 
     /// Logs in once with the Mac password (never stored) and installs the key.

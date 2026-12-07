@@ -59,3 +59,52 @@ private actor WriteLog {
     emptyCont.finish()
     #expect(await firstElement(of: empty, timeout: .seconds(5)) == .ended)
 }
+
+/// A cancelled `open` must cancel the exec task, or a late-starting `hc connect` runs unowned.
+@Test func cancelledOpenCancelsExec() async {
+    let exec = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }   // a slow, late-starting exec
+    let (ready, readyOut) = AsyncStream<Int>.makeStream()
+    let (lines, linesOut) = AsyncThrowingStream<String, Error>.makeStream()
+    let caller = Task {
+        try await SSHExecChannel.awaitStart(ready: ready, lines: lines, exec: exec, timeout: .seconds(30))
+    }
+    caller.cancel()
+    let result = await caller.result
+    #expect(throws: HCError.self) { try result.get() }
+    #expect(exec.isCancelled)
+    readyOut.finish(); linesOut.finish()
+}
+
+@Test func failedOpenCancelsExecAndSurfacesError() async {
+    struct Refused: Error {}
+    let exec = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
+    let (ready, readyOut) = AsyncStream<Int>.makeStream()
+    let (lines, linesOut) = AsyncThrowingStream<String, Error>.makeStream()
+    linesOut.finish(throwing: Refused())
+    readyOut.finish()
+    await #expect(throws: Refused.self) {
+        try await SSHExecChannel.awaitStart(ready: ready, lines: lines, exec: exec, timeout: .seconds(30))
+    }
+    #expect(exec.isCancelled)
+}
+
+@Test func timedOutOpenCancelsExec() async {
+    let exec = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
+    let (ready, readyOut) = AsyncStream<Int>.makeStream()
+    let (lines, linesOut) = AsyncThrowingStream<String, Error>.makeStream()
+    await #expect(throws: HCError.self) {
+        try await SSHExecChannel.awaitStart(ready: ready, lines: lines, exec: exec, timeout: .milliseconds(20))
+    }
+    #expect(exec.isCancelled)
+    readyOut.finish(); linesOut.finish()
+}
+
+@Test func startedOpenLeavesExecRunning() async throws {
+    let exec = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
+    let (ready, readyOut) = AsyncStream<Int>.makeStream()
+    let (lines, linesOut) = AsyncThrowingStream<String, Error>.makeStream()
+    readyOut.yield(1)
+    #expect(try await SSHExecChannel.awaitStart(ready: ready, lines: lines, exec: exec, timeout: .seconds(5)) == 1)
+    #expect(!exec.isCancelled)
+    exec.cancel(); readyOut.finish(); linesOut.finish()
+}

@@ -52,3 +52,27 @@ import Foundation
     let written = try String(contentsOf: home.appendingPathComponent(".ssh/authorized_keys"), encoding: .utf8)
     #expect(written == KeyInstaller.authorizedKeysLine(for: key) + "\n")
 }
+
+/// An existing key with no trailing newline must not be merged with the new line.
+@Test func installCommandKeepsExistingLastLine() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("herdle-keyinstall-\(UUID().uuidString)")
+    let ssh = home.appendingPathComponent(".ssh")
+    try FileManager.default.createDirectory(at: ssh, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let existing = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl old"
+    try Data(existing.utf8).write(to: ssh.appendingPathComponent("authorized_keys"))   // no trailing \n
+    let key = "ecdsa-sha2-nistp256 AAAAE2Vj herdle"
+    var after: [String] = []
+    for _ in 0..<2 {
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments = ["-c", KeyInstaller.command(for: key)]
+        shell.environment = ["HOME": home.path]
+        try shell.run()
+        shell.waitUntilExit()
+        #expect(shell.terminationStatus == 0)
+        after.append(try String(contentsOf: ssh.appendingPathComponent("authorized_keys"), encoding: .utf8))
+    }
+    #expect(after[0] == existing + "\n" + KeyInstaller.authorizedKeysLine(for: key) + "\n")
+    #expect(after[1] == after[0])   // second run adds nothing
+}

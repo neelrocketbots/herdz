@@ -114,17 +114,36 @@ final class SSHExecChannel: HCChannel, Sendable {
                 linesOut.finish(throwing: HCError.closed(detail: stderr.isEmpty ? "channel closed" : stderr))
             }
         }
-        switch await firstElement(of: ready, timeout: timeout) {
-        case .value(let box):
-            let outbound = box
-            let writer = SerializedWriter { try await outbound.value.write($0) }
-            return SSHExecChannel(lines: lines, writer: writer, task: task)
+        let box = try await awaitStart(ready: ready, lines: lines, exec: task, timeout: timeout)
+        let writer = SerializedWriter { try await box.value.write($0) }
+        return SSHExecChannel(lines: lines, writer: writer, task: task)
+    }
+
+    /// Waits (bounded) for the exec channel to start. Every exit except success cancels `exec`:
+    /// a cancelled caller, a failed exec, or a timeout. Otherwise a late-starting `hc connect`
+    /// would run with nothing holding a handle to close it.
+    static func awaitStart<Writer: Sendable>(
+        ready: AsyncStream<Writer>,
+        lines: AsyncThrowingStream<String, Error>,
+        exec: Task<Void, Never>,
+        timeout: Duration
+    ) async throws -> Writer {
+        var started = false
+        defer { if !started { exec.cancel() } }
+        let first = await firstElement(of: ready, timeout: timeout)
+        // A cancelled caller makes both racers end early; whatever they returned, give up.
+        if case .value = first {} else if Task.isCancelled {
+            throw HCError.closed(detail: "opening the exec channel was cancelled")
+        }
+        switch first {
+        case .value(let writer):
+            started = true
+            return writer
         case .ended:
             // The exec never started; surface the stream's error.
             for try await _ in lines {}
             throw HCError.closed(detail: "exec channel failed to open")
         case .timedOut:
-            task.cancel()
             throw HCError.closed(detail: "exec channel did not start within \(timeout)")
         }
     }
