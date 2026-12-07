@@ -167,7 +167,12 @@ final class AppModel {
             files: FilePreviewDeps(
                 source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
                 runner: LiveCommandRunner { [weak self] in await self?.connection?.requests }
-            )
+            ),
+            runner: LiveCommandRunner { [weak self] in await self?.connection?.requests },
+            screen: { [weak self] terminal in
+                guard let client = await self?.connection?.requests else { throw ActionError.offline }
+                return try await TerminalFooter.read(terminal: terminal, client: client)
+            }
         )
     }
 

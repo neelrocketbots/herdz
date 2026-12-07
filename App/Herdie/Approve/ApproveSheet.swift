@@ -13,7 +13,8 @@ struct ApproveSheet: View {
     @State private var guarded: ApprovalPrompt?
 
     var body: some View {
-        let prompt = ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt)
+        let target = model.pendingApproval
+        let prompt = ApprovalPrompt(pending: target?.call, isReading: model.isReadingPrompt)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -75,7 +76,7 @@ struct ApproveSheet: View {
 
     private func answer(_ d: ApprovalDecision) async {
         // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
-        guard guarded == ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt), tapGuard.allows() else { return }
+        guard guarded == ApprovalPrompt(pending: model.pendingApproval?.call, isReading: model.isReadingPrompt), tapGuard.allows() else { return }
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
     }

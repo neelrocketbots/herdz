@@ -148,8 +148,11 @@ private final class ApproveCapture: @unchecked Sendable {
 
 @MainActor private func blockedModel(_ src: MemorySource, path: String, approve: (@Sendable (String, ApprovalDecision, String?, @Sendable () async throws -> String?) async throws -> Void)? = nil) throws -> (ChatModel, HerdrStore) {
     let store = HerdrStore()
-    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON.replacingOccurrences(of: "idle", with: "blocked"))])
+    // Blocked at 2000 s on the Mac clock; the subagent listing (none) is taken at 2000 s, so it can name the call.
+    let blocked = t1JSON.replacingOccurrences(of: "idle", with: "blocked").replacingOccurrences(of: #""turn":1,"#, with: #""turn":1,"status_ms":2000000,"#)
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blocked)])
     var d = deps(src, path: path)
+    d.runner = StatusRunner()
     if let approve { d.approve = approve }
     return (ChatModel(terminalID: "t1", store: store, deps: d), store)
 }
@@ -190,6 +193,7 @@ private final class ApproveCapture: @unchecked Sendable {
         capture.recheck = .some(try await pending())
     }
     await model.refresh()
+    await model.refreshSubagents(tails: .unfinished)     // the main call is named only once no subagent could be asking
     #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse).decisions == [.yes, .no])
     await model.approve(.yes)
     #expect(capture.expected == .some("toolu_1"))
@@ -628,6 +632,7 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(model.isReadingPrompt)
     src.set(path, userLine("u1", "hi") + toolUseLine("a1", [("toolu_1", "Bash")]))
     await model.refresh()
+    await model.refreshSubagents(tails: .unfinished)
     #expect(!model.isReadingPrompt)
     #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt).decisions == [.yes, .no])
 }
