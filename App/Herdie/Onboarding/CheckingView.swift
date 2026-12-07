@@ -6,6 +6,8 @@ struct CheckingView: View {
     let draft: MacDraft
     /// Set when re-checking an onboarded Mac (Set up key again): called instead of finishing onboarding.
     var onDone: (() -> Void)? = nil
+    /// Settings › Add Mac: check this Mac without making it current.
+    var adding = false
     @Environment(AppModel.self) private var model
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
@@ -85,7 +87,7 @@ struct CheckingView: View {
         started = true
         failure = nil
         defer { running = false }
-        let mac = model.macConfig(for: draft.target)
+        let mac = adding ? model.draftMac(for: draft.target).mac : model.macConfig(for: draft.target)
         var opener: (any HCChannelOpener)?
         do {
             let o = try await model.opener(for: mac)()

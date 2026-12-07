@@ -29,9 +29,10 @@ final class MacConfigStore {
 
     var current: MacConfig? { macs.first { $0.id == currentID } }
 
-    func add(_ mac: MacConfig) {
+    /// Saves a Mac. `makeCurrent: false` keeps the one in use (Settings › Add Mac, until the user switches).
+    func add(_ mac: MacConfig, makeCurrent: Bool = true) {
         macs.append(mac)
-        currentID = mac.id
+        if makeCurrent || currentID == nil { currentID = mac.id }
         persist()
     }
 

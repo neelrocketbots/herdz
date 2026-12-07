@@ -29,6 +29,11 @@ struct OnboardingFlow: View {
 struct MacDraft: Equatable {
     var host = ""
     var username = ""
-    var target: SSHTarget { SSHTarget(host: host.trimmingCharacters(in: .whitespaces), username: username.trimmingCharacters(in: .whitespaces)) }
-    var isValid: Bool { !target.host.isEmpty && !target.username.isEmpty }
+    var port = "22"
+    /// 1–65535, or nil.
+    var portNumber: Int? { Int(port.trimmingCharacters(in: .whitespaces)).flatMap { (1...65535).contains($0) ? $0 : nil } }
+    var target: SSHTarget {
+        SSHTarget(host: host.trimmingCharacters(in: .whitespaces), port: portNumber ?? 22, username: username.trimmingCharacters(in: .whitespaces))
+    }
+    var isValid: Bool { !target.host.isEmpty && !target.username.isEmpty && portNumber != nil }
 }

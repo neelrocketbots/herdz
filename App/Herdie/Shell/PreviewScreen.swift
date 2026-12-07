@@ -1,10 +1,11 @@
 #if DEBUG
 import SwiftUI
 import HerdieCore
+import HerdieSSH
 
 /// Screens the DEBUG launch arguments open, so the simulator can screenshot them (`-herdiePreviewTerminal`, …).
 enum PreviewKind: String, CaseIterable {
-    case inbox, banner, spaces, newspace, space, terminal, settings, keybar
+    case inbox, banner, spaces, newspace, space, terminal, settings, keybar, addmac
 
     static var fromLaunchArguments: PreviewKind? {
         let args = ProcessInfo.processInfo.arguments
@@ -27,8 +28,16 @@ struct PreviewScreen: View {
             case .newspace:
                 NavigationStack { SpacesView() }
                     .sheet(isPresented: .constant(true)) { NewSpaceSheet(suggested: NewSpaceFolder.suggestion(for: model.store.layout.spaces)) }
-            case .settings: SettingsSheet().onAppear { model.previewHcVersion = "0.1.23" }
+            case .settings:
+                SettingsSheet().onAppear {
+                    model.previewHcVersion = "0.1.23"
+                    model.previewConnectionState = .connected
+                    if model.configs.macs.count == 1 {
+                        model.configs.add(MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio", username: "me"), pinnedHostKey: nil), makeCurrent: false)
+                    }
+                }
             case .keybar: NavigationStack { KeyBarEditor() }
+            case .addmac: Color.clear.sheet(isPresented: .constant(true)) { AddMacSheet() }
             case .space: NavigationStack { SpaceView(spaceID: "spWeb").routeDestinations() }
             case .terminal: NavigationStack { TerminalView(model: model.terminalScreenModel(for: "t2")) }
             }

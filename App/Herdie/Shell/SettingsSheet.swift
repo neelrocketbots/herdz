@@ -19,12 +19,22 @@ struct SettingsSheet: View {
     @Environment(Preferences.self) private var prefs
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var addingMac = false
 
     var body: some View {
         @Bindable var prefs = prefs
         NavigationStack {
             List {
-                // Machines (Task 12)
+                Section("Machines") {
+                    ForEach(model.configs.macs) { mac in
+                        NavigationLink { MacDetailView(macID: mac.id) } label: {
+                            MachineRow(mac: mac,
+                                       status: MachineStatus.of(macID: mac.id, currentID: model.configs.currentID, state: model.connectionState),
+                                       isCurrent: mac.id == model.configs.currentID)
+                        }
+                    }
+                    Button { addingMac = true } label: { Label("Add Mac", systemImage: "plus") }
+                }
                 Section("Look") {
                     Picker(selection: $prefs.appearance) {
                         ForEach(Appearance.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
@@ -66,6 +76,7 @@ struct SettingsSheet: View {
                 }
             }
             .navigationTitle("Settings")
+            .sheet(isPresented: $addingMac) { AddMacSheet() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Done")

@@ -270,6 +270,54 @@ final class AppModel {
         return mac
     }
 
+    /// Settings › Add Mac: the saved config for `target`, or a new one, **without** making it current.
+    /// `created`: this call saved it (the sheet discards it again on Cancel).
+    func draftMac(for target: SSHTarget) -> (mac: MacConfig, created: Bool) {
+        if let existing = configs.macs.first(where: { $0.target == target }) { return (existing, false) }
+        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil)
+        configs.add(mac, makeCurrent: false)
+        return (mac, true)
+    }
+
+    /// Removes a Mac that Add Mac saved but never finished. Never the current one.
+    func discardDraftMac(_ id: UUID) {
+        guard id != configs.currentID else { return }
+        removeSaved(id)
+    }
+
+    /// Makes a saved, trusted Mac current: the old Mac's terminals, chats and saved transcripts go, then it connects.
+    func switchMac(to id: UUID) async {
+        guard id != configs.currentID, configs.macs.first(where: { $0.id == id })?.pinnedHostKey != nil else { return }
+        await stopConnection()
+        configs.select(id)
+        await clearMacState()
+        startConnection()
+    }
+
+    /// Forgets a saved Mac. The current one goes through `forgetCurrentMac` (another takes over, or onboarding).
+    func forgetMac(_ id: UUID) async {
+        if id == configs.currentID { await forgetCurrentMac(); return }
+        removeSaved(id)
+    }
+
+    /// A Mac that isn't current: its config and the host key it last presented.
+    private func removeSaved(_ id: UUID) {
+        configs.remove(id: id)
+        seenHostKeys[id] = nil
+    }
+
+    /// What belonged to the Mac that was current: its terminals and layout, chats, saved transcripts and banners.
+    /// Banners start over with no baseline: the next Mac's first snapshot is not diffed against this one's.
+    private func clearMacState() async {
+        store.applySnapshot(seq: 0, terminals: [])
+        store.setLayout(.empty)
+        chatModels.removeAll()
+        recentChats.removeAll()
+        chatModelsMacID = nil
+        banners.reset()
+        await transcriptCache.clear()
+    }
+
     /// The key pinned for `target`'s Mac; nil for a Mac not saved yet. Never another Mac's (the current one may be).
     func pinnedHostKey(for target: SSHTarget) -> String? {
         configs.macs.first { $0.target == target }?.pinnedHostKey
@@ -311,11 +359,7 @@ final class AppModel {
         await stopConnection()
         configs.remove(id: id)
         seenHostKeys[id] = nil
-        chatModels.removeAll()
-        recentChats.removeAll()
-        chatModelsMacID = nil
-        let cache = transcriptCache
-        await cache.clear()
+        await clearMacState()
         if !configs.macs.isEmpty { await restartConnection(); return }
         onboardingComplete = false
         defaults.set(false, forKey: "herdie.onboardingComplete")

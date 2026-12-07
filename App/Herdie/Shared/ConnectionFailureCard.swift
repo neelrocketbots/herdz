@@ -91,7 +91,7 @@ struct KeySetupSheet: View {
 
     var body: some View {
         let target = model.configs.current?.target
-        let draft = MacDraft(host: target?.host ?? "", username: target?.username ?? "")
+        let draft = MacDraft(host: target?.host ?? "", username: target?.username ?? "", port: String(target?.port ?? 22))
         NavigationStack {
             KeyView(draft: draft) { checking = true }
                 .navigationDestination(isPresented: $checking) {
