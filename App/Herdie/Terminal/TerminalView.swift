@@ -83,12 +83,25 @@ struct TerminalView: View {
     }
 }
 
-/// esc, ctrl-c, tab, shift-tab, arrows, enter: sent with `terminal.keys`. Scrolls sideways when it overflows.
+/// A row of keys and sticky modifiers, sent with `terminal.keys`. Scrolls sideways when it overflows.
+/// Armed modifiers are tinted and read as selected.
 struct KeyBar: View {
-    var keys: [TerminalKey] = TerminalKey.classic
+    let items: [KeyBarItem]
+    var latch = ModifierLatch()
     /// Esc as the `escape` symbol instead of "esc" (the dialog sheet).
     var escapeSymbol = false
-    let press: (TerminalKey) -> Void
+    let press: (KeyBarItem) -> Void
+
+    init(items: [KeyBarItem], latch: ModifierLatch = ModifierLatch(), escapeSymbol: Bool = false, press: @escaping (KeyBarItem) -> Void) {
+        self.items = items; self.latch = latch; self.escapeSymbol = escapeSymbol; self.press = press
+    }
+
+    /// Plain keys only (the dialog sheet, the Terminal screen until it reads the user's bar).
+    init(keys: [TerminalKey] = TerminalKey.classic, escapeSymbol: Bool = false, press: @escaping (TerminalKey) -> Void) {
+        self.init(items: keys.map(KeyBarItem.key), escapeSymbol: escapeSymbol) { item in
+            if case .key(let key) = item { press(key) }
+        }
+    }
 
     /// A Claude Code dialog's keys: no ctrl-c (twice quits Claude) and no shift-tab (the input's mode switch).
     static let dialogKeys: [TerminalKey] = [.esc, .tab, .left, .up, .down, .right, .enter]
@@ -96,21 +109,28 @@ struct KeyBar: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(keys, id: \.self) { key in
-                    Button { press(key) } label: { keyLabel(key) }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel(key.spokenName)
+                ForEach(items, id: \.self) { item in
+                    let armed = latch.isArmed(item)
+                    Button { press(item) } label: {
+                        label(item)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(armed ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+                    .accessibilityLabel(item.spokenName)
+                    .accessibilityAddTraits(armed ? .isSelected : [])
                 }
             }
         }
         .scrollClipDisabled()
     }
 
-    @ViewBuilder private func keyLabel(_ key: TerminalKey) -> some View {
-        if let symbol = key == .esc && escapeSymbol ? "escape" : key.symbol {
-            Image(systemName: symbol).frame(minWidth: 22)
+    @ViewBuilder private func label(_ item: KeyBarItem) -> some View {
+        if let symbol = item == .key(.esc) && escapeSymbol ? "escape" : item.symbol {
+            Image(systemName: symbol).padding(.horizontal, 8)
         } else {
-            Text(key.label).font(.system(.footnote, design: .monospaced).weight(.semibold))
+            Text(item.label).font(.system(.footnote, design: .monospaced).weight(.semibold)).padding(.horizontal, 10)
         }
     }
 }

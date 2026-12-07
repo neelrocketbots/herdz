@@ -5,6 +5,7 @@ import HerdieCore
 
 struct Composer: View {
     @Bindable var model: ChatModel
+    @Environment(Preferences.self) private var prefs
     var focused: FocusState<Bool>.Binding
     /// False while the link to the Mac is down: Send waits (the draft stays).
     var isOnline = true
@@ -26,9 +27,23 @@ struct Composer: View {
             if !model.attachments.isEmpty {
                 AttachmentStrip(model: model)
             }
+            if prefs.chatKeyRowShown {
+                ChatKeyRow(model: model, items: prefs.keyBar)
+                    .disabled(!isOnline)
+                    .transition(.opacity)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
                 let iconSize = photoSize
+                Button {
+                    prefs.chatKeyRowShown.toggle()
+                    if !prefs.chatKeyRowShown { model.modifiers = ModifierLatch() }
+                } label: {
+                    Image(systemName: prefs.chatKeyRowShown ? "keyboard.fill" : "keyboard")
+                        .font(.system(size: iconSize)).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("Keys")
+                .accessibilityAddTraits(prefs.chatKeyRowShown ? .isSelected : [])
                 // One + for pictures: the photo library, and a paste item while the clipboard holds an image.
                 Menu {
                     Button { showPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
@@ -75,6 +90,12 @@ struct Composer: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: model.slashMatches.isEmpty)
+        .animation(.easeOut(duration: 0.15), value: prefs.chatKeyRowShown)
+        // ctrl or alt armed: the next character typed is a key, not text (online only, or it would be dropped).
+        .onChange(of: model.draft) { old, new in
+            guard isOnline, let combo = model.interceptTyped(from: old, to: new) else { return }
+            Task { await model.pressKey(combo) }
+        }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []

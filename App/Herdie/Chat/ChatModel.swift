@@ -875,6 +875,59 @@ final class ChatModel {
         }
     }
 
+    // MARK: Key row
+
+    /// ctrl and alt from the key row: they apply to the next key, or the next character typed into the draft.
+    var modifiers = ModifierLatch()
+    /// True while a key-row press runs; the row waits for it.
+    private(set) var isPressingKey = false
+
+    /// A key-row tap: a modifier arms; a key goes out with whatever is armed.
+    func tapKeyBarItem(_ item: KeyBarItem) async {
+        if case .key = item, isPressingKey { return }          // keep what is armed for the next key
+        guard let combo = modifiers.tap(item) else { return }
+        await pressKey(combo)
+    }
+
+    /// The draft changed from `old` to `new`. With ctrl or alt armed, one character typed at the end is a key:
+    /// it comes back out of the draft and is returned for `pressKey`. Not while a press runs: that key would be
+    /// dropped, so the character stays typed and the modifier stays armed.
+    func interceptTyped(from old: String, to new: String) -> KeyCombo? {
+        guard !isPressingKey, let hit = modifiers.intercept(old: old, new: new) else { return nil }
+        draft = hit.draft
+        return hit.combo
+    }
+
+    /// One key from the key row, bound to the status the phone shows, like the queue keys:
+    /// never while blocked (by the store or a fresh `terminal.get`), and only while `terminal.get` still says
+    /// what the store says (state and `status_ms`; unknown refuses). A plain Enter or digit picks an option in a
+    /// picker, so with a dialog open (known, or seen by a fresh read) the dialog sheet opens instead; a failed or
+    /// impossible read refuses. After a press the Mac's input may hold text (Up recalls history, Tab takes the
+    /// suggestion): the next send reads it first.
+    func pressKey(_ combo: KeyCombo) async {
+        guard let c = deps.composer, !isPressingKey, !isQueueActionBusy, !isGating, !isPressingDialogKey else { return }
+        syncAgent()
+        guard !isBlocked else { return }
+        let shown = LiveStatus(stored: terminal)
+        isPressingKey = true
+        defer { isPressingKey = false }
+        guard shown.isKnown else { error = "Couldn't check the Mac."; return }
+        if combo.selects {
+            if dialog != nil { dialogShown += 1; return }
+            guard let read = await readDialogScreen() else { error = "Couldn't check the Mac."; return }
+            if read.open { dialogShown += 1; return }
+        }
+        do {
+            guard try await mayPress(since: shown, c) else { error = "Claude's status changed."; return }
+            try await c.keys(terminalID, [combo.hcName])
+            macInputSuspect = true
+            ghostSinceFlag = nil
+        } catch is CancellationError {
+        } catch {
+            self.error = (error as? ActionError)?.message ?? "Couldn't press that key."
+        }
+    }
+
     // MARK: Queue
 
     /// A read a key press is bound to: the live status (`terminal.get`), then the screen.
@@ -889,10 +942,17 @@ final class ChatModel {
     /// Right before a key (or the interrupt): not blocked by the store or a fresh `terminal.get`, and the status
     /// (state and `status_ms`) unchanged since `read`, like an approval is bound to its prompt.
     private func mayPress(after read: QueueRead, _ c: ComposerDeps) async throws -> Bool {
+        try await mayPress(since: read.live, c)
+    }
+
+    /// The one status check before any key: not blocked by the store (before and after the call) or a fresh
+    /// `terminal.get`, and that call still says `shown` (state and `status_ms`, both known).
+    private func mayPress(since shown: LiveStatus, _ c: ComposerDeps) async throws -> Bool {
         syncAgent()
         guard !isBlocked else { return false }
         let now = try await c.status(terminalID)
-        return now.canPress(since: read.live)
+        syncAgent()
+        return !isBlocked && now.canPress(since: shown)
     }
 
     /// A queue action failed after Up: what it pulled may be in the Mac's input, or still queued. The bubbles stay
