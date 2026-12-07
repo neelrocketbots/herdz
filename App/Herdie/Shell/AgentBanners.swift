@@ -1,0 +1,102 @@
+import SwiftUI
+import HerdieCore
+
+/// Another agent became blocked or finished: one banner at a time, at the top of the app.
+@MainActor @Observable
+final class AgentBanners {
+    struct Banner: Identifiable, Equatable {
+        let id = UUID()
+        let alert: AgentAlert
+        let heading: String
+        let title: String
+    }
+
+    private(set) var current: Banner?
+    /// The chat on screen: its own changes never banner.
+    var visibleChatID: String?
+    @ObservationIgnored private var last: [String: AlertWatch]?
+
+    /// A new connection or Mac: banners start over from `baseline`, or from the next snapshot when nil.
+    /// `baseline`: what the store holds now. A reconnect whose snapshot equals it publishes nothing, so the
+    /// next real change must compare against it rather than become the baseline.
+    func reset(baseline: [String: AlertWatch]? = nil) { last = baseline; current = nil }
+
+    /// `names(address)`: the inbox heading and title, or nil when the agent can't be named (no banner).
+    func observe(_ snapshot: [String: AlertWatch], names: (String) -> (heading: String, title: String)?) {
+        defer { last = snapshot }
+        guard let old = last else { return }
+        for alert in AgentAlerts.changes(from: old, to: snapshot, excluding: visibleChatID) {
+            guard let n = names(alert.address) else { continue }
+            current = Banner(alert: alert, heading: n.heading, title: n.title)
+            return
+        }
+    }
+
+    #if DEBUG
+    func previewShow(_ alert: AgentAlert, heading: String, title: String) { current = Banner(alert: alert, heading: heading, title: title) }
+    #endif
+
+    func dismiss(_ id: UUID) { if current?.id == id { current = nil } }
+
+    /// Follows the store for as long as the app runs.
+    func run(store: HerdrStore) async {
+        for await snapshot in store.watchAll({ AgentAlerts.snapshot($0.terminals) }) {
+            observe(snapshot) { address in
+                Inbox.sections(terminals: store.terminals, layout: store.layout).row(id: address).map { ($0.heading, $0.title) }
+            }
+        }
+    }
+}
+
+/// The banner, over everything at the root. A tap opens its chat; a swipe up dismisses it.
+/// It stays 4 s, or 10 s with VoiceOver, which announces it. Reduce Motion fades it instead of sliding it.
+struct AgentBannerOverlay: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    var body: some View {
+        let banners = app.banners
+        ZStack {
+            if let banner = banners.current {
+                Button {
+                    banners.dismiss(banner.id)
+                    app.open(.chat(banner.alert.address))
+                } label: { content(banner) }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height < -12 { banners.dismiss(banner.id) } })
+                .accessibilityLabel("\(banner.heading), \(Self.word(banner.alert)), \(banner.title)")
+                .accessibilityHint("Opens the chat")
+                .accessibilityAction(named: "Dismiss") { banners.dismiss(banner.id) }
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                .task(id: banner.id) {
+                    AccessibilityNotification.Announcement("\(banner.heading), \(Self.word(banner.alert))").post()
+                    try? await Task.sleep(for: voiceOver ? .seconds(10) : .seconds(4))
+                    if !Task.isCancelled { banners.dismiss(banner.id) }
+                }
+                .haptic(Self.feedback(banner.alert), trigger: banner.id)
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy, value: banners.current?.id)
+    }
+
+    private func content(_ banner: AgentBanners.Banner) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: Self.symbol(banner.alert)).foregroundStyle(Self.tint(banner.alert)).font(.title3)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(banner.heading).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if !banner.title.isEmpty { Text(banner.title).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
+    }
+
+    static func word(_ alert: AgentAlert) -> String { if case .blocked = alert { "Needs you" } else { "Done" } }
+    static func symbol(_ alert: AgentAlert) -> String { if case .blocked = alert { "hand.raised.fill" } else { "checkmark.circle.fill" } }
+    static func tint(_ alert: AgentAlert) -> Color { if case .blocked = alert { .orange } else { .green } }
+    static func feedback(_ alert: AgentAlert) -> SensoryFeedback { if case .blocked = alert { .warning } else { .success } }
+}

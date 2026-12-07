@@ -83,7 +83,7 @@ struct InboxRowView: View {
         HStack(spacing: 12) {
             LetterTile(name: row.spaceName, colorKey: row.spaceKey)
             VStack(alignment: .leading, spacing: 2) {
-                Text(heading).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(row.heading).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if !row.title.isEmpty {
                     Text(row.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -104,7 +104,4 @@ struct InboxRowView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
-
-    /// "acme-web / 2": the number only when the space has more than one agent.
-    private var heading: String { row.ordinal.map { "\(row.spaceName) / \($0)" } ?? row.spaceName }
 }

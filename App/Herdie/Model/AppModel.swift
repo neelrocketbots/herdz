@@ -12,6 +12,9 @@ final class AppModel {
     let store = HerdrStore()
     /// Settings. On the same defaults as the rest of the model (tests pass their own suite).
     let preferences: Preferences
+    /// Banners for other agents; follows the store from the first connection on.
+    let banners = AgentBanners()
+    @ObservationIgnored private var bannerTask: Task<Void, Never>?
     private(set) var connection: ConnectionController?
     /// What screens show for the link to the Mac.
     var connectionState: ConnectionState? { previewConnectionState ?? connection?.state }
@@ -118,6 +121,10 @@ final class AppModel {
 
     func startConnection() {
         guard connection == nil, let mac = configs.current else { return }
+        if bannerTask == nil {
+            let banners = banners, store = store
+            bannerTask = Task { await banners.run(store: store) }
+        }
         let c = ConnectionController(store: store, makeOpener: opener(for: mac), mapError: SSHErrorMapping.map)
         connection = c
         c.connect()
@@ -133,6 +140,7 @@ final class AppModel {
         // Detach first so a foreground return during the await can start a fresh connection.
         let old = connection
         connection = nil
+        banners.reset(baseline: AgentAlerts.snapshot(store.terminals))
         await old?.disconnect()
     }
 

@@ -299,6 +299,8 @@ struct ChatView: View {
         .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
         .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
+        .onAppear { app.banners.visibleChatID = model.terminalID }
+        .onDisappear { if app.banners.visibleChatID == model.terminalID { app.banners.visibleChatID = nil } }
         .sheet(isPresented: $showApprove, onDismiss: {
             if let route = routeAfterApprove { routeAfterApprove = nil; app.push(route) }
         }) {

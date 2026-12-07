@@ -16,6 +16,7 @@ struct RootView: View {
                 NavigationStack(path: $spacesPath) { SpacesView().routeDestinations(path: spacesPath) }
             }
         }
+        .overlay(alignment: .top) { AgentBannerOverlay() }
         .onChange(of: model.navigationRequest) { _, request in
             guard let request else { return }
             let next = RootNavigation.apply(request, to: .init(tab: tab, inbox: inboxPath, spaces: spacesPath))

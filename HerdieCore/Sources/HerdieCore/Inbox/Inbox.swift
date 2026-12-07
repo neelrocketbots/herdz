@@ -16,6 +16,9 @@ public struct InboxRow: Equatable, Sendable, Identifiable {
         self.id = id; self.spaceKey = spaceKey; self.spaceName = spaceName; self.ordinal = ordinal
         self.title = title; self.isWorking = isWorking; self.statusMs = statusMs
     }
+
+    /// "acme-web / 2": the number only when the space has more than one agent.
+    public var heading: String { ordinal.map { "\(spaceName) / \($0)" } ?? spaceName }
 }
 
 public struct InboxSections: Equatable, Sendable {
@@ -24,6 +27,7 @@ public struct InboxSections: Equatable, Sendable {
     public var done: [InboxRow] = []
     public var idle: [InboxRow] = []
     public var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && done.isEmpty && idle.isEmpty }
+    public func row(id: String) -> InboxRow? { (needsYou + working + done + idle).first { $0.id == id } }
 }
 
 public enum Inbox {

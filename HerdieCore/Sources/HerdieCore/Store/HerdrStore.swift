@@ -112,6 +112,16 @@ extension HerdrStore {
         watch.changed()
         return stream
     }
+
+    /// `map(self)` now, then again each time it changes. For whole-store views (the inbox, banners) that need only
+    /// a projection: events that leave the projection unchanged don't wake the consumer.
+    public func watchAll<Value: Equatable & Sendable>(_ map: @escaping @MainActor (HerdrStore) -> Value) -> AsyncStream<Value> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Value.self, bufferingPolicy: .bufferingNewest(1))
+        let watch = StoreWatch(store: self, map: map, continuation: continuation)
+        continuation.onTermination = { _ in Task { @MainActor in watch.stop() } }
+        watch.changed()
+        return stream
+    }
 }
 
 @MainActor
@@ -131,6 +141,32 @@ final class TerminalWatch<Value: Equatable & Sendable> {
     func changed() {
         guard !stopped else { return }
         let value = withObservationTracking { map(store.terminal(id)) } onChange: {
+            Task { @MainActor in self.changed() }
+        }
+        if value != last {
+            last = value
+            continuation.yield(value)
+        }
+    }
+
+    func stop() { stopped = true }
+}
+
+@MainActor
+final class StoreWatch<Value: Equatable & Sendable> {
+    private let store: HerdrStore
+    private let map: @MainActor (HerdrStore) -> Value
+    private let continuation: AsyncStream<Value>.Continuation
+    private var last: Value?
+    private var stopped = false
+
+    init(store: HerdrStore, map: @escaping @MainActor (HerdrStore) -> Value, continuation: AsyncStream<Value>.Continuation) {
+        self.store = store; self.map = map; self.continuation = continuation
+    }
+
+    func changed() {
+        guard !stopped else { return }
+        let value = withObservationTracking { map(store) } onChange: {
             Task { @MainActor in self.changed() }
         }
         if value != last {

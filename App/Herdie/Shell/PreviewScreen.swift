@@ -4,7 +4,7 @@ import HerdieCore
 
 /// Screens the DEBUG launch arguments open, so the simulator can screenshot them (`-herdiePreviewTerminal`, …).
 enum PreviewKind: String, CaseIterable {
-    case inbox, spaces, newspace, space, terminal, settings
+    case inbox, banner, spaces, newspace, space, terminal, settings
 
     static var fromLaunchArguments: PreviewKind? {
         let args = ProcessInfo.processInfo.arguments
@@ -21,6 +21,8 @@ struct PreviewScreen: View {
         Group {
             switch kind {
             case .inbox: RootView()
+            case .banner:
+                RootView().onAppear { model.banners.previewShow(.blocked("t2"), heading: "acme-web / 2", title: "Fix the login bug") }
             case .spaces: NavigationStack { SpacesView().routeDestinations() }
             case .newspace:
                 NavigationStack { SpacesView() }
