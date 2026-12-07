@@ -199,73 +199,91 @@ struct UnsupportedFileCard: View {
     }
 }
 
-/// Pinch to zoom (1–8×), drag to pan while zoomed, double-tap to toggle 2.5× / fit.
+/// Pinch to zoom (1–8×, about the pinch point), drag to pan while zoomed (never past the image's edges),
+/// double-tap to toggle `doubleTapScale` (at the tapped point) / fit.
 struct ZoomableImage: View {
+    typealias V = ZoomGeometry.Vector
     let image: UIImage
     let name: String
-    @State private var scale: CGFloat = 1
-    @State private var baseScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var baseOffset: CGSize = .zero
+    var doubleTapScale = 2.5
+    static let maxScale = 8.0
+    @State private var scale = 1.0
+    @State private var baseScale = 1.0
+    @State private var offset = V.zero
+    @State private var baseOffset = V.zero
+    @State private var pinching = false
+    /// The drag's translation when it started moving the image (a drag that began as a pinch starts later).
+    @State private var dragOrigin: V?
 
     var body: some View {
         GeometryReader { geo in
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(scale)
-                .offset(offset)
-                .frame(width: geo.size.width, height: geo.size.height)
-                .contentShape(Rectangle())
+            let container = V(geo.size.width, geo.size.height)
+            // Gestures sit on an untransformed full-size layer, so their locations are in container points.
+            Color.clear
+                .contentShape(.rect)
+                .overlay {
+                    Image(uiImage: image)
+                        .resizable().scaledToFit()
+                        .scaleEffect(scale)
+                        .offset(x: offset.x, y: offset.y)
+                }
                 .clipped()
-                .gesture(
-                    MagnifyGesture()
-                        .onChanged { setScale(baseScale * $0.magnification, in: geo.size) }
-                        .onEnded { _ in baseScale = scale; if scale == 1 { reset() } else { baseOffset = offset } }
-                        .simultaneously(with: DragGesture()
-                            .onChanged { v in
-                                guard scale > 1 else { return }
-                                offset = clamped(CGSize(width: baseOffset.width + v.translation.width,
-                                                        height: baseOffset.height + v.translation.height), in: geo.size)
-                            }
-                            .onEnded { _ in baseOffset = offset })
-                )
-                .onTapGesture(count: 2) {
+                .gesture(MagnifyGesture()
+                    .onChanged { v in
+                        pinching = true
+                        let s = min(Self.maxScale, max(1, baseScale * v.magnification))
+                        let anchor = V(v.startLocation.x - container.x / 2, v.startLocation.y - container.y / 2)
+                        scale = s
+                        offset = clamped(ZoomGeometry.anchored(baseOffset, baseScale: baseScale, scale: s, anchor: anchor), s, container)
+                    }
+                    .onEnded { _ in
+                        pinching = false
+                        baseScale = scale
+                        baseOffset = offset
+                    })
+                .simultaneousGesture(DragGesture()
+                    .onChanged { v in
+                        guard !pinching, scale > 1 else { dragOrigin = nil; return }
+                        let t = V(v.translation.width, v.translation.height)
+                        if dragOrigin == nil { dragOrigin = t; baseOffset = offset }
+                        let origin = dragOrigin ?? t
+                        offset = clamped(V(baseOffset.x + t.x - origin.x, baseOffset.y + t.y - origin.y), scale, container)
+                    }
+                    .onEnded { _ in
+                        dragOrigin = nil
+                        if !pinching { baseOffset = offset }
+                    })
+                .onTapGesture(count: 2, coordinateSpace: .local) { p in
                     withAnimation(.snappy) {
-                        if scale > 1 { reset() } else { setScale(2.5, in: geo.size); baseScale = scale }
+                        zoom(to: scale > 1 ? 1 : doubleTapScale, at: V(p.x - container.x / 2, p.y - container.y / 2), container)
                     }
                 }
+                .accessibilityElement()
                 .accessibilityLabel(name)
                 .accessibilityAddTraits(.isImage)
                 .accessibilityZoomAction { action in
                     withAnimation(.snappy) {
                         switch action.direction {
-                        case .zoomIn: setScale(scale * 2, in: geo.size)
-                        case .zoomOut: setScale(scale / 2, in: geo.size)
+                        case .zoomIn: zoom(to: scale * 2, at: .zero, container)
+                        case .zoomOut: zoom(to: scale / 2, at: .zero, container)
                         @unknown default: break
                         }
-                        baseScale = scale
-                        if scale == 1 { reset() } else { baseOffset = offset }
                     }
                 }
         }
     }
 
-    private func setScale(_ value: CGFloat, in container: CGSize) {
-        scale = min(8, max(1, value))
-        offset = clamped(offset, in: container)
+    private func clamped(_ o: V, _ s: Double, _ container: V) -> V {
+        let content = ZoomGeometry.fitted(V(image.size.width, image.size.height), in: container)
+        return ZoomGeometry.clamp(o, scale: s, content: content, container: container)
     }
 
-    /// Keeps the scaled image covering the view: pan only as far as its edge.
-    private func clamped(_ value: CGSize, in container: CGSize) -> CGSize {
-        let fit = min(container.width / image.size.width, container.height / image.size.height)
-        let shown = CGSize(width: image.size.width * fit * scale, height: image.size.height * fit * scale)
-        let maxX = max(0, (shown.width - container.width) / 2)
-        let maxY = max(0, (shown.height - container.height) / 2)
-        return CGSize(width: min(maxX, max(-maxX, value.width)), height: min(maxY, max(-maxY, value.height)))
-    }
-
-    private func reset() {
-        scale = 1; baseScale = 1; offset = .zero; baseOffset = .zero
+    /// Sets the scale, keeping the point at `anchor` (relative to the centre) still.
+    private func zoom(to value: Double, at anchor: V, _ container: V) {
+        let s = min(Self.maxScale, max(1, value))
+        offset = clamped(ZoomGeometry.anchored(offset, baseScale: scale, scale: s, anchor: anchor), s, container)
+        scale = s
+        baseScale = s
+        baseOffset = offset
     }
 }

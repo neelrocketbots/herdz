@@ -88,7 +88,7 @@ struct PastedImageChip: View {
     }
 }
 
-/// Full screen, on black: pinch to zoom, drag when zoomed, double tap toggles fit and 2x. Share and close on top.
+/// Full screen, on black: the zoomable image, with share and close on top.
 struct PastedImageViewer: View {
     let uuid: String
     let index: Int
@@ -98,43 +98,12 @@ struct PastedImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var failed = false
-    @State private var scale: CGFloat = 1
-    @State private var baseScale: CGFloat = 1
-    @State private var offset: CGSize = .zero
-    @State private var baseOffset: CGSize = .zero
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let shown = image ?? placeholder {
-                Image(uiImage: shown)
-                    .resizable().scaledToFit()
-                    .scaleEffect(scale)
-                    .offset(offset)
-                    .gesture(MagnifyGesture()
-                        .onChanged { scale = min(6, max(1, baseScale * $0.magnification)) }
-                        .onEnded { _ in
-                            baseScale = scale
-                            if scale == 1 { offset = .zero; baseOffset = .zero }
-                        })
-                    .simultaneousGesture(DragGesture()
-                        .onChanged { v in
-                            guard scale > 1 else { return }
-                            offset = CGSize(width: baseOffset.width + v.translation.width, height: baseOffset.height + v.translation.height)
-                        }
-                        .onEnded { _ in baseOffset = offset })
-                    .onTapGesture(count: 2) {
-                        withAnimation(.snappy) {
-                            scale = scale > 1 ? 1 : 2
-                            baseScale = scale
-                            offset = .zero; baseOffset = .zero
-                        }
-                    }
-                    .accessibilityLabel("Image \(index + 1) of \(count)")
-                    .accessibilityAddTraits(.isImage)
-                    .accessibilityAction(named: scale > 1 ? "Fit" : "Zoom") {
-                        scale = scale > 1 ? 1 : 2; baseScale = scale; offset = .zero; baseOffset = .zero
-                    }
+                ZoomableImage(image: shown, name: "Image \(index + 1) of \(count)", doubleTapScale: 2)
             }
             if image == nil {
                 if failed {
@@ -173,3 +142,4 @@ struct PastedImageViewer: View {
             .background(.white.opacity(0.18), in: .circle)
     }
 }
+

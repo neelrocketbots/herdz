@@ -91,3 +91,20 @@ private func image(_ media: String = "image/png", data: String = png) -> String 
     let noImages = FakeRunner { _ in ExecResult(code: 0, stdout: Data(line(blocks: #"{"type":"text","text":"hi"}"#).utf8)) }
     await #expect(throws: PastedImages.LoadError.self) { try await PastedImageFetcher(runner: noImages).blocks(uuid: uuid, path: "/a") }
 }
+
+@Test func fetcherQuotesAwkwardPaths() async throws {
+    let r = FakeRunner { _ in ExecResult(code: 1, stdout: Data()) }
+    _ = try? await PastedImageFetcher(runner: r).blocks(uuid: uuid, path: #"/Users/o'brien/x\y.jsonl"#)
+    let ran = r.lines.withLock { $0 }
+    #expect(ran == [#"grep -m1 -F -- '"uuid":"\#(uuid)"' '/Users/o'\''brien/x'\\'y.jsonl'"#])
+}
+
+@Test func imageCountCountsOnlyBase64Images() {
+    let url = #"{"type":"image","source":{"type":"url","url":"https://example.com/a.png"}}"#
+    let l = line(blocks: #"{"type":"text","text":"[Image #1] [Image #2] two"},"# + url + "," + image() + "," + image("image/jpeg"))
+    #expect(TranscriptParser.parse(line: l) == [.user(uuid: uuid, text: "two", imageCount: 2)])
+    // The chips and the loaded blocks line up.
+    #expect(PastedImages.blocks(line: l, uuid: uuid).count == 2)
+    let onlyURL = line(blocks: #"{"type":"text","text":"hi"},"# + url)
+    #expect(TranscriptParser.parse(line: onlyURL) == [.user(uuid: uuid, text: "hi", imageCount: 0)])
+}

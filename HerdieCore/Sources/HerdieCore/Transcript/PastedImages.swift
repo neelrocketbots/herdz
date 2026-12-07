@@ -27,14 +27,16 @@ public enum PastedImages {
         guard !line.isEmpty, let record = try? JSONValue(parsing: line), record["uuid"]?.stringValue == uuid,
               let content = record["message"]?["content"]?.arrayValue else { return [] }
         var out: [ImageBlock] = []
-        for block in content where block["type"]?.stringValue == "image" {
-            guard let source = block["source"], source["type"]?.stringValue == "base64" else { continue }
-            guard let media = source["media_type"]?.stringValue, let b64 = source["data"]?.stringValue,
+        for block in content where block["type"]?.stringValue == "image" && isBase64(block) {
+            guard let source = block["source"], let media = source["media_type"]?.stringValue, let b64 = source["data"]?.stringValue,
                   let data = Data(base64Encoded: b64), !data.isEmpty else { return [] }
             out.append(ImageBlock(mediaType: media, data: data))
         }
         return out
     }
+
+    /// An `image` content block whose source is inline base64 (the only kind a chip can show).
+    static func isBase64(_ block: JSONValue) -> Bool { block["source"]?["type"]?.stringValue == "base64" }
 
     /// The text without Claude Code's `[Image #N]` markers (the bubble shows the images instead).
     public static func stripPlaceholders(_ text: String) -> String {

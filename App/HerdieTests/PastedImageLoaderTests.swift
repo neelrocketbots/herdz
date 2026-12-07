@@ -66,3 +66,13 @@ private func pngBlock(_ side: CGFloat) -> PastedImages.ImageBlock {
     #expect(text == "like this")
     #expect(count == 1)
 }
+
+@MainActor @Test func failedThumbnailIsNotCachedAsAFullImage() async {
+    let loader = PastedImageLoader(fetch: { _ in [pngBlock(400)] }, shrink: { _, _ in nil })
+    let u = "0a1b2c3d-4e5f-6789-abcd-ef0123456789"
+    let chip = await loader.thumbnail(u, 0)
+    #expect(chip?.size.width == 400)            // the chip still shows the image
+    #expect(loader.cachedThumbnailCount == 0)   // but the thumbnail cache doesn't hold it
+    #expect(await loader.thumbnail(u, 0) != nil)
+    #expect(loader.fetches == 1)                // served from the full-size cache
+}
