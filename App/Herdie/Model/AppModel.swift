@@ -250,6 +250,11 @@ final class AppModel {
         return mac
     }
 
+    /// The key pinned for `target`'s Mac; nil for a Mac not saved yet. Never another Mac's (the current one may be).
+    func pinnedHostKey(for target: SSHTarget) -> String? {
+        configs.macs.first { $0.target == target }?.pinnedHostKey
+    }
+
     /// Trust on first use: records the key only if none is pinned yet.
     func pinHostKeyIfNeeded(macID: UUID, seen: String) {
         guard var m = configs.macs.first(where: { $0.id == macID }), m.pinnedHostKey == nil else { return }

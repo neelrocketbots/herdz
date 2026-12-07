@@ -8,7 +8,10 @@ struct ChatView: View {
     var routeBelow: Route?
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pushRoute) private var pushRoute
     @State private var showApprove = false
+    /// Pushed once the approve sheet is gone (its Terminal button).
+    @State private var routeAfterApprove: Route?
     @State private var openFile: FileRef?
     @State private var showFooter = false
     /// The sheet for a dialog open on the Mac (`/model`, `/config`, …).
@@ -276,40 +279,62 @@ struct ChatView: View {
             }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
-        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }
+        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, !otherSheetOpen, typingAllowsPresent, claimAutoPresent() { showApprove = true } } }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
         // Edit put the queued text in the draft: carry on typing.
         .onChange(of: model.focusTick) { _, _ in composerFocused = true }
         .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
         .sensoryFeedback(.success, trigger: model.answerNote?.id) { _, id in id != nil }
-        .onChange(of: model.isBlocked) { _, blocked in
-            // Every change supersedes a handoff still waiting.
-            handoff?.cancel(); handoff = nil
-            // Never pop the sheet under a typing thumb: the "Needs your approval" bar and the haptic say it instead.
-            // A prompt means no dialog is open: that sheet goes either way.
-            if blocked, !typingAllowsPresent { showDialog = false; return }
-            // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
-            switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
-            case .present: showApprove = true
-            case .dismiss: showApprove = false
-            case .closePreviewThenPresent:
-                openFile = nil
-                showDialog = false
-                showFooter = false
-                handoff = Task {
-                    try? await Task.sleep(for: .milliseconds(600))
-                    guard !Task.isCancelled else { return }
-                    // Only turns it on: the user may have opened the sheet themselves meanwhile.
-                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent { showApprove = true }
-                }
-            }
+        .onChange(of: model.isBlocked) { _, blocked in blockedChanged(blocked) }
+        // Prompt B straight after A, with no unblock between: the same once-per-prompt path.
+        .onChange(of: model.blockedPrompt) { old, new in
+            if old != nil, new != nil, model.isBlocked { blockedChanged(true) }
         }
         // The model asks for the sheet when a send found a dialog, or a `/` command opened one.
         .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
         .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
-        .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
+        .sheet(isPresented: $showApprove, onDismiss: {
+            if let route = routeAfterApprove { routeAfterApprove = nil; pushRoute?(route) }
+        }) {
+            ApproveSheet(model: model, openTerminal: pushRoute.map { _ in {
+                routeAfterApprove = .terminal(model.terminalID)
+                showApprove = false
+            } })
+        }
     }
+
+    /// Blocked (or a new prompt replaced the last) or unblocked: present, hand off or dismiss the approve sheet.
+    private func blockedChanged(_ blocked: Bool) {
+        // Every change supersedes a handoff still waiting.
+        handoff?.cancel(); handoff = nil
+        // Never pop the sheet under a typing thumb: the "Needs your approval" bar and the haptic say it instead.
+        // A prompt means no dialog is open: that sheet goes either way.
+        if blocked, !typingAllowsPresent { showDialog = false; return }
+        // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
+        // Offline the answer couldn't go: the bar says it, and other sheets stay.
+        if blocked, !online { return }
+        switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
+        case .present: if claimAutoPresent() { showApprove = true }
+        case .dismiss: showApprove = false
+        case .closePreviewThenPresent:
+            openFile = nil
+            showDialog = false
+            showFooter = false
+            handoff = Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                // Only turns it on: the user may have opened the sheet themselves meanwhile.
+                if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent,
+                   claimAutoPresent() { showApprove = true }
+            }
+        }
+    }
+
+    private var online: Bool { app.connectionState?.isOnline ?? false }
+
+    /// The sheet opens by itself once per prompt, and only online (see `ChatModel.claimAutoPresent`).
+    private func claimAutoPresent() -> Bool { model.claimAutoPresent(online: online) }
 
     /// A sheet that would block the approve sheet's presentation.
     private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter }

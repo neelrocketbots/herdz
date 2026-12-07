@@ -78,3 +78,11 @@ public enum SlashFilter {
         switch s { case .project: 0; case .user: 1; case .plugin: 2; case .builtin: 3 }
     }
 }
+
+/// How the composer's keyboard treats a draft.
+public enum DraftInput {
+    /// A `!` shell command or a `/` command: typed literally, so no autocorrect and no capital letters.
+    public static func isLiteral(_ draft: String) -> Bool {
+        draft.hasPrefix("!") || draft.hasPrefix("/")
+    }
+}

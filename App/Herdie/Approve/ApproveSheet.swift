@@ -4,6 +4,8 @@ import HerdieCore
 
 struct ApproveSheet: View {
     @Bindable var model: ChatModel
+    /// Opens the raw terminal when the request can't be read here; nil where it can't be pushed.
+    var openTerminal: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     /// Re-armed whenever the request changes: a tap within `TapGuard.delay` of it is ignored.
@@ -40,8 +42,15 @@ struct ApproveSheet: View {
                     case .reading:
                         ProgressView().accessibilityLabel("Reading the prompt")
                     case .unreadable:
-                        Label("Can't read the request", systemImage: "exclamationmark.triangle")
-                            .font(.callout).foregroundStyle(.secondary)
+                        // The question already says it couldn't be read: the way forward is the terminal itself.
+                        if let openTerminal {
+                            Button(action: openTerminal) {
+                                Label("Terminal", systemImage: "terminal")
+                                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Open terminal")
+                        }
                     }
                     if let error = model.approveError { Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange) }
                     // The decisions sit after the whole request, never over it: reaching Allow means scrolling past it.

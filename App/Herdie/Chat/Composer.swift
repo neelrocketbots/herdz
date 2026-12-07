@@ -58,6 +58,9 @@ struct Composer: View {
                             .allowsHitTesting(false)
                     }
                     .animation(.easeOut(duration: 0.15), value: isBashMode)
+                    // Shell and slash commands are typed literally; prose keeps the usual keyboard.
+                    .textInputAutocapitalization(DraftInput.isLiteral(model.draft) ? .never : .sentences)
+                    .autocorrectionDisabled(DraftInput.isLiteral(model.draft))
                     .focused(focused)
                     .accessibilityLabel(isBashMode ? "Shell command" : "Message")
                     .accessibilityHint(model.visibleSuggestion.map { "Suggestion: \($0)" } ?? "")

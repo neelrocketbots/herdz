@@ -47,6 +47,9 @@ struct InboxView: View {
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Jump to a terminal…")
         .navigationTitle("Inbox")
+        // Inline, always: the always-visible search drawer lays the title out inline, and `.automatic` flipped
+        // it to large once scrolled. Search stays in view.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsButton() } }
     }
 
