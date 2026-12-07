@@ -218,3 +218,48 @@ private let dir = "/c/projects/-r/s1/subagents"
     let back = try JSONDecoder().decode(ChatItem.self, from: JSONEncoder().encode(item))
     #expect(back == item)
 }
+
+@Test func readTimeIsSetOnlyByAnActualRead() async throws {
+    let src = MemorySource()
+    src.set(dir + "/agent-q1.jsonl", try Fixture.text("subagent-agent.jsonl"))
+    src.set(dir + "/agent-q1.meta.json", try Fixture.text("subagent-agent.meta.json"))
+    let runner = ListingRunner()
+    runner.listing.withLock { $0 = "5000\n1000 agent-q1.jsonl\n" }        // quiet
+    let tracker = SubagentTracker(source: src, runner: runner)
+    #expect(try await tracker.refresh(session: session, tails: .running).agent(id: "q1")?.transcriptReadAtSec == nil)
+    let full = try await tracker.refresh(session: session, tails: .unfinished).agent(id: "q1")
+    #expect(full?.transcriptReadAtSec == 5000)
+    // A later cheap refresh attaches the cached transcript, with its old read time.
+    runner.listing.withLock { $0 = "5100\n1000 agent-q1.jsonl\n" }
+    let cached = try await tracker.refresh(session: session, tails: .running).agent(id: "q1")
+    #expect(cached?.transcript != nil)
+    #expect(cached?.transcriptReadAtSec == 5000)
+    #expect(try await tracker.refresh(session: session, tails: .unfinished).agent(id: "q1")?.transcriptReadAtSec == 5100)
+}
+
+@Test func unfinishedReadsEveryUnfinishedSubagentUpToTheBudget() async throws {
+    func setUp(_ count: Int) -> (MemorySource, SubagentTracker) {
+        let src = MemorySource()
+        let runner = ListingRunner()
+        var listing = "10000\n"
+        for i in 0..<count {
+            let id = String(format: "u%02d", i)
+            listing += "\(i % 2 == 0 ? 9990 - i : 1000 - i) agent-\(id).jsonl\n"   // running and quiet
+            src.set(dir + "/agent-\(id).jsonl", "")
+            src.set(dir + "/agent-\(id).meta.json", #"{"description":"d","finished":false}"#)
+        }
+        src.set(dir + "/agent-zz.jsonl", "")
+        src.set(dir + "/agent-zz.meta.json", #"{"description":"d","finished":true}"#)
+        runner.listing.withLock { $0 = listing + "10 agent-zz.jsonl\n" }
+        return (src, SubagentTracker(source: src, runner: runner))
+    }
+    let (src10, t10) = setUp(10)
+    let ten = try await t10.refresh(session: session, tails: .unfinished)
+    #expect(ten.agents.filter { $0.phase != .done }.allSatisfy { $0.transcriptReadAtSec == 10000 })
+    #expect(Set(src10.reads.withLock { $0.map(\.path).filter { $0.hasSuffix(".jsonl") } }).count == 10)
+    #expect(ten.agent(id: "zz")?.transcriptReadAtSec == nil)
+
+    let (_, t30) = setUp(30)
+    let thirty = try await t30.refresh(session: session, tails: .unfinished)
+    #expect(thirty.agents.count { $0.transcriptReadAtSec == 10000 } == SubagentTracker.metaBudget)
+}

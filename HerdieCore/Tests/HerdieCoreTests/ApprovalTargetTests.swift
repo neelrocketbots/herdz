@@ -1,8 +1,13 @@
 import Testing
 @testable import HerdieCore
 
-private func line(_ uuid: String, _ calls: [(String, String)], sidechain: Bool = false) -> String {
-    let blocks = calls.map { #"{"type":"tool_use","id":""# + $0.0 + #"","name":""# + $0.1 + #"","input":{"command":"x"}}"# }
+/// One tool call: id, tool name, and its input as a JSON object literal.
+private typealias Call = (id: String, name: String, input: String)
+
+private func bash(_ id: String, _ command: String = "x") -> Call { (id, "Bash", #"{"command":"\#(command)"}"#) }
+
+private func line(_ uuid: String, _ calls: [Call], sidechain: Bool = false) -> String {
+    let blocks = calls.map { #"{"type":"tool_use","id":""# + $0.id + #"","name":""# + $0.name + #"","input":"# + $0.input + "}" }
     return #"{"type":"assistant","isSidechain":\#(sidechain),"uuid":""# + uuid + #"","message":{"content":["# + blocks.joined(separator: ",") + "]}}"
 }
 
@@ -16,193 +21,189 @@ private func transcript(_ lines: [String], sidechain: Bool = false) -> Transcrip
     return t
 }
 
-private func agent(_ id: String, open: [(String, String)], phase: SubagentPhase = .running, modified: Int64 = 1_000,
+/// The block began at 1000 s; `readAt` defaults to a read in a refresh at that second.
+private func agent(_ id: String, open: [Call], phase: SubagentPhase = .running, readAt: Int? = 1_000,
                    read: Bool = true) -> SubagentState {
     let meta = SubagentMeta(agentType: "general-purpose", description: "Desc \(id)", toolUseID: nil, model: nil, finished: phase == .done)
-    return SubagentState(id: id, meta: meta, modified: modified, phase: phase,
-                         transcript: read ? transcript([line("\(id)-a", open, sidechain: true)], sidechain: true) : nil)
+    return SubagentState(id: id, meta: meta, modified: 990, phase: phase,
+                         transcript: read ? transcript([line("\(id)-a", open, sidechain: true)], sidechain: true) : nil,
+                         transcriptReadAtSec: read ? readAt : nil)
 }
 
-private let waitingOnAgent = transcript([line("m1", [("toolu_agent", "Agent")])])
-private let blocked: UInt64 = 1_000_000     // ms: the subagent above wrote at 1000 s
-private let listed = 1_000                  // s: the listing is not older than the block
+private let blocked: UInt64 = 1_000_000     // ms
+private let listed = 1_000                  // s
 /// Main transcript with no open call: the agent launch already returned (async subagent).
-private let idleMain = transcript([line("m1", [("toolu_agent", "Agent")]), result("toolu_agent")])
+private let idleMain = transcript([line("m1", [("toolu_agent", "Agent", "{}")]), result("toolu_agent")])
+private let waitingOnAgent = transcript([line("m1", [("toolu_agent", "Agent", "{}")])])
 
-@Test func mainCallWinsWhenNoBackgroundPromptsAreExpected() {
-    let main = transcript([line("m1", [("toolu_1", "Bash")])])
-    let t = ApprovalTarget.resolve(main: main, subagents: [agent("a1", open: [("s1", "Bash")])], blockedSinceMs: nil, listedAtSec: nil, statusMsg: nil, backgroundPrompts: false)
-    #expect(t == ApprovalTarget(call: main.pendingToolUse!, source: .main))
+private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: String? = nil,
+                     blockedSinceMs: UInt64? = blocked, listedAtSec: Int? = listed) -> ApprovalTarget? {
+    ApprovalTarget.resolve(main: main, subagents: subs, blockedSinceMs: blockedSinceMs, listedAtSec: listedAtSec, statusMsg: msg)
 }
 
-@Test func mainCallIsNotGuessedWhileASubagentHasAnOpenCall() {
-    let main = transcript([line("m1", [("toolu_1", "Bash")])])
-    #expect(ApprovalTarget.resolve(main: main, subagents: [agent("a1", open: [("s1", "Bash")])], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true) == nil)
+// MARK: - Freshness
+
+@Test func scenarioA_aCachedTranscriptWithAnOldReadTimeIsUnknown() {
+    // a2 is the real asker, but its transcript is from a refresh before the block: it looks idle.
+    let asker = agent("a2", open: [], readAt: 999)
+    let other = agent("a1", open: [bash("s1", "touch a")])
+    #expect(resolve([other, asker], msg: "approve Bash: touch a") == nil)
+    #expect(resolve([agent("a1", open: [bash("s1")], readAt: 999)]) == nil)
+    #expect(resolve([agent("a1", open: [bash("s1")], readAt: nil)]) == nil)
+    #expect(resolve([agent("a1", open: [bash("s1")], read: false)]) == nil)
+    #expect(resolve([agent("a1", open: [bash("s1")], readAt: 1_000)])?.call.id == "s1")
 }
 
-@Test func mainCallNeedsEveryLiveSubagentReadAndAKnownBlock() {
-    let main = transcript([line("m1", [("toolu_1", "Bash")])])
-    let unread = [agent("a1", open: [], read: false)]
-    #expect(ApprovalTarget.resolve(main: main, subagents: unread, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: main, subagents: [], blockedSinceMs: nil, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: main, subagents: [], blockedSinceMs: blocked, listedAtSec: nil, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: main, subagents: [], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true)?.source == .main)
+@Test func readTimeUsesTheRoundedUpBlockStart() {
+    let subs = [agent("a1", open: [bash("s1")], readAt: 1_000)]
+    #expect(resolve(subs, blockedSinceMs: 1_000_001, listedAtSec: 1_001) == nil)
+    let later = [agent("a1", open: [bash("s1")], readAt: 1_001)]
+    #expect(resolve(later, blockedSinceMs: 1_000_001, listedAtSec: 1_001)?.call.id == "s1")
 }
 
-@Test func mainCallPassesWhenSubagentsAreFinishedStaleOrIdle() {
-    let main = transcript([line("m1", [("toolu_1", "Bash")])])
-    let done = agent("a0", open: [("old1", "Bash")], phase: .done)
-    let stale = agent("a9", open: [("old2", "Bash")], phase: .quiet, modified: 1_000 - ApprovalTarget.freshness - 1)
-    let idle = agent("a2", open: [])
-    let t = ApprovalTarget.resolve(main: main, subagents: [done, stale, idle], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true)
-    #expect(t == ApprovalTarget(call: main.pendingToolUse!, source: .main))
+@Test func doneSubagentsNeedNoFreshRead() {
+    let done = agent("a0", open: [bash("old")], phase: .done, readAt: 10)
+    let unreadDone = agent("a9", open: [], phase: .done, read: false)
+    #expect(resolve([done, unreadDone, agent("a1", open: [bash("s1")])])?.call.id == "s1")
+}
+
+@Test func unknownOrZeroBlockTimeIsUnknown() {
+    let subs = [agent("a1", open: [bash("s1")])]
+    #expect(resolve(subs, blockedSinceMs: nil) == nil)
+    #expect(resolve(subs, blockedSinceMs: 0) == nil)
+    let main = transcript([line("m1", [bash("toolu_1")])])
+    #expect(resolve([], main: main, blockedSinceMs: nil) == nil)
+    #expect(resolve([], main: main, blockedSinceMs: 0) == nil)
 }
 
 @Test func aListingFromBeforeTheBlockIsUnknown() {
-    let subs = [agent("a1", open: [("s1", "Bash")])]
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: 999, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: nil, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: 1_000, statusMsg: nil, backgroundPrompts: true)?.call.id == "s1")
+    let main = transcript([line("m1", [bash("toolu_1")])])
+    #expect(resolve([], main: main, listedAtSec: 999) == nil)
+    #expect(resolve([], main: main, listedAtSec: nil) == nil)
+    #expect(resolve([], main: main, listedAtSec: 1_000)?.source == .main)
 }
 
-@Test func blockStartRoundsUpAndZeroIsUnknown() {
-    let subs = [agent("a1", open: [("s1", "Bash")], modified: 1_000)]
-    // 1_000_001 ms rounds up to 1001 s: a listing at 1000 s predates it.
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: 1_000_001, listedAtSec: 1_000, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: 1_000_001, listedAtSec: 1_001, statusMsg: nil, backgroundPrompts: true)?.call.id == "s1")
-    // Window edge uses the rounded start: 1001 - 120 = 881.
-    let edge = [agent("a1", open: [("s1", "Bash")], phase: .quiet, modified: 881)]
-    let past = [agent("a1", open: [("s1", "Bash")], phase: .quiet, modified: 880)]
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: edge, blockedSinceMs: 1_000_001, listedAtSec: 1_001, statusMsg: nil, backgroundPrompts: true)?.call.id == "s1")
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: past, blockedSinceMs: 1_000_001, listedAtSec: 1_001, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: 0, listedAtSec: 1_000, statusMsg: nil, backgroundPrompts: true) == nil)
+@Test func moreUnfinishedSubagentsThanTheBudgetIsUnknown() {
+    let idle = (0..<SubagentTracker.metaBudget).map { agent("i\($0)", open: []) }
+    let asking = agent("a1", open: [bash("s1")])
+    #expect(resolve(Array(idle.dropFirst()) + [asking])?.call.id == "s1")       // 24 unfinished
+    #expect(resolve(idle + [asking]) == nil)                                    // 25
+    // Finished ones don't count toward the budget.
+    let done = (0..<5).map { agent("d\($0)", open: [], phase: .done) }
+    #expect(resolve(Array(idle.dropFirst()) + done + [asking])?.call.id == "s1")
 }
 
-@Test func statusMessageMustNameTheResolvedTool() {
-    let subs = [agent("a1", open: [("s1", "Bash")])]
-    func resolve(_ msg: String?) -> ApprovalTarget? {
-        ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: msg, backgroundPrompts: true)
+// MARK: - Candidates: every open call, main and subagents
+
+@Test func scenarioB_queuedPromptsPickByDetail() {
+    // a1's Bash was approved and still runs; a2 asks. No age window decides: the detail does.
+    let subs = [agent("a1", open: [bash("s1", "sleep 300")]), agent("a2", open: [bash("s2", "touch fg.txt")])]
+    let t = resolve(subs, msg: "approve Bash: touch fg.txt")
+    #expect(t?.call.id == "s2")
+    #expect(t?.source == .subagent(id: "a2", description: "Desc a2"))
+    // A detail both match, or no usable msg: unknown.
+    let same = [agent("a1", open: [bash("s1", "touch fg.txt")]), agent("a2", open: [bash("s2", "touch fg.txt")])]
+    #expect(resolve(same, msg: "approve Bash: touch fg.txt") == nil)
+    #expect(resolve(subs, msg: "approve Bash:") == nil)
+    #expect(resolve(subs, msg: "waiting for input") == nil)
+    #expect(resolve(subs, msg: nil) == nil)
+}
+
+@Test func mainAndSubagentCallsPickByDetail() {
+    let main = transcript([line("m1", [bash("toolu_main", "git status")])])
+    let subs = [agent("a1", open: [bash("s1", "rm -rf build")])]
+    let t = resolve(subs, main: main, msg: "approve Bash: git status")
+    #expect(t == ApprovalTarget(call: main.openToolCalls[0], source: .main))
+    #expect(resolve(subs, main: main, msg: "approve Bash: rm -rf build")?.call.id == "s1")
+    #expect(resolve(subs, main: main, msg: "approve Bash: ") == nil)
+    #expect(resolve(subs, main: main, msg: nil) == nil)
+    #expect(resolve(subs, main: main, msg: "approve Edit: x") == nil)
+}
+
+@Test func toolNameFilters() {
+    let subs = [agent("a1", open: [bash("s1", "ls")]),
+                agent("a2", open: [("s2", "Write", #"{"file_path":"/r/a.txt","content":"hi"}"#)])]
+    #expect(resolve(subs, msg: "approve Write: /r/a.txt")?.call.id == "s2")
+    #expect(resolve(subs, msg: "approve Write:")?.call.id == "s2")         // no detail: the tool alone decides
+    #expect(resolve(subs, msg: "approve Bash: ls")?.call.id == "s1")
+    #expect(resolve(subs, msg: "approve Read: /r/a.txt") == nil)
+}
+
+@Test func aSingleOpenCallIsNamedWithoutAMsg() {
+    #expect(resolve([agent("a1", open: [bash("s1")])], msg: "something else")?.call.id == "s1")
+    #expect(resolve([agent("a1", open: [bash("s1")]), agent("a2", open: [])], msg: nil)?.call.id == "s1")
+    let main = transcript([line("m1", [bash("toolu_1")])])
+    #expect(resolve([], main: main, msg: nil)?.source == .main)
+    #expect(resolve([agent("a1", open: [])], main: main, msg: "approve : x")?.source == .main)
+}
+
+@Test func agentAndTaskCallsAreNeverCandidates() {
+    // The open Agent call in main is just the launch; the subagent's Bash is the only candidate.
+    #expect(resolve([agent("a1", open: [bash("s1")])], main: waitingOnAgent)?.call.id == "s1")
+    let task = transcript([line("m1", [("toolu_task", "Task", "{}")])])
+    #expect(resolve([agent("a1", open: [("s", "Edit", #"{"file_path":"/f"}"#)])], main: task)?.call.id == "s")
+    #expect(resolve([agent("a1", open: [("s1", "Agent", #"{"prompt":"go"}"#)])]) == nil)
+    #expect(resolve([], main: waitingOnAgent) == nil)
+    #expect(resolve([], main: Transcript()) == nil)
+}
+
+@Test func parallelCallsNeedTheDetail() {
+    let subs = [agent("a1", open: [bash("s1", "ls"), ("s2", "Write", #"{"file_path":"/f"}"#)])]
+    #expect(resolve(subs) == nil)
+    #expect(resolve(subs, msg: "approve Write: /f")?.call.id == "s2")
+    let main = transcript([line("m1", [("toolu_agent", "Agent", "{}"), bash("toolu_bash", "make")])])
+    #expect(resolve([agent("a1", open: [bash("s1", "ls")])], main: main) == nil)
+    #expect(resolve([agent("a1", open: [bash("s1", "ls")])], main: main, msg: "approve Bash: make")?.source == .main)
+}
+
+// MARK: - Detail matching
+
+@Test func truncatedDetail() {
+    let subs = [agent("a1", open: [bash("s1", "npm run build -- --watch")]), agent("a2", open: [bash("s2", "npm test")])]
+    #expect(resolve(subs, msg: "approve Bash: npm run b…")?.call.id == "s1")
+    #expect(resolve(subs, msg: "approve Bash: npm run b...")?.call.id == "s1")
+    #expect(resolve(subs, msg: "approve Bash: npm …") == nil)                    // both start with it
+    #expect(resolve(subs, msg: "approve Bash: npm run build -- --watch")?.call.id == "s1")
+    #expect(resolve(subs, msg: "approve Bash: npm run build -- --watch --x") == nil)
+}
+
+@Test func whitespaceIsNormalised() {
+    let subs = [agent("a1", open: [bash("s1", #"git  commit\n  -m x"#)]), agent("a2", open: [bash("s2", "ls")])]
+    #expect(resolve(subs, msg: "approve Bash:   git commit -m   x  ")?.call.id == "s1")
+    #expect(resolve(subs, msg: "  approve Bash: git commit -m x")?.call.id == "s1")
+}
+
+@Test func primaryInputPerTool() {
+    func one(_ name: String, _ input: String, _ detail: String) -> String? {
+        let subs = [agent("a1", open: [("s1", name, input)]), agent("a2", open: [bash("s2", detail)])]
+        return resolve(subs, msg: "approve \(name): \(detail)")?.call.id
     }
-    #expect(resolve("approve Bash: ls -la")?.call.id == "s1")
-    #expect(resolve("approve Edit: a.swift") == nil)
-    #expect(resolve(nil)?.call.id == "s1")
-    #expect(resolve("waiting for input")?.call.id == "s1")
-    #expect(resolve("approve : x")?.call.id == "s1")
-    let main = transcript([line("m1", [("toolu_1", "Bash")])])
-    #expect(ApprovalTarget.resolve(main: main, subagents: [], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: "approve Write: f", backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: main, subagents: [], blockedSinceMs: nil, listedAtSec: nil, statusMsg: "approve Write: f", backgroundPrompts: false) == nil)
+    #expect(one("Read", #"{"file_path":"/a","limit":5}"#, "/a") == "s1")
+    #expect(one("Edit", #"{"old_string":"/a","file_path":"/b"}"#, "/a") == nil)    // file_path, not old_string
+    #expect(one("WebFetch", #"{"prompt":"p","url":"https://x.dev"}"#, "https://x.dev") == "s1")
+    #expect(one("Grep", #"{"path":"/r","pattern":"foo"}"#, "foo") == "s1")
+    #expect(one("Glob", #"{"pattern":"**/*.swift"}"#, "**/*.swift") == "s1")
+    #expect(one("WebSearch", #"{"query":"swift testing"}"#, "swift testing") == "s1")
+    // Bash matches its command, not its description: only a2's command is "touch a".
+    #expect(one("Bash", #"{"description":"touch a","command":"rm b"}"#, "touch a") == "s2")
 }
 
-@Test func singleSubagentCallUnderAnOpenAgentCall() throws {
-    let t = try #require(ApprovalTarget.resolve(main: waitingOnAgent, subagents: [agent("a1", open: [("toolu_sub", "Bash")])],
-                                                blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false))
-    #expect(t.call.id == "toolu_sub")
-    #expect(t.call.name == "Bash")
-    #expect(t.source == .subagent(id: "a1", description: "Desc a1"))
+@Test func unknownToolUsesItsFirstStringInput() {
+    let mcp = "mcp__srv__run"
+    let subs = [agent("a1", open: [(mcp + "x", mcp, #"{"count":3,"beta":"two","alpha":"one"}"#)]),
+                agent("a2", open: [(mcp + "y", mcp, #"{"alpha":"zero"}"#)])]
+    // Key order: alpha before beta.
+    #expect(resolve(subs, msg: "approve \(mcp): one")?.call.id == mcp + "x")
+    #expect(resolve(subs, msg: "approve \(mcp): two") == nil)
+    // No string input: the detail can't rule it out.
+    let noStrings = [agent("a1", open: [("n1", mcp, #"{"count":3}"#)])]
+    #expect(resolve(noStrings, msg: "approve \(mcp): anything")?.call.id == "n1")
+    // A known tool without its primary input can't match a detail.
+    #expect(resolve([agent("a1", open: [("b1", "Bash", "{}")])], msg: "approve Bash: ls") == nil)
 }
 
-@Test func openTaskCallWorksLikeAgent() {
-    let main = transcript([line("m1", [("toolu_task", "Task")])])
-    #expect(ApprovalTarget.resolve(main: main, subagents: [agent("a1", open: [("s", "Edit")])], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false)?.call.id == "s")
-}
-
-@Test func twoSubagentsWithOpenCallsIsUnknown() {
-    let subs = [agent("a1", open: [("s1", "Bash")]), agent("a2", open: [("s2", "Bash")])]
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false) == nil)
-}
-
-@Test func oneSubagentWithParallelCallsIsUnknown() {
-    let subs = [agent("a1", open: [("s1", "Bash"), ("s2", "Write")])]
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false) == nil)
-}
-
-@Test func subagentLaunchingASubagentIsUnknown() {
-    let subs = [agent("a1", open: [("s1", "Agent")])]
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false) == nil)
-}
-
-@Test func otherSubagentsWithoutOpenCallsDontCount() {
-    let subs = [agent("a1", open: [("s1", "Bash")]), agent("a2", open: [])]
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false)?.call.id == "s1")
-}
-
-@Test func anUnreadLiveSubagentMakesItUnknown() {
-    let subs = [agent("a1", open: [("s1", "Bash")]), agent("a2", open: [], read: false)]
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false) == nil)
-}
-
-@Test func finishedAndStaleSubagentsAreIgnored() {
-    let done = agent("a0", open: [("old1", "Bash")], phase: .done)
-    let stale = agent("a9", open: [("old2", "Bash")], phase: .quiet, modified: 1_000 - ApprovalTarget.freshness - 1)
-    let asking = agent("a1", open: [("s1", "Bash")])
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: [done, stale, asking], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false)?.call.id == "s1")
-    // Only leftovers: unknown.
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: [done, stale], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false) == nil)
-}
-
-@Test func quietButFreshSubagentCounts() {
-    // Waiting on the prompt for 15 minutes makes it quiet, but it wrote just before the block began.
-    let waiting = agent("a1", open: [("s1", "Bash")], phase: .quiet, modified: 999)
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: [waiting], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false)?.call.id == "s1")
-}
-
-@Test func unknownBlockTimeIsUnknown() {
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: [agent("a1", open: [("s1", "Bash")])], blockedSinceMs: nil, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false) == nil)
-}
-
-@Test func mainWithAnOpenNonAgentCallBesideTheAgentIsUnknown() {
-    let main = transcript([line("m1", [("toolu_agent", "Agent"), ("toolu_bash", "Bash")])])
-    #expect(ApprovalTarget.resolve(main: main, subagents: [agent("a1", open: [("s1", "Bash")])], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true) == nil)
-}
-
-@Test func backgroundSubagentOnlyWhenTheSpikeSaysSo() {
-    let subs = [agent("a1", open: [("s1", "Bash")])]
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: false) == nil)
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true)?.call.id == "s1")
-}
-
-@Test func noSubagentsIsUnknown() {
-    #expect(ApprovalTarget.resolve(main: waitingOnAgent, subagents: [], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true) == nil)
-    #expect(ApprovalTarget.resolve(main: Transcript(), subagents: [], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: true) == nil)
-}
-
-// MARK: - The spike's ruling: background subagent prompts block the terminal with no open main call
+// MARK: - The spike's ruling stays documented
 
 @Test func spikeSaysBackgroundPromptsBlockTheTerminal() {
     #expect(SubagentApproval.backgroundPromptsBlockTerminal == true)
-}
-
-@Test func noOpenMainCallResolvesToTheSingleSubagentCall() throws {
-    let t = try #require(ApprovalTarget.resolve(main: idleMain, subagents: [agent("a1", open: [("s1", "Bash")])], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil,
-                                                backgroundPrompts: SubagentApproval.backgroundPromptsBlockTerminal))
-    #expect(t.call.id == "s1")
-    #expect(t.source == .subagent(id: "a1", description: "Desc a1"))
-    // A main transcript with no calls at all behaves the same.
-    #expect(ApprovalTarget.resolve(main: Transcript(), subagents: [agent("a1", open: [("s1", "Bash")])], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil,
-                                   backgroundPrompts: SubagentApproval.backgroundPromptsBlockTerminal)?.call.id == "s1")
-}
-
-@Test func noOpenMainCallStillNeedsTheFreshnessWindow() {
-    let bg = SubagentApproval.backgroundPromptsBlockTerminal
-    let stale = agent("a1", open: [("s1", "Bash")], phase: .quiet, modified: 1_000 - ApprovalTarget.freshness - 1)
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: [stale], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: bg) == nil)
-    let edge = agent("a1", open: [("s1", "Bash")], phase: .quiet, modified: 1_000 - ApprovalTarget.freshness)
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: [edge], blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: bg)?.call.id == "s1")
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: [agent("a1", open: [("s1", "Bash")])], blockedSinceMs: nil, listedAtSec: listed, statusMsg: nil, backgroundPrompts: bg) == nil)
-}
-
-@Test func noOpenMainCallStillNeedsASingleCandidate() {
-    let bg = SubagentApproval.backgroundPromptsBlockTerminal
-    let two = [agent("a1", open: [("s1", "Bash")]), agent("a2", open: [("s2", "Bash")])]
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: two, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: bg) == nil)
-    let parallel = [agent("a1", open: [("s1", "Bash"), ("s2", "Write")])]
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: parallel, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: bg) == nil)
-    let launcher = [agent("a1", open: [("s1", "Agent")])]
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: launcher, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: bg) == nil)
-}
-
-@Test func noOpenMainCallStillNeedsEveryCandidateRead() {
-    let bg = SubagentApproval.backgroundPromptsBlockTerminal
-    let subs = [agent("a1", open: [("s1", "Bash")]), agent("a2", open: [], read: false)]
-    #expect(ApprovalTarget.resolve(main: idleMain, subagents: subs, blockedSinceMs: blocked, listedAtSec: listed, statusMsg: nil, backgroundPrompts: bg) == nil)
 }

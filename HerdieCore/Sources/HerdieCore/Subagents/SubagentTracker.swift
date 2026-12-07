@@ -9,13 +9,14 @@ public actor SubagentTracker {
         case none
         /// Phase `.running` only: the cheap default for cards and the header.
         case running
-        /// Running and quiet: before an approval, when the asking subagent may have been silent for a while.
+        /// Running and quiet, all of them up to `metaBudget` (not `maxTails`): before an approval, every
+        /// subagent that could be asking must be read fresh (`ApprovalTarget`).
         case unfinished
     }
 
     /// Metas read per refresh at most: the newest files, plus any the chat links to.
     public static let metaBudget = 24
-    /// Subagent transcripts read per refresh at most.
+    /// Subagent transcripts read per refresh at most, except in `.unfinished` mode (`metaBudget`).
     public static let maxTails = 6
     public static let listTimeout = 10
 
@@ -25,6 +26,7 @@ public actor SubagentTracker {
     private var metas: [String: SubagentMeta] = [:]
     private var readers: [String: TranscriptReader] = [:]
     private var transcripts: [String: Transcript] = [:]
+    private var readAt: [String: Int] = [:]
     private var last: Task<SubagentSnapshot, Error>?
 
     public init(source: any TranscriptSource, runner: any CommandRunner) {
@@ -45,7 +47,7 @@ public actor SubagentTracker {
     private func perform(session: SessionRef, linkedIDs: Set<String>, tails: Tails) async throws -> SubagentSnapshot {
         let dir = SubagentPaths.directory(transcriptPath: session.transcriptPath)
         if dir != directory {
-            directory = dir; metas = [:]; readers = [:]; transcripts = [:]
+            directory = dir; metas = [:]; readers = [:]; transcripts = [:]; readAt = [:]
         }
         let result = try await runner.run(SubagentPaths.listLine(directory: dir), timeout: Self.listTimeout)
         guard result.code == 0, let listing = SubagentPaths.parseListing(result.stdoutText) else { return .empty }
@@ -67,23 +69,32 @@ public actor SubagentTracker {
         case .unfinished: states.filter { $0.phase != .done }.map(\.id)
         }
         // A subagent that just finished gets one last read, so its card shows how it ended.
-        // Those come first; together with the rest they stay within `maxTails`.
+        // Those come first for the cards; together with the rest they stay within `maxTails`. For an
+        // approval, the unfinished ones come first and the cap is `metaBudget`: a finishing read left out
+        // keeps its reader and happens next refresh.
         let finishing = states.filter { $0.phase == .done && readers[$0.id] != nil }.map(\.id)
         var seen = Set<String>()
-        let toRead = (finishing + reading).filter { seen.insert($0).inserted }.prefix(Self.maxTails)
+        let ordered = tails == .unfinished ? reading + finishing : finishing + reading
+        let cap = tails == .unfinished ? Self.metaBudget : Self.maxTails
+        let toRead = ordered.filter { seen.insert($0).inserted }.prefix(cap)
         for id in toRead {
             let reader = readers[id] ?? TranscriptReader(source: source, includeSidechain: true)
             readers[id] = reader
             let ref = SessionRef(configDir: session.configDir, sessionID: id, cwd: session.cwd,
                                  transcriptPath: SubagentPaths.transcript(directory: dir, id: id), updatedAt: nil)
             transcripts[id] = try await reader.refresh(session: ref)
+            readAt[id] = Int(listing.now)
         }
         for id in finishing where toRead.contains(id) { readers[id] = nil }
         // Forget subagents that left the listing.
         readers = readers.filter { listed.contains($0.key) }
         transcripts = transcripts.filter { listed.contains($0.key) }
         metas = metas.filter { listed.contains($0.key) }
-        for i in states.indices { states[i].transcript = transcripts[states[i].id] }
+        readAt = readAt.filter { listed.contains($0.key) }
+        for i in states.indices {
+            states[i].transcript = transcripts[states[i].id]
+            states[i].transcriptReadAtSec = readAt[states[i].id]
+        }
         return SubagentSnapshot(now: listing.now, agents: states)
     }
 

@@ -105,11 +105,16 @@ public struct SubagentState: Equatable, Sendable, Identifiable {
     /// Last write to its transcript (Mac clock, seconds).
     public var modified: Int64
     public var phase: SubagentPhase
-    /// Its own transcript, read while it runs (nil when not read).
+    /// Its own transcript, read while it runs (nil when not read). May be cached from an earlier refresh.
     public var transcript: Transcript?
+    /// When `transcript` was last actually read: the listing's `now` (Mac clock, seconds) of the refresh
+    /// that read it. A cached transcript keeps its old time; nil when never read.
+    public var transcriptReadAtSec: Int?
 
-    public init(id: String, meta: SubagentMeta?, modified: Int64, phase: SubagentPhase, transcript: Transcript?) {
+    public init(id: String, meta: SubagentMeta?, modified: Int64, phase: SubagentPhase, transcript: Transcript?,
+                transcriptReadAtSec: Int? = nil) {
         self.id = id; self.meta = meta; self.modified = modified; self.phase = phase; self.transcript = transcript
+        self.transcriptReadAtSec = transcriptReadAtSec
     }
 
     /// The newest thing it said or did, one line: assistant text, else the latest tool call's title.
