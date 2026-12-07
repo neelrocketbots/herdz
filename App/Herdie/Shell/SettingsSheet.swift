@@ -22,14 +22,21 @@ struct SettingsSheet: View {
         NavigationStack {
             List {
                 Section("Mac") {
-                    LabeledContent("Name", value: model.configs.current?.name ?? "—")
-                    LabeledContent("Address", value: model.configs.current?.target.host ?? "—")
-                    LabeledContent("Herdr", value: model.connection?.hcVersion.map { "hc \($0)" } ?? "—")
+                    LabeledContent("Name", value: SettingsInfo.text(model.configs.current?.name))
+                    LabeledContent("Address", value: SettingsInfo.text(model.configs.current?.target.host))
+                    LabeledContent("Herdr", value: SettingsInfo.version(model.hcVersion))
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Done") } }
         }
     }
+}
+
+/// The strings Settings shows.
+enum SettingsInfo {
+    static let missing = "—"
+    static func text(_ value: String?) -> String { value ?? missing }
+    static func version(_ hc: String?) -> String { hc.map { "hc \($0)" } ?? missing }
 }

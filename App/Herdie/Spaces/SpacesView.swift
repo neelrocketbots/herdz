@@ -23,8 +23,8 @@ struct SpacesView: View {
                         }
                     }
                     .card()
-                } else if model.connectionState == .connected {
-                    Text("No spaces in Herdr yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                } else {
+                    SpacesEmptyView(state: SpacesEmpty.kind(for: model.connectionState))
                 }
             }
             .padding(.horizontal, 16)
@@ -50,7 +50,7 @@ struct SpaceRowView: View {
                     Text("+\(row.tabs.count - Self.maxThumbnails)").font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            if row.isWorking { ProgressView().controlSize(.small) }
+            if row.isWorking { ProgressView().controlSize(.small).tint(.space(row.id)) }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -79,5 +79,33 @@ struct TabThumbnailView: View {
         .padding(2.5)
         .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .accessibilityHidden(true)
+    }
+}
+
+/// What the empty Spaces list shows, by link state.
+enum SpacesEmpty: Equatable {
+    case connecting, offline, none
+
+    static func kind(for state: ConnectionState?) -> SpacesEmpty {
+        switch state {
+        case .connected: .none
+        case .idle, .connecting, nil: .connecting
+        case .reconnecting, .failed: .offline
+        }
+    }
+}
+
+struct SpacesEmptyView: View {
+    let state: SpacesEmpty
+
+    var body: some View {
+        Group {
+            switch state {
+            case .connecting: ProgressView().accessibilityLabel("Connecting")
+            case .offline: Image(systemName: "wifi.slash").font(.largeTitle).foregroundStyle(.secondary).accessibilityLabel("Offline")
+            case .none: Image(systemName: "square.dashed").font(.largeTitle).foregroundStyle(.secondary).accessibilityLabel("No spaces")
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.top, 40)
     }
 }

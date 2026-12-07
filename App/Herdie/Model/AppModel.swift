@@ -15,6 +15,9 @@ final class AppModel {
     var connectionState: ConnectionState? { previewConnectionState ?? connection?.state }
     /// DEBUG screenshot previews only: reported instead of the live state.
     var previewConnectionState: ConnectionState?
+    /// What Settings shows for Herdr's version; the preview override wins.
+    var hcVersion: String? { previewHcVersion ?? connection?.hcVersion }
+    var previewHcVersion: String?
     private(set) var key: SSHKey?
     /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
