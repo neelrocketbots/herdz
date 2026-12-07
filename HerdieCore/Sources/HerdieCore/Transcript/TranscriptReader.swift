@@ -12,7 +12,12 @@ public struct HCTranscriptSource: TranscriptSource {
     public func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
         var params: [String: JSONValue] = ["path": .string(path), "offset": .int(Int64(offset))]
         if let limit { params["limit"] = .int(Int64(limit)) }
-        return try await client.call("file.read", params, as: FileReadResult.self)
+        do {
+            return try await client.call("file.read", params, as: FileReadResult.self)
+        } catch where LargeFileReader.handles(error) {
+            // Over hc's 64 MB file or 8 MB line limit (a long session with pasted images): read it with awk.
+            return try await LargeFileReader(runner: HCCommandRunner(client: client)).read(path: path, offset: offset, limit: limit)
+        }
     }
 }
 

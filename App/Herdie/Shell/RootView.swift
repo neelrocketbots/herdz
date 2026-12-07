@@ -36,10 +36,14 @@ private struct RouteDestination: View {
     }
 
     var body: some View {
-        switch route {
-        case .chat(let id): ChatView(model: model.chatModel(for: id), routeBelow: below)
-        case .space(let id): SpaceView(spaceID: id)
-        case .terminal(let id): TerminalView(model: model.terminalScreenModel(for: id))
+        Group {
+            switch route {
+            case .chat(let id): ChatView(model: model.chatModel(for: id), routeBelow: below)
+            case .space(let id): SpaceView(spaceID: id)
+            case .terminal(let id): TerminalView(model: model.terminalScreenModel(for: id))
+            }
         }
+        // Inbox and Spaces switch at the top level only; a pushed screen gets the whole height.
+        .toolbar(.hidden, for: .tabBar)
     }
 }

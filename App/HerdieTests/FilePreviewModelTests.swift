@@ -129,3 +129,33 @@ private func numbered(_ n: Int) -> String { (1...n).map { "let v\($0) = \($0)\n"
     guard case .lines(let w) = m.content else { Issue.record("not lines"); return }
     #expect(w.lines[0] == long)      // search and copy still see everything
 }
+
+/// Answers the project search with fixed paths; everything else as `FakeRunner`.
+private final class SearchingRunner: CommandRunner, Sendable {
+    let found: String
+    let base = FakeRunner()
+    init(found: String) { self.found = found }
+    func run(_ line: String, timeout: Int) async throws -> ExecResult {
+        if line.contains("find \"$1\"") { return ExecResult(code: 0, stdout: Data(found.utf8)) }
+        return try await base.run(line, timeout: timeout)
+    }
+}
+
+@MainActor @Test func aRelativeLinkNotInTheFolderOpensTheOneMatchInTheProject() async {
+    let src = MemorySource()
+    src.set("/r/Scripts/release.sh", "echo hi\n")
+    let m = FilePreviewModel(ref: FileRef(path: "release.sh"), cwd: "/r", home: "/Users/me",
+                             deps: FilePreviewDeps(source: src, runner: SearchingRunner(found: "/r/Scripts/release.sh\n")))
+    await m.load()
+    #expect(m.path == "/r/Scripts/release.sh")
+    guard case .lines(let w) = m.content else { Issue.record("not lines: \(m.content)"); return }
+    #expect(w.lines == ["echo hi"])
+}
+
+@MainActor @Test func severalMatchesStillSayNotFound() async {
+    let m = FilePreviewModel(ref: FileRef(path: "release.sh"), cwd: "/r", home: "/Users/me",
+                             deps: FilePreviewDeps(source: MemorySource(), runner: SearchingRunner(found: "/r/a/release.sh\n/r/b/release.sh\n")))
+    await m.load()
+    #expect(m.path == "/r/release.sh")
+    #expect(m.content == .failed("File not found."))
+}
