@@ -56,7 +56,8 @@ final class ChatModel {
     /// Blocked, but the request isn't in the transcript yet: the chat re-reads every second for up to 10 s.
     private(set) var isReadingPrompt = false
     /// "Allowed · waiting for Claude" after an answer went through; the chat shows it for a few seconds.
-    private(set) var answerNote: String?
+    /// A fresh id per answer, so the same text twice still buzzes and gets its own few seconds.
+    private(set) var answerNote: (id: UUID, text: String)?
     /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
     /// `isBlocked`, `isWorking`, `title` or `previewCwd` don't re-render on every Herdr event (they never read the store).
     private(set) var agent: ChatAgentState
@@ -368,7 +369,7 @@ final class ChatModel {
                 return await self?.transcript.pendingToolUse?.id
             }
             blockedSince = nil
-            answerNote = decision == .yes ? "Allowed · waiting for Claude" : "Denied"
+            answerNote = (UUID(), decision == .yes ? "Allowed · waiting for Claude" : "Denied")
             return true
         } catch ActionError.promptChanged {
             await refresh()

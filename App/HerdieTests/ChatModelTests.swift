@@ -677,9 +677,24 @@ private final class Flag: @unchecked Sendable { var on = false }
     let (model, _) = try blockedModel(src, path: path)
     await model.refresh()
     #expect(await model.approve(.yes))
-    #expect(model.answerNote == "Allowed · waiting for Claude")
+    #expect(model.answerNote?.text == "Allowed · waiting for Claude")
     model.clearAnswerNote()
     #expect(model.answerNote == nil)
+}
+
+@MainActor @Test func repeatedAnswerGetsAFreshNote() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, toolUseLine("a1", [("toolu_1", "Bash")]))
+    let (model, _) = try blockedModel(src, path: path)
+    await model.refresh()
+    #expect(await model.approve(.yes))
+    let first = try #require(model.answerNote)
+    #expect(await model.approve(.yes))
+    let second = try #require(model.answerNote)
+    // Same words, new id: the haptic and the note's timer key on the id, so the repeat buzzes and restarts.
+    #expect(second.text == first.text)
+    #expect(second.id != first.id)
 }
 
 @MainActor @Test func callAwaitingApprovalWaitsForYou() async throws {

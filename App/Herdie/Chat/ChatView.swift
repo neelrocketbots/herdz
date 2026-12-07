@@ -185,9 +185,9 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 if let note = model.answerNote {
-                    Label(note, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    Label(note.text, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         .padding(.vertical, 4)
-                        .task(id: note) { try? await Task.sleep(for: .seconds(4)); guard !Task.isCancelled else { return }; model.clearAnswerNote() }
+                        .task(id: note.id) { try? await Task.sleep(for: .seconds(4)); guard !Task.isCancelled else { return }; model.clearAnswerNote() }
                 }
                 if model.isBlocked {
                     Button { showApprove = true } label: {
@@ -228,7 +228,7 @@ struct ChatView: View {
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
         .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
-        .sensoryFeedback(.success, trigger: model.answerNote) { _, note in note != nil }
+        .sensoryFeedback(.success, trigger: model.answerNote?.id) { _, id in id != nil }
         .onChange(of: model.isBlocked) { _, blocked in
             // Every change supersedes a handoff still waiting.
             handoff?.cancel(); handoff = nil
