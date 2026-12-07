@@ -75,7 +75,6 @@ private let dir = "/c/projects/-r/s1/subagents"
     #expect(SubagentPhase.of(meta: nil, modified: 1000, now: 1001) == .running)     // meta not written yet
 }
 
-/* Task 6: SubagentTracker
 @Test func trackerReadsMetasAndRunningTails() async throws {
     let src = MemorySource()
     src.set(dir + "/agent-a1.jsonl", try Fixture.text("subagent-agent.jsonl"))
@@ -104,7 +103,6 @@ private let dir = "/c/projects/-r/s1/subagents"
     #expect(metaReads.last == dir + "/agent-a1.meta.json")
 }
 
-*/
 
 @Test func cardLinksByMetaOrByResultLine() async throws {
     var main = Transcript()
@@ -123,7 +121,6 @@ private let dir = "/c/projects/-r/s1/subagents"
                                     detail: "All 12 tests pass.", taskID: "a1"))
 }
 
-/* Task 6: SubagentTracker
 @Test func trackerFailsSoftAndStartsOverForANewSession() async throws {
     let src = MemorySource()
     let runner = ListingRunner()
@@ -155,7 +152,6 @@ private let dir = "/c/projects/-r/s1/subagents"
     #expect(full.agent(id: "q1")?.transcript?.openToolCalls.map(\.id) == ["toolu_sub_2"])
 }
 
-*/
 
 @Test func noticesSavedBeforeTaskIDsStillLoad() throws {
     // A cached snapshot written before `taskID` existed.
