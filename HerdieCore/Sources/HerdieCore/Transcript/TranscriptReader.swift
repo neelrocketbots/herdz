@@ -33,6 +33,10 @@ public actor TranscriptReader {
     public static let anchorBytes = 64 * 1024
 
     let source: any TranscriptSource
+    /// Keep `isSidechain` records: true for a subagent's own transcript file.
+    let includeSidechain: Bool
+    /// Model and context from the newest assistant record read so far; nil until one is seen.
+    public private(set) var usage: ModelUsage?
     public private(set) var session: SessionRef?
     public private(set) var transcript = Transcript()
     public private(set) var hasEarlier = false
@@ -53,7 +57,10 @@ public actor TranscriptReader {
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    public init(source: any TranscriptSource) { self.source = source }
+    public init(source: any TranscriptSource, includeSidechain: Bool = false) {
+        self.source = source
+        self.includeSidechain = includeSidechain
+    }
 
     private func acquire() async {
         if busy { await withCheckedContinuation { waiters.append($0) } } else { busy = true }
@@ -86,6 +93,7 @@ public actor TranscriptReader {
         nextLine = snapshot.nextLine
         fileLines = snapshot.fileLines
         sizer = snapshot.sizer
+        usage = snapshot.usage
         hasEarlier = earliestLine > 1
         restoredLines = snapshot.fileLines
         lastLineBytes = snapshot.lastLineBytes
@@ -102,7 +110,7 @@ public actor TranscriptReader {
         return TranscriptSnapshot(sessionID: session.sessionID, transcriptPath: session.transcriptPath, transcript: current,
                                   itemLines: itemLines, earliestLine: earliestLine, nextLine: nextLine,
                                   fileLines: fileLines, sizer: sizer,
-                                  lastLineBytes: lastLineBytes)
+                                  lastLineBytes: lastLineBytes, usage: usage)
     }
 
     @discardableResult
@@ -114,6 +122,7 @@ public actor TranscriptReader {
             session = newSession
             nextLine = 0      // 0 = "not opened yet": read the last window
             itemLines = [:]
+            usage = nil
             cacheable = true
             restoredLines = nil
             lastLineBytes = nil
@@ -170,8 +179,9 @@ public actor TranscriptReader {
             let start = earliestLine - count
             let result = try await source.read(path: path, offset: start, limit: count)
             fileLines = result.lines
-            let parsed = Self.records(in: result.text, keepPartialLast: false)
+            let parsed = Self.records(in: result.text, keepPartialLast: false, includeSidechain: includeSidechain)
             if parsed.completeLines >= count || count == 1 {
+                if usage == nil { usage = ModelUsage.latest(in: result.text) }
                 // A single oversized line (count == 1) is skipped.
                 sizer.observe(bytes: result.text.utf8.count, lines: parsed.completeLines)
                 noteLines(parsed.lines, from: start)
@@ -238,7 +248,8 @@ public actor TranscriptReader {
                 result = try await restartAtLastWindow(path: path, lines: result.lines)
             }
             fileLines = result.lines
-            let parsed = Self.records(in: result.text, keepPartialLast: false)
+            let parsed = Self.records(in: result.text, keepPartialLast: false, includeSidechain: includeSidechain)
+            if let latest = ModelUsage.latest(in: result.text) { usage = latest }
             sizer.observe(bytes: result.text.utf8.count, lines: parsed.completeLines)
             noteLines(parsed.lines, from: nextLine)
             transcript.append(parsed.lines.flatMap { $0 })
@@ -302,9 +313,9 @@ public actor TranscriptReader {
 
     /// Parses complete lines, one record list per line. The last line counts only if it ends in "\n"
     /// (unless `keepPartialLast`).
-    static func records(in text: String, keepPartialLast: Bool) -> (lines: [[TranscriptRecord]], completeLines: Int) {
+    static func records(in text: String, keepPartialLast: Bool, includeSidechain: Bool = false) -> (lines: [[TranscriptRecord]], completeLines: Int) {
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         if lines.last == "" { lines.removeLast() } else if !keepPartialLast, !lines.isEmpty { lines.removeLast() }
-        return (lines.map { TranscriptParser.parse(line: String($0)) }, lines.count)
+        return (lines.map { TranscriptParser.parse(line: String($0), includeSidechain: includeSidechain) }, lines.count)
     }
 }

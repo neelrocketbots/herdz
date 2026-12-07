@@ -93,13 +93,19 @@ public struct Transcript: Equatable, Sendable, Codable {
     /// latest divider, and not a subagent (`Task`/`Agent`), whose own calls are hidden as sidechain.
     /// Otherwise nil: parallel calls or a subagent's call could be what Claude is asking about.
     public var pendingToolUse: ToolCall? {
+        let open = openToolCalls
+        guard open.count == 1, let call = open.first, !Self.subagentTools.contains(call.name) else { return nil }
+        return call
+    }
+
+    /// Tool calls without a result since the latest divider, newest first.
+    public var openToolCalls: [ToolCall] {
         var open: [ToolCall] = []
         for item in items.reversed() {
             if case .newSession = item { break }
             if case .tool(let call) = item, call.result == nil { open.append(call) }
         }
-        guard open.count == 1, let call = open.first, !Self.subagentTools.contains(call.name) else { return nil }
-        return call
+        return open
     }
 
     static let subagentTools: Set<String> = ["Task", "Agent"]

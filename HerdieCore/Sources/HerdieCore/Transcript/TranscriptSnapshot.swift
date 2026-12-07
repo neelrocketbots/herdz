@@ -21,13 +21,16 @@ public struct TranscriptSnapshot: Codable, Equatable, Sendable {
     /// Size of line `nextLine - 1` with its "\n", when known: lets a restored chat poll with one read.
     /// Optional, so older cache files still decode.
     public var lastLineBytes: Int?
+    /// The status strip's model and context at save time. Optional, so older saved snapshots still load.
+    public var usage: ModelUsage?
 
     public init(sessionID: String, transcriptPath: String, transcript: Transcript, itemLines: [String: Int],
                 earliestLine: Int, nextLine: Int, fileLines: Int, sizer: PageSizer,
-                lastLineBytes: Int? = nil) {
+                lastLineBytes: Int? = nil, usage: ModelUsage? = nil) {
         self.sessionID = sessionID; self.transcriptPath = transcriptPath; self.transcript = transcript
         self.itemLines = itemLines; self.earliestLine = earliestLine; self.nextLine = nextLine
         self.fileLines = fileLines; self.sizer = sizer; self.lastLineBytes = lastLineBytes
+        self.usage = usage
     }
 
     /// The newest items that fit in about `maxBytes` of JSON, cut where a line starts so paging back

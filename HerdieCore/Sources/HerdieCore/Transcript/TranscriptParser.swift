@@ -18,9 +18,11 @@ public enum TranscriptRecord: Equatable, Sendable {
 public enum TranscriptParser {
     public static let previewLimit = 4_000
 
-    public static func parse(line: String) -> [TranscriptRecord] {
+    /// `includeSidechain`: keep `isSidechain` records. A subagent's own file (`subagents/agent-<id>.jsonl`)
+    /// marks every record as sidechain; the main session file has none worth showing.
+    public static func parse(line: String, includeSidechain: Bool = false) -> [TranscriptRecord] {
         guard !line.isEmpty, let record = try? JSONValue(parsing: line) else { return [] }
-        if record["isSidechain"] == .bool(true) || record["isMeta"] == .bool(true) { return [] }
+        if (!includeSidechain && record["isSidechain"] == .bool(true)) || record["isMeta"] == .bool(true) { return [] }
         let uuid = record["uuid"]?.stringValue ?? "noid-" + fnv1a64Hex(line)
         guard let content = record["message"]?["content"] else { return [] }
         switch record["type"]?.stringValue {
