@@ -87,13 +87,25 @@ public struct AgentActions: Sendable {
             guard pending == id else { throw ActionError.promptChanged }
             _ = try await blockedPrompt(terminal: terminal, expected: expected)
         }
+        var keys = ApprovalKeys.keys(for: decision)
+        if decision == .yes {
+            // The digit for a one-time yes comes from the labels on screen: `1` is not always it (on a plan
+            // prompt it switches the session to auto mode).
+            let screen: String
+            do { screen = try await TerminalFooter.read(terminal: terminal, client: client) } catch { throw ActionError.from(error) }
+            guard let key = PromptOptions.allowOnceKey(screen) else { throw ActionError.other(Self.answerInTerminal) }
+            keys = [key]
+        }
         do {
             _ = try await client.call("terminal.keys", [
                 "terminal": .string(terminal),
-                "keys": .array(ApprovalKeys.keys(for: decision).map(JSONValue.string)),
+                "keys": .array(keys.map(JSONValue.string)),
             ])
         } catch { throw ActionError.from(error) }
     }
+
+    /// When the prompt on screen has no plain one-time Yes.
+    public static let answerInTerminal = "This prompt has no plain Yes. Answer it in the terminal."
 
     /// The live prompt from `terminal.get`; throws `.promptChanged` unless it is a permission prompt and,
     /// with an expected call, exactly the expected one.

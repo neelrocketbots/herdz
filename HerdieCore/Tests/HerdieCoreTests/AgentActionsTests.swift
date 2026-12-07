@@ -18,7 +18,7 @@ private final class Stamps: @unchecked Sendable {
 }
 
 private func client(status: String, sendError: String? = nil, statusKind: String? = nil, getError: String? = nil,
-                    stamps: Stamps? = nil, started: JSONValue? = nil, record: Recorder) async -> HCClient {
+                    stamps: Stamps? = nil, started: JSONValue? = nil, screen: String = bashPrompt, record: Recorder) async -> HCClient {
     let ch = FakeChannel { req in
         let method = req["method"]?.stringValue ?? ""
         let params = req["params"] ?? .object([:])
@@ -48,6 +48,8 @@ private func client(status: String, sendError: String? = nil, statusKind: String
             return reply(req, .object(r))
         case "terminal.interrupt":
             return reply(req, .object(["key": .string("esc"), "outcome": .string("stopped")]))
+        case "terminal.read":
+            return reply(req, .object(["text": .string(screen)]))
         default:
             return replyError(req, kind: "unknown_method")
         }
@@ -55,6 +57,56 @@ private func client(status: String, sendError: String? = nil, statusKind: String
     let client = HCClient(channel: ch)
     await client.start()
     return client
+}
+
+/// Screens from claude 2.1.337 (plan 4 spike fixtures).
+private let bashPrompt = """
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /r from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend
+"""
+private let planPrompt = """
+ Here is Claude's plan:
+ 1. Yes, write the file
+ 2. Run the tests
+ ─────────────
+  Would you like to proceed?
+
+  ❯ 1. Yes, and use auto mode
+    2. Yes, manually approve edits
+    3. Tell Claude what to change
+       shift+tab to approve with this feedback
+
+  ctrl+g to edit in Vim · ~/.claude/plans/x.md
+"""
+
+@Test func allowOnAPlanPressesManualApproveNotAutoMode() async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "blocked", statusKind: "permission", screen: planPrompt, record: rec))
+    try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+    #expect(rec.calls.contains("terminal.keys [\"2\"]"))
+    #expect(!rec.calls.contains("terminal.keys [\"1\"]"))
+}
+
+@Test func allowWithNoPlainYesOnScreenPressesNothing() async throws {
+    let rec = Recorder()
+    let screen = " ❯ 1. Yes, and use auto mode\n   2. Tell Claude what to change\n"
+    let actions = AgentActions(client: await client(status: "blocked", statusKind: "permission", screen: screen, record: rec))
+    await #expect(throws: ActionError.other(AgentActions.answerInTerminal)) {
+        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+    }
+    #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
+}
+
+@Test func optionsAreTheLastNumberedBlockWithTheCursor() {
+    #expect(PromptOptions.parse(planPrompt).map(\.label) == ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"])
+    #expect(PromptOptions.allowOnceKey(bashPrompt) == "1")
+    #expect(PromptOptions.parse("1. Yes\n2. No\n").isEmpty)   // no cursor: markdown, not a prompt
+    #expect(PromptOptions.allowOnceKey(" ❯ 1. Yes, and tell Claude what to do next\n   2. No\n") == nil)
 }
 
 /// The fake terminal.get sends no `status_ms` or `msg` unless asked.

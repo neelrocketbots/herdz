@@ -307,6 +307,8 @@ private final class PromptChannel: HCChannel, @unchecked Sendable {
             var t: [String: JSONValue] = ["address": .string("t1"), "status": .object(status)]
             if let ms = stamp.statusMs { t["status_ms"] = .int(Int64(ms)) }
             result = .object(t)
+        } else if method == "terminal.read" {
+            result = .object(["text": .string(" Do you want to proceed?\n ❯ 1. Yes\n   2. No\n")])
         }
         continuation.yield(try JSONValue.object(["jsonrpc": .string("2.0"), "id": id, "result": result]).serialized())
     }
