@@ -26,7 +26,6 @@ struct ApproveContent: Equatable {
 struct ApproveSheet: View {
     @Bindable var model: ChatModel
     @Environment(\.dismiss) private var dismiss
-    @State private var busy = false
 
     var body: some View {
         let content = ApproveContent(pending: model.transcript.pendingToolUse)
@@ -36,10 +35,13 @@ struct ApproveSheet: View {
                     Text(content.title).font(.title3.weight(.semibold))
                     if let target = content.target { Text(target).font(.callout.monospaced()).textSelection(.enabled) }
                     if !content.diff.isEmpty { DiffView(lines: content.diff).padding(10).card() }
-                    if let error = model.error { Text(error).font(.footnote).foregroundStyle(.orange) }
+                    if let error = model.error { Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
+            }
+            .onChange(of: model.error) { _, error in
+                if let error { AccessibilityNotification.Announcement(error).post() }
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
@@ -47,9 +49,8 @@ struct ApproveSheet: View {
                         Button { Task { await answer(d) } } label: { Text(ApproveContent.label(d)).frame(maxWidth: .infinity).padding(.vertical, 6) }
                             .buttonStyle(.borderedProminent)
                             .tint(d == .no ? .red : .green)
-                            .disabled(busy)
+                            .disabled(model.isAnswering)
                     }
-                    if content.decisions == [.no] { Button("Open chat") { dismiss() } }
                 }
                 .padding()
             }
@@ -61,8 +62,6 @@ struct ApproveSheet: View {
     }
 
     private func answer(_ d: ApprovalDecision) async {
-        busy = true
-        defer { busy = false }
         // false: the prompt changed; stay open to show the refreshed request and model.error.
         if await model.approve(d) { dismiss() }
     }

@@ -12,7 +12,6 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"user","uuid":"u2","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"File created"}]}}
 {"type":"assistant","uuid":"a2","sessionId":"s1","isSidechain":true,"message":{"content":[{"type":"text","text":"subagent chatter"}]}}
 {"type":"assistant","uuid":"a3","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"server_tool_use","id":"x"}]}}
-{"type":"user","uuid":"u3","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","is_error":true,"content":[{"type":"text","text":"denied"}]},{"type":"text","text":"try again"},{"type":"image","source":{}}]}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
     func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {

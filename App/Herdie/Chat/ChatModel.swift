@@ -27,6 +27,8 @@ final class ChatModel {
         var baseline: Set<String>
     }
     private(set) var error: String?
+    /// True while an approval is in flight; a second approve is ignored.
+    private(set) var isAnswering = false
     var draft = ""
 
     @ObservationIgnored private let store: HerdrStore
@@ -126,6 +128,9 @@ final class ChatModel {
     /// Returns false when the prompt changed (the sheet should refresh instead of closing).
     @discardableResult
     func approve(_ decision: ApprovalDecision) async -> Bool {
+        guard !isAnswering else { return false }
+        isAnswering = true
+        defer { isAnswering = false }
         let expected = transcript.pendingToolUse?.id
         do {
             try await deps.approve(terminalID, decision, expected) { [weak self] in
@@ -146,8 +151,9 @@ final class ChatModel {
     }
 
     /// While on screen: refresh when the terminal's turn/status changes; poll every 1.5 s while working.
-    func run() async {
+    func run(onFirstRefresh: () -> Void = {}) async {
         await refresh()
+        onFirstRefresh()
         var last = (terminal?.turn, terminal?.status?.state)
         while !Task.isCancelled {
             do { try await Task.sleep(for: isWorking ? .milliseconds(1500) : .milliseconds(500)) } catch { break }

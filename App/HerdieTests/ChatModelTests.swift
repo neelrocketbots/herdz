@@ -116,3 +116,21 @@ private func deps(_ src: MemorySource, path: String) -> ChatDeps {
         approve: { _, _, _, _ in }
     )
 }
+
+private final class Counter: @unchecked Sendable { var n = 0 }
+
+@MainActor @Test func secondConcurrentApproveIsIgnored() async throws {
+    let src = MemorySource()
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"blocked","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let count = Counter()
+    var d = deps(src, path: "/x.jsonl")
+    d.approve = { _, _, _, _ in count.n += 1; try await Task.sleep(for: .milliseconds(200)) }
+    let model = ChatModel(terminalID: "t1", store: store, deps: d)
+    async let first = model.approve(.yes)
+    async let second = model.approve(.yes)
+    let results = await [first, second]
+    #expect(count.n == 1)
+    #expect(results.filter { $0 }.count == 1)
+    #expect(!model.isAnswering)
+}
