@@ -36,9 +36,6 @@ public enum TerminalKey: String, CaseIterable, Sendable {
         default: rawValue
         }
     }
-
-    /// Picks an option in a picker or dialog: never pressed blind (the dialog sheet takes it).
-    public var selects: Bool { self == .enter || self == .one || self == .two || self == .three }
 }
 
 /// A new shell (the Mac's own shell) in `cwd`, labelled into a space and tab.

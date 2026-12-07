@@ -39,7 +39,7 @@ import Testing
     #expect(!KeyCombo(.down).selects)
     #expect(!KeyCombo(.down, ctrl: true).selects)
     #expect(!KeyCombo(.ctrlC).selects)
-    #expect(TerminalKey.allCases.filter(\.selects) == [.enter, .one, .two, .three])
+    #expect(TerminalKey.allCases.filter { KeyCombo($0).selects } == [.enter, .one, .two, .three])
 }
 
 @Test func latchArmsAppliesOnceAndDisarms() {
