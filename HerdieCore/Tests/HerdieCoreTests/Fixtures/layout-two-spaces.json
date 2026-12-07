@@ -1,0 +1,11 @@
+{"spaces":[
+ {"id":"spA","name":"","folder":"/Users/me/Dev/alpha","tabs":[
+   {"id":"tbA1","name":"","root":{"id":"tbA1","type":"row","children":[
+     {"id":"p1","type":"block","size":{"weight":1.0},"content":{"terminal":"t1"}},
+     {"id":"p2","type":"block","size":{"weight":1.0},"content":{"terminal":"t2"}}]}},
+   {"id":"tbA2","name":"review","root":{"id":"tbA2","type":"row","children":[
+     {"id":"p3","type":"block","content":{"terminal":"t3"}}]}}]},
+ {"id":"spB","name":"Mobile","folder":"/Users/me/Dev/beta","tabs":[
+   {"id":"tbB1","name":"","root":{"id":"tbB1","type":"row","children":[
+     {"id":"p4","type":"block","content":{"terminal":"t4"}}]}}]}
+]}

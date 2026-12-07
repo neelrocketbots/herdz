@@ -1,0 +1,78 @@
+import Foundation
+
+public struct InboxRow: Equatable, Sendable, Identifiable {
+    public var id: String
+    /// Colour key: the space id, else the shown name (an agent outside every space).
+    public var spaceKey: String
+    public var spaceName: String
+    /// "/ N": the agent's position among its space's agents, only when the space has more than one.
+    public var ordinal: Int?
+    /// Claude's session title, else Herdr's status message.
+    public var title: String
+    public var isWorking: Bool
+    public var statusMs: UInt64?
+
+    public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?) {
+        self.id = id; self.spaceKey = spaceKey; self.spaceName = spaceName; self.ordinal = ordinal
+        self.title = title; self.isWorking = isWorking; self.statusMs = statusMs
+    }
+}
+
+public struct InboxSections: Equatable, Sendable {
+    public var needsYou: [InboxRow] = []
+    public var working: [InboxRow] = []
+    public var done: [InboxRow] = []
+    public var idle: [InboxRow] = []
+    public var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && done.isEmpty && idle.isEmpty }
+}
+
+public enum Inbox {
+    /// Idle rows shown before "Show N more".
+    public static let idlePreviewCount = 3
+
+    public static func sections(terminals: [Terminal], layout: HerdrLayout, query: String = "") -> InboxSections {
+        let groups = AgentGroups.make(from: terminals)
+        let agentIDs = Set(terminals.filter(\.isClaudeAgent).map(\.address))
+        var names: [String: String] = [:]
+        var ordinals: [String: Int] = [:]
+        for space in layout.spaces {
+            names[space.id] = SpaceNames.name(of: space, terminals: terminals)
+            let agents = space.terminalIDs.filter { agentIDs.contains($0) }
+            if agents.count > 1 {
+                for (i, id) in agents.enumerated() { ordinals[id] = i + 1 }
+            }
+        }
+
+        func row(_ t: Terminal) -> InboxRow {
+            let location = layout.location(of: t)
+            let name = location.flatMap { names[$0.spaceID] }
+                ?? SpaceNames.wherePrefix(t.labels["where"])
+                ?? (t.cwd as NSString).lastPathComponent
+            return InboxRow(
+                id: t.address,
+                spaceKey: location?.spaceID ?? name,
+                spaceName: name,
+                ordinal: ordinals[t.address],
+                title: t.title.isEmpty ? (t.status?.msg ?? "") : t.title,
+                isWorking: t.status?.phase == .working,
+                statusMs: t.statusMs
+            )
+        }
+
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        func matches(_ r: InboxRow) -> Bool {
+            guard !q.isEmpty else { return true }
+            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+            return r.spaceName.range(of: q, options: options) != nil || r.title.range(of: q, options: options) != nil
+        }
+        func rows(_ ts: [Terminal]) -> [InboxRow] { ts.map(row).filter(matches) }
+
+        return InboxSections(needsYou: rows(groups.needsYou), working: rows(groups.working), done: rows(groups.done), idle: rows(groups.idle))
+    }
+
+    /// Idle collapses to three rows plus "Show N more", except when expanded or while searching.
+    public static func idleRows(_ idle: [InboxRow], expanded: Bool, searching: Bool) -> (shown: [InboxRow], hidden: Int) {
+        guard !expanded, !searching, idle.count > idlePreviewCount else { return (idle, 0) }
+        return (Array(idle.prefix(idlePreviewCount)), idle.count - idlePreviewCount)
+    }
+}
