@@ -923,9 +923,9 @@ final class ChatModel {
 
     /// The draft changed from `old` to `new`. With ctrl or alt armed, one character typed at the end is a key:
     /// it comes back out of the draft and is returned for `pressKey`. Not while a key can't go (`canPressKey`):
-    /// it would be dropped, so the character stays typed and the modifier stays armed.
+    /// it would be dropped, so the character stays typed and the modifier stays armed. The same while blocked.
     func interceptTyped(from old: String, to new: String) -> KeyCombo? {
-        guard canPressKey, let hit = modifiers.intercept(old: old, new: new) else { return nil }
+        guard canPressKey, !isBlocked, let hit = modifiers.intercept(old: old, new: new) else { return nil }
         draft = hit.draft
         isPressingKey = true                                   // claimed: the caller presses with `claimed: true`
         return hit.combo

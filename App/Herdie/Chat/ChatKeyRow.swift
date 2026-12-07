@@ -11,5 +11,7 @@ struct ChatKeyRow: View {
         KeyBar(items: items, latch: model.modifiers) { item in Task { await model.tapKeyBarItem(item) } }
             .disabled(model.isBlocked || !model.canPressKey)
             .opacity(model.isBlocked || !model.canPressKey ? 0.4 : 1)
+            // Dimmed says why only to the eye: tell VoiceOver too.
+            .accessibilityHint(model.isBlocked ? "Waiting for approval" : "")
     }
 }

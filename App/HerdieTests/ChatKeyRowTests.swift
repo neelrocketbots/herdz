@@ -114,6 +114,18 @@ import Synchronization
     #expect(model.interceptTyped(from: "fix", to: "fixe") == nil)     // disarmed: typing is typing again
 }
 
+/// Blocked, a typed character stays typed and the modifier stays armed: the key couldn't go anyway.
+@MainActor @Test func typedCharacterWhileBlockedStaysText() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let model = try keyModel(mac, state: "blocked")
+    await model.tapKeyBarItem(.ctrl)
+    model.draft = "fixr"
+    #expect(model.interceptTyped(from: "fix", to: "fixr") == nil)
+    #expect(model.draft == "fixr")
+    #expect(model.modifiers.isArmed)
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+}
+
 @MainActor @Test func afterAKeyTheNextSendChecksTheMacInput() async throws {
     // Up recalled history into the Mac's input: a send must not merge into it.
     let mac = FakeMac([claudeScreen("old prompt")])
