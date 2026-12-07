@@ -181,7 +181,9 @@ struct ChatView: View {
         .navigationDestination(item: $openSubagentID) { id in
             if let sub = model.subagentChatModel(for: id) { SubagentChatView(model: sub) }
         }
-        .safeAreaInset(edge: .top) {
+        // A bar, not a plain inset: the scroll edge effect then covers the strip too, so text scrolling
+        // under it fades instead of showing through the chips.
+        .safeAreaBar(edge: .top) {
             StatusStrip(meter: model.contextMeter, repo: model.repo, openFooter: model.canReadFooter ? { showFooter = true } : nil)
         }
         .sheet(isPresented: $showFooter) { TerminalFooterSheet(model: model) }
