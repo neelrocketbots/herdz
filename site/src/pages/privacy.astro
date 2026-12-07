@@ -1,0 +1,99 @@
+---
+import { SITE } from '../config';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Container from '../components/ui/Container.astro';
+import SectionHeading from '../components/ui/SectionHeading.astro';
+
+const updated = 'December 2026';
+---
+
+<BaseLayout
+  title="Privacy"
+  description={`${SITE.name} collects no data. It connects your iPhone directly to your own Mac over SSH, with no server, account or analytics.`}
+>
+  <Container width="narrow" class="privacy">
+    <SectionHeading
+      level={1}
+      size="lg"
+      eyebrow="Privacy"
+      accent="green"
+      title="We don’t collect anything."
+      lede={`${SITE.name} has no server, no accounts and no analytics. Your phone talks to your own Mac, and nobody else is in the conversation.`}
+    />
+
+    <div class="prose">
+      <h2>What the app collects</h2>
+      <p>
+        Nothing. {SITE.name} has no backend. It sends no analytics, no crash reports and no usage data, to us or anyone
+        else. There is no account to create.
+      </p>
+
+      <h2>How it connects</h2>
+      <p>
+        {SITE.name} opens an SSH connection straight from your iPhone to your Mac, usually carried by Tailscale. It runs
+        Herdr’s own command-line client over that connection to read your agents, their sessions and your files, and
+        to send your replies and approvals. Everything travels inside the encrypted SSH session, between your two
+        devices.
+      </p>
+
+      <h2>Your SSH key</h2>
+      <p>
+        By default, {SITE.name} creates its key inside your iPhone’s Secure Enclave. The private key can’t be exported,
+        so it never leaves the phone. If you import your own key instead, it is kept in the iOS Keychain, available on
+        this device only. If you add the key with your Mac password, the password is used once and never stored.
+      </p>
+
+      <h2>What stays on your phone</h2>
+      <p>
+        To open quickly, {SITE.name} caches some things on the iPhone: the transcripts you have viewed, which messages
+        you have read, the list of agents from your last connection (so Siri can find them by name), and your saved
+        Macs with their host key fingerprints. Deleting the app deletes all of it.
+      </p>
+
+      <h2>Siri</h2>
+      <p>
+        When you use a {SITE.name} shortcut, Siri handles your speech under Apple’s own privacy terms. {SITE.name} then
+        connects to your Mac directly to answer, the same way the app does.
+      </p>
+
+      <h2>Third parties</h2>
+      <p>
+        {SITE.name} doesn’t include third-party SDKs for advertising, analytics or tracking. Tailscale, Herdr and Claude
+        Code are separate products, each with its own privacy policy.
+      </p>
+
+      <h2>This website</h2>
+      <p>This site is static. It sets no cookies, loads no trackers and uses no third-party fonts or scripts.</p>
+
+      <p class="updated">Last updated {updated}.</p>
+    </div>
+  </Container>
+</BaseLayout>
+
+<style>
+  :global(.privacy) {
+    padding: var(--space-section) 0;
+  }
+  .prose {
+    margin-top: var(--space-7);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--c-line);
+  }
+  h2 {
+    margin-top: var(--space-6);
+    font-size: var(--step-2);
+    letter-spacing: -0.015em;
+  }
+  h2:first-child {
+    margin-top: 0;
+  }
+  p {
+    margin-top: var(--space-3);
+    color: var(--c-ink-2);
+  }
+  .updated {
+    margin-top: var(--space-7);
+    font-size: var(--step--1);
+    color: var(--c-ink-3);
+  }
+</style>
