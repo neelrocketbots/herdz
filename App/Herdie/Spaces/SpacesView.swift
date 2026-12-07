@@ -91,7 +91,7 @@ struct TabThumbnailView: View {
         }
         .frame(width: 30, height: 21)
         .padding(2.5)
-        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .accessibilityHidden(true)
     }
 }
