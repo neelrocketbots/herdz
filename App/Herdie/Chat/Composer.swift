@@ -36,7 +36,8 @@ struct SendStopButton: View {
     @Bindable var model: ChatModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// One line of body text plus the input's 10 pt padding top and bottom, so the button matches the input.
-    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 42
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
+    private var side: CGFloat { line + 20 }
     /// When the icon last changed: taps in the next 600 ms are ignored, so a tap meant for the old icon
     /// doesn't land on the new one.
     @State private var changedAt = Date.distantPast
