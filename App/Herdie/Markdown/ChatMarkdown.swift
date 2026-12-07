@@ -12,38 +12,20 @@ extension EnvironmentValues {
     @Entry var openFile = OpenFileAction { _ in }
 }
 
-/// Where a tapped markdown link goes.
-enum ChatLinkRoute: Equatable {
-    case file(FileRef), browser, ignore
-
-    init(_ url: URL) {
-        if let ref = FileRef(url: url) { self = .file(ref) }
-        else if ["http", "https"].contains(url.scheme?.lowercased()) { self = .browser }
-        else { self = .ignore }
-    }
-}
-
-/// Chat and file markdown: the Glass theme, code colouring, file links to the preview, web links to Safari.
+/// Chat and file markdown: the Glass theme, code colouring, file links to the preview, links through `herdieLinks()`.
 struct ChatMarkdown: View, Equatable {
     let text: String
-    @Environment(\.openFile) private var openFile
+    var repo: GitHubRepo? = nil
 
-    /// Compared on text alone, so `.equatable()` at the call site skips re-parsing when only other state changes.
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text }
+    /// Compared on text and repo, so `.equatable()` at the call site skips re-parsing when only other state changes.
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo }
 
     var body: some View {
-        Markdown(MarkdownLinks.rewrite(text))
+        Markdown(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo))
             .markdownTheme(.herdie)
             .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter())
             .markdownImageProvider(NoRemoteImages())
             .markdownInlineImageProvider(NoRemoteInlineImages())
-            .environment(\.openURL, OpenURLAction { url in
-                switch ChatLinkRoute(url) {
-                case .file(let ref): openFile(ref); return .handled
-                case .browser: return .systemAction
-                case .ignore: return .discarded
-                }
-            })
             .textSelection(.enabled)
     }
 }

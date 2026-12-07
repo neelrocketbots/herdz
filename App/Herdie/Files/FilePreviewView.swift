@@ -63,6 +63,7 @@ struct FilePreviewView: View {
                 Button("Cancel", role: .cancel) {}
             }
             .environment(\.openFile, OpenFileAction { next = $0 })
+            .herdieLinks()
             .navigationDestination(item: $next) { ref in FilePreviewScreen(model: model.model(for: ref)) }
             .task { await model.load() }
             .onDisappear { model.stopPaging() }

@@ -83,6 +83,21 @@ final class ChatModel {
     /// A preview for a file mentioned in this chat: relative paths start at the session's cwd (or, with no
     /// session, the terminal's foreground cwd), `~` at the Mac user's home. Nil when previews aren't available
     /// or no cwd is known.
+    /// The GitHub origin of the chat's directory, once looked up. Nil: none, or not looked up yet.
+    private(set) var githubRepo: GitHubRepo?
+    @ObservationIgnored private var origin: GitOrigin?
+
+    var previewCwd: String? { Self.previewContext(session: session, foregroundCwd: terminal?.foreground?.cwd)?.cwd }
+
+    /// Looks up the origin remote through the Mac (cached per directory, off the main thread).
+    func loadGitHubRepo() async {
+        guard let files = deps.files, let cwd = previewCwd else { return }
+        let origin = origin ?? GitOrigin(runner: files.runner)
+        self.origin = origin
+        let repo = await origin.repo(cwd: cwd)
+        if !Task.isCancelled, repo != githubRepo { githubRepo = repo }
+    }
+
     func previewModel(for ref: FileRef) -> FilePreviewModel? {
         guard let files = deps.files,
               let ctx = Self.previewContext(session: session, foregroundCwd: terminal?.foreground?.cwd) else { return nil }

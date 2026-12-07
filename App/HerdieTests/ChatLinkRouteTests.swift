@@ -3,10 +3,10 @@ import Testing
 @testable import Herdie
 @testable import HerdieCore
 
-@Test func chatLinkRoutes() {
-    #expect(ChatLinkRoute(FileRef(path: "a.swift", line: 2).url) == .file(FileRef(path: "a.swift", line: 2)))
-    #expect(ChatLinkRoute(URL(string: "https://herdr.dev")!) == .browser)
-    #expect(ChatLinkRoute(URL(string: "http://localhost:3000")!) == .browser)
-    #expect(ChatLinkRoute(URL(string: "javascript:alert(1)")!) == .ignore)
-    #expect(ChatLinkRoute(URL(string: "tel:123")!) == .ignore)
+@Test @MainActor func linkedTextCacheLinksAndMemoizes() {
+    let repo = GitHubRepo(owner: "me", name: "herdie")
+    let a = LinkedTextCache.attributed("see https://herdr.dev and #5", repo: repo)
+    #expect(a.runs.filter { $0.link != nil }.map(\.link) == [URL(string: "https://herdr.dev")!, URL(string: "https://github.com/me/herdie/issues/5")!])
+    #expect(LinkedTextCache.attributed("see https://herdr.dev and #5", repo: repo) == a)
+    #expect(LinkedTextCache.attributed("see #5", repo: nil).runs.allSatisfy { $0.link == nil })
 }

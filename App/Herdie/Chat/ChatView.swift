@@ -124,6 +124,9 @@ struct ChatView: View {
             }
         }
         .environment(\.openFile, OpenFileAction { openFile = $0 })
+        .environment(\.githubRepo, model.githubRepo)
+        .herdieLinks()
+        .task(id: model.previewCwd) { await model.loadGitHubRepo() }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
@@ -148,6 +151,7 @@ struct ChatView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil { showApprove = true } } }

@@ -1,0 +1,66 @@
+import SwiftUI
+import UIKit
+import HerdieCore
+
+extension EnvironmentValues {
+    /// The chat's GitHub origin, for `#123` and commit links. Nil when it has none.
+    @Entry var githubRepo: GitHubRepo? = nil
+}
+
+/// Plain text with its links tappable: URLs and GitHub shorthand. Memoized per string, so scrolling doesn't re-detect.
+struct LinkedText: View {
+    let text: String
+    @Environment(\.githubRepo) private var repo
+    var body: some View { Text(LinkedTextCache.attributed(text, repo: repo)) }
+}
+
+@MainActor enum LinkedTextCache {
+    private final class Box { let value: AttributedString; init(_ v: AttributedString) { value = v } }
+    private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 300; return c }()
+
+    static func attributed(_ text: String, repo: GitHubRepo?) -> AttributedString {
+        guard text.utf8.count <= TranscriptParser.previewLimit else { return AttributedString(text) }
+        let key = "\(repo.map { "\($0.owner)/\($0.name)" } ?? "")\u{0}\(text)" as NSString
+        if let hit = cache.object(forKey: key) { return hit.value }
+        let a = PlainLinks.attributed(text, repo: repo)
+        cache.setObject(Box(a), forKey: key)
+        return a
+    }
+}
+
+/// Routes every tapped link: files to the preview, web and system schemes to the system (which picks
+/// GitHub, Linear, Mail... or Safari), other apps' schemes after a confirmation.
+struct HerdieLinks: ViewModifier {
+    @Environment(\.openFile) private var openFile
+    @State private var pending: URL?
+    @State private var failed = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openURL, OpenURLAction { url in
+                switch LinkRoute(url) {
+                case .file(let ref): openFile(ref)
+                case .open(let url): open(url)
+                case .confirm(let url): pending = url
+                case .ignore: return .discarded
+                }
+                return .handled
+            })
+            .confirmationDialog(pending.map(LinkRoute.confirmTitle) ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
+                Button("Open") { if let url = pending { open(url) } }
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("Can't open link", isPresented: $failed) { Button("OK", role: .cancel) {} }
+    }
+
+    private func open(_ url: URL) {
+        UIApplication.shared.open(url, options: [:]) { ok in
+            if !ok { Task { @MainActor in failed = true } }
+        }
+    }
+}
+
+extension View {
+    /// Apply below the `\.openFile` environment value, so file links reach the right screen.
+    func herdieLinks() -> some View { modifier(HerdieLinks()) }
+}

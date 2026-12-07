@@ -3,17 +3,18 @@ import HerdieCore
 
 struct ChatItemRow: View {
     let item: ChatItem
+    @Environment(\.githubRepo) private var repo
     var body: some View {
         switch item {
         case .user(_, let text, let images):
             HStack { Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: 4) {
                     if images > 0 { Label("\(images) photo\(images == 1 ? "" : "s")", systemImage: "photo").font(.caption).foregroundStyle(.secondary) }
-                    if !text.isEmpty { Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
+                    if !text.isEmpty { LinkedText(text: text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
                 }
             }
         case .assistant(_, let text):
-            ChatMarkdown(text: text).equatable().frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdown(text: text, repo: repo).equatable().frame(maxWidth: .infinity, alignment: .leading)
         case .thinking(_, let text):
             DisclosureGroup { Text(text).font(.footnote).foregroundStyle(.secondary) } label: {
                 Image(systemName: "brain").accessibilityLabel("Thinking")
@@ -27,7 +28,7 @@ struct ChatItemRow: View {
             HStack { VStack { Divider() }; Text("New session").font(.caption).foregroundStyle(.secondary); VStack { Divider() } }
         case .command(_, let text):
             HStack { Spacer(minLength: 40)
-                Text(text).font(.callout.monospaced()).textSelection(.enabled)
+                LinkedText(text: text).font(.callout.monospaced()).textSelection(.enabled)
                     .padding(10).background(.blue.opacity(0.25), in: .rect(cornerRadius: 16))
             }
         case .notice(_, let title, let detail):
@@ -43,7 +44,7 @@ struct NoticeRow: View {
     var body: some View {
         if let detail {
             DisclosureGroup {
-                Text(detail).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                LinkedText(text: detail).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                     .lineLimit(60).frame(maxWidth: .infinity, alignment: .leading)
             } label: { label }
             .tint(.secondary)
@@ -66,7 +67,7 @@ struct ToolRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 if !s.diff.isEmpty { DiffView(lines: s.diff) }
                 if let result = call.result {
-                    Text(String(result.text.prefix(TranscriptParser.previewLimit))).font(.caption.monospaced()).foregroundStyle(result.isError ? .red : .secondary).lineLimit(40)
+                    LinkedText(text: String(result.text.prefix(TranscriptParser.previewLimit))).font(.caption.monospaced()).foregroundStyle(result.isError ? .red : .secondary).lineLimit(40)
                 }
             }
         } label: {
