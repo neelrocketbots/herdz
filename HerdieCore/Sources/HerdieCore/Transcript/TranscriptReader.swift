@@ -28,10 +28,24 @@ public actor TranscriptReader {
     private var nextLine = 1        // next line to read at the tail
     private var earliestLine = 1    // first line already parsed
 
+    // Operations suspend at `await source.read`; this FIFO lock keeps them from interleaving.
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
     public init(source: any TranscriptSource) { self.source = source }
+
+    private func acquire() async {
+        if busy { await withCheckedContinuation { waiters.append($0) } } else { busy = true }
+    }
+
+    private func release() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+    }
 
     @discardableResult
     public func refresh(session newSession: SessionRef) async throws -> Transcript {
+        await acquire()
+        defer { release() }
         if session?.transcriptPath != newSession.transcriptPath {
             if session != nil { transcript.startNewSession(id: newSession.sessionID) }
             session = newSession
@@ -45,12 +59,25 @@ public actor TranscriptReader {
 
     @discardableResult
     public func loadEarlier() async throws -> Transcript {
+        await acquire()
+        defer { release() }
         guard let path = session?.transcriptPath, earliestLine > 1 else { hasEarlier = false; return transcript }
-        let start = max(1, earliestLine - Self.window)
-        let result = try await source.read(path: path, offset: start, limit: earliestLine - start)
-        transcript.prepend(Self.records(in: result.text, keepPartialLast: true).records)
-        earliestLine = start
-        hasEarlier = start > 1
+        // Pages end exactly at `earliestLine`. When the host truncates a page (size cap), retry with a
+        // smaller page so no lines go missing between the page and what is already loaded.
+        var count = min(Self.window, earliestLine - 1)
+        while true {
+            let start = earliestLine - count
+            let result = try await source.read(path: path, offset: start, limit: count)
+            let parsed = Self.records(in: result.text, keepPartialLast: false)
+            if parsed.completeLines >= count || count == 1 {
+                // A single oversized line (count == 1) is skipped.
+                transcript.prepend(parsed.records)
+                earliestLine = start
+                break
+            }
+            count = max(1, count / 2)
+        }
+        hasEarlier = earliestLine > 1
         return transcript
     }
 
@@ -74,6 +101,11 @@ public actor TranscriptReader {
             let parsed = Self.records(in: result.text, keepPartialLast: false)
             transcript.append(parsed.records)
             nextLine += parsed.completeLines
+            // Cut-off line (host size cap) that is complete because a later line exists: skip it.
+            // A short last line still being written has no later line, so it is read again.
+            if parsed.completeLines == 0, !result.text.isEmpty, result.last >= nextLine, result.lines > nextLine {
+                nextLine += 1
+            }
         } catch let error as HCError where error.kind == "not_found" {
             return
         }
