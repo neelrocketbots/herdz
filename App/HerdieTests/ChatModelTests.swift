@@ -926,3 +926,20 @@ private func blockedJSON(statusMs: Int, msg: String = "approve Bash: ls") -> Str
     let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
     #expect(!model.claimAutoPresent(online: true))
 }
+
+/// Prompt A dismissed, then prompt B straight after (no unblock in between): B opens the sheet again; A's stamp seen
+/// again doesn't.
+@MainActor @Test func nextPromptWithoutUnblockClaimsAgain() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000, msg: "approve Bash: a"))])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(model.claimAutoPresent(online: true))           // A, then dismissed with Later
+    store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000, msg: "approve Bash: a"))])
+    model.syncAgent()
+    #expect(!model.claimAutoPresent(online: true))          // same stamp: still A
+    store.applySnapshot(seq: 3, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 3_000, msg: "approve Bash: b"))])
+    model.syncAgent()
+    #expect(model.isBlocked)
+    #expect(model.blockedPrompt == PromptStamp(statusMs: 3_000, msg: "approve Bash: b"))
+    #expect(model.claimAutoPresent(online: true))           // B
+}

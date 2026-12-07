@@ -285,30 +285,10 @@ struct ChatView: View {
         .onChange(of: model.focusTick) { _, _ in composerFocused = true }
         .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
         .sensoryFeedback(.success, trigger: model.answerNote?.id) { _, id in id != nil }
-        .onChange(of: model.isBlocked) { _, blocked in
-            // Every change supersedes a handoff still waiting.
-            handoff?.cancel(); handoff = nil
-            // Never pop the sheet under a typing thumb: the "Needs your approval" bar and the haptic say it instead.
-            // A prompt means no dialog is open: that sheet goes either way.
-            if blocked, !typingAllowsPresent { showDialog = false; return }
-            // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
-            // Offline the answer couldn't go: the bar says it, and other sheets stay.
-            if blocked, !online { return }
-            switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
-            case .present: if claimAutoPresent() { showApprove = true }
-            case .dismiss: showApprove = false
-            case .closePreviewThenPresent:
-                openFile = nil
-                showDialog = false
-                showFooter = false
-                handoff = Task {
-                    try? await Task.sleep(for: .milliseconds(600))
-                    guard !Task.isCancelled else { return }
-                    // Only turns it on: the user may have opened the sheet themselves meanwhile.
-                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent,
-                       claimAutoPresent() { showApprove = true }
-                }
-            }
+        .onChange(of: model.isBlocked) { _, blocked in blockedChanged(blocked) }
+        // Prompt B straight after A, with no unblock between: the same once-per-prompt path.
+        .onChange(of: model.blockedPrompt) { old, new in
+            if old != nil, new != nil, model.isBlocked { blockedChanged(true) }
         }
         // The model asks for the sheet when a send found a dialog, or a `/` command opened one.
         .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
@@ -321,6 +301,33 @@ struct ChatView: View {
                 routeAfterApprove = .terminal(model.terminalID)
                 showApprove = false
             } })
+        }
+    }
+
+    /// Blocked (or a new prompt replaced the last) or unblocked: present, hand off or dismiss the approve sheet.
+    private func blockedChanged(_ blocked: Bool) {
+        // Every change supersedes a handoff still waiting.
+        handoff?.cancel(); handoff = nil
+        // Never pop the sheet under a typing thumb: the "Needs your approval" bar and the haptic say it instead.
+        // A prompt means no dialog is open: that sheet goes either way.
+        if blocked, !typingAllowsPresent { showDialog = false; return }
+        // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
+        // Offline the answer couldn't go: the bar says it, and other sheets stay.
+        if blocked, !online { return }
+        switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
+        case .present: if claimAutoPresent() { showApprove = true }
+        case .dismiss: showApprove = false
+        case .closePreviewThenPresent:
+            openFile = nil
+            showDialog = false
+            showFooter = false
+            handoff = Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                // Only turns it on: the user may have opened the sheet themselves meanwhile.
+                if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent,
+                   claimAutoPresent() { showApprove = true }
+            }
         }
     }
 
