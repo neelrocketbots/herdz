@@ -152,12 +152,16 @@ final class SSHExecChannel: HCChannel, Sendable {
         try await writer.write(ByteBuffer(string: line + "\n"))
     }
 
+    /// How long close() waits for the SSH channel to close.
+    static let closeTimeout: Duration = .seconds(2)
+
     /// Cancelling the task ends the inbound loop; Citadel's withExec then closes the SSH channel.
-    /// Waits for that so the channel is gone when close() returns.
+    /// Waits for that, but at most `closeTimeout`: the close needs the peer's CHANNEL_CLOSE, which
+    /// never comes on a half-open link. Shutting down the SSH client then finishes it.
     func close() async {
         writer.finish()
         task.cancel()
-        await task.value
+        _ = await waitBounded(for: task, timeout: Self.closeTimeout)
     }
 }
 
@@ -217,4 +221,15 @@ func firstElement<Element: Sendable>(of stream: AsyncStream<Element>, timeout: D
         group.cancelAll()
         return first
     }
+}
+
+/// Waits for `task` to end, at most `timeout`. True if it ended in time.
+func waitBounded(for task: Task<Void, Never>, timeout: Duration) async -> Bool {
+    let (done, finished) = AsyncStream<Void>.makeStream()
+    Task {
+        await task.value
+        finished.finish()
+    }
+    if case .ended = await firstElement(of: done, timeout: timeout) { return true }
+    return false
 }

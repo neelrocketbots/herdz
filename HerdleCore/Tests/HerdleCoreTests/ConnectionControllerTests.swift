@@ -1,9 +1,12 @@
+import Foundation
 import Testing
 @testable import HerdleCore
 
 @MainActor
 struct ConnectionControllerTests {
-    let fast = ConnectionController.Timing(heartbeatTimeout: .milliseconds(300), backoff: [.milliseconds(10)])
+    let fast = ConnectionController.Timing(heartbeatTimeout: .milliseconds(300), backoff: [.milliseconds(10)], closeGrace: .milliseconds(100))
+    /// Heartbeat timeout longer than any wait in the test, so only the behaviour under test can end a session.
+    let slowHeartbeat = ConnectionController.Timing(heartbeatTimeout: .seconds(30), backoff: [.milliseconds(10)])
 
     @Test func connectsAndLoadsSnapshot() async throws {
         let opener = FakeOpener(terminals: [try Fixture.json("terminal-claude.json")])
@@ -98,11 +101,11 @@ struct ConnectionControllerTests {
         c.connect()
         try await waitUntil { c.state == .connected }
         opener.channel(1).end()
-        try await waitUntil { c.state == .reconnecting(attempt: 1) }
+        try await waitUntil { c.state == .reconnecting(attempt: 1, lastError: nil) }
         try await opener.waitForOpens(6)
         try await waitUntil { c.state == .connected }
         opener.channel(4).end()
-        try await waitUntil { c.state == .reconnecting(attempt: 1) }
+        try await waitUntil { c.state == .reconnecting(attempt: 1, lastError: nil) }
         try await opener.waitForOpens(9)
         try await waitUntil { c.state == .connected }
         await c.disconnect()
@@ -138,7 +141,7 @@ struct ConnectionControllerTests {
         c.connect()
         try await opener.waitForOpens(3)
         #expect(c.state == .connecting)
-        try await waitUntil { c.state == .reconnecting(attempt: 1) }   // after ~heartbeatTimeout
+        try await waitUntil { c.state == .reconnecting(attempt: 1, lastError: .other("Mac didn't answer in time.")) }   // after ~heartbeatTimeout
         try await opener.waitForOpens(6)
         #expect(opener.channel(0).isClosed)
         await c.disconnect()                                             // returns although doc.get is stuck
@@ -182,6 +185,93 @@ struct ConnectionControllerTests {
         #expect(c.state == .idle)
     }
 
+    /// A dead link: closing a channel never returns. The controller must still leave .connected
+    /// promptly after the heartbeat timeout, shut the opener down, and build a new session.
+    @Test(.timeLimit(.minutes(1))) func hangingChannelCloseStillReconnects() async throws {
+        let opener = FakeOpener(terminals: [])
+        opener.hangClose = true
+        defer { opener.hangClose = false }
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        let started = ContinuousClock.now
+        try await waitUntil { if case .reconnecting = c.state { return true } else { return false } }
+        #expect(ContinuousClock.now - started < .milliseconds(800))
+        #expect(c.requests == nil)
+        try await opener.waitForOpens(6)
+        #expect(opener.shutdownCount >= 1)
+        try await waitUntil { c.state == .connected }
+        opener.hangClose = false
+        await c.disconnect()
+        #expect(c.state == .idle)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func stalledSetupWithHangingCloseStillRetries() async throws {
+        let opener = FakeOpener(terminals: [])
+        opener.silent = ["doc.get"]
+        opener.hangClose = true
+        defer { opener.hangClose = false }
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await opener.waitForOpens(3)
+        try await waitUntil { if case .reconnecting = c.state { return true } else { return false } }
+        try await opener.waitForOpens(6)
+        #expect(opener.shutdownCount >= 1)
+        opener.hangClose = false
+        await c.disconnect()
+        #expect(c.state == .idle)
+    }
+
+    @Test func missedOnDocChannelRefreshesLayout() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: slowHeartbeat, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        let docGets = { opener.channel(0).sent.filter { $0.contains(#""doc.get""#) }.count }
+        #expect(docGets() == 1)
+        opener.channel(2).receive(#"{"jsonrpc":"2.0","method":"missed","params":{}}"#)
+        try await waitUntil { docGets() == 2 }
+        #expect(opener.openCount == 3)
+        await c.disconnect()
+    }
+
+    /// The requests channel dying must end the session at once, not wait for the heartbeat timeout.
+    @Test(.timeLimit(.minutes(1))) func requestsChannelEndingReconnects() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: slowHeartbeat, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.channel(0).end()
+        try await opener.waitForOpens(6)
+        try await waitUntil { c.state == .connected }
+        await c.disconnect()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func reconnectingCarriesLastError() async throws {
+        let timing = ConnectionController.Timing(heartbeatTimeout: .seconds(5), backoff: [.seconds(30)])
+        let opener = FakeOpener(terminals: [])
+        let failures = Counter()
+        let c = ConnectionController(store: HerdrStore(), timing: timing, makeOpener: {
+            if failures.next() == 0 { throw ConnectionError.unreachable }
+            return opener
+        }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .reconnecting(attempt: 1, lastError: .unreachable) }
+        #expect(c.state.lastError?.message == "Can't reach Mac. Is Tailscale on?")
+        await c.disconnect()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func droppedSessionReconnectsWithoutError() async throws {
+        let timing = ConnectionController.Timing(heartbeatTimeout: .seconds(5), backoff: [.seconds(30)])
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: timing, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.channel(1).end()
+        try await waitUntil { c.state == .reconnecting(attempt: 1, lastError: nil) }
+        await c.disconnect()
+    }
+
     @Test func probeReportsCounts() async throws {
         let opener = FakeOpener(terminals: [try Fixture.json("terminal-claude.json"), try Fixture.json("terminal-shell.json")])
         let report = try await ConnectionProbe.run(opener: opener)
@@ -196,4 +286,11 @@ struct ConnectionControllerTests {
         #expect(ConnectionError.authRefused.isFatal)
         #expect(!ConnectionError.unreachable.isFatal)
     }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    /// Returns the current value, then increments it.
+    func next() -> Int { lock.withLock { defer { value += 1 }; return value } }
 }

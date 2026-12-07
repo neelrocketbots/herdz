@@ -8,6 +8,7 @@ final class FakeChannel: HCChannel, @unchecked Sendable {
     private let lock = NSLock()
     private var _sent: [String] = []
     private var _closed = false
+    private var _hangOnClose = false
     private let responder: (@Sendable (JSONValue) -> String?)?
 
     init(responder: (@Sendable (JSONValue) -> String?)? = nil) {
@@ -22,8 +23,15 @@ final class FakeChannel: HCChannel, @unchecked Sendable {
         }
     }
 
+    /// While true, close() blocks (after marking itself closed), like a close on a dead SSH link.
+    var hangOnClose: Bool {
+        get { lock.withLock { _hangOnClose } }
+        set { lock.withLock { _hangOnClose = newValue } }
+    }
+
     func close() async {
         lock.withLock { _closed = true }
+        while hangOnClose { try? await Task.sleep(for: .milliseconds(1)) }
         continuation.finish()
     }
     var isClosed: Bool { lock.withLock { _closed } }

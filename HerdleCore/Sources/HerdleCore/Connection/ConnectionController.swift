@@ -6,8 +6,18 @@ public enum ConnectionState: Equatable, Sendable {
     case idle
     case connecting
     case connected
-    case reconnecting(attempt: Int)
+    /// `lastError` is why the last attempt failed (nil after a dropped session), shown in the Reconnecting bar.
+    case reconnecting(attempt: Int, lastError: ConnectionError?)
     case failed(ConnectionError)
+
+    /// The error to show: the fatal one, or the last retryable one while reconnecting.
+    public var lastError: ConnectionError? {
+        switch self {
+        case .reconnecting(_, let error): error
+        case .failed(let error): error
+        case .idle, .connecting, .connected: nil
+        }
+    }
 }
 
 @MainActor
@@ -16,10 +26,14 @@ public final class ConnectionController {
     public struct Timing: Sendable {
         public var heartbeatTimeout: Duration
         public var backoff: [Duration]
-        public init(heartbeatTimeout: Duration, backoff: [Duration]) {
+        /// How long a session teardown waits for its channels to close. On a dead link a close
+        /// can hang, so the controller moves on after this and leaves the closes running.
+        public var closeGrace: Duration
+        public init(heartbeatTimeout: Duration, backoff: [Duration], closeGrace: Duration = .seconds(2)) {
             precondition(!backoff.isEmpty, "backoff needs at least one step")
             self.heartbeatTimeout = heartbeatTimeout
             self.backoff = backoff
+            self.closeGrace = closeGrace
         }
         public static let standard = Timing(heartbeatTimeout: .seconds(40), backoff: [1, 2, 5, 10, 30].map { .seconds($0) })
     }
@@ -74,10 +88,16 @@ public final class ConnectionController {
 
     private func run(_ gen: Int) async {
         var attempt = 0
+        var lastError: ConnectionError?
         while isCurrent(gen) {
-            state = attempt == 0 ? .connecting : .reconnecting(attempt: attempt)
+            state = attempt == 0 ? .connecting : .reconnecting(attempt: attempt, lastError: lastError)
             do {
-                try await runSession(gen: gen) { attempt = 0 }
+                try await runSession(
+                    gen: gen,
+                    onConnected: { attempt = 0; lastError = nil },
+                    // Leave .connected as soon as the session drops, before its teardown.
+                    onDropped: { self.state = .reconnecting(attempt: attempt + 1, lastError: nil) }
+                )
             } catch {
                 let mapped = mapError(error)
                 if mapped.isFatal {
@@ -86,44 +106,48 @@ public final class ConnectionController {
                     runTask = nil
                     return
                 }
+                lastError = mapped
             }
             guard isCurrent(gen) else { break }
             attempt += 1
-            // Leave .connected as soon as the session drops, not after the backoff.
-            state = .reconnecting(attempt: attempt)
+            state = .reconnecting(attempt: attempt, lastError: lastError)
             let delay = timing.backoff[min(attempt - 1, timing.backoff.count - 1)]
             try? await Task.sleep(for: delay)
         }
     }
 
     /// One SSH session: three hc channels (requests, events, doc). Returns when it drops.
-    /// Every client opened is closed, and the opener shut down, before this returns.
-    private func runSession(gen: Int, onConnected: () -> Void) async throws {
-        let opener = try await makeOpener()
-        let clients = SessionClients()
+    /// The opener is always shut down, and every client closed (waiting at most `closeGrace`), before this returns.
+    private func runSession(gen: Int, onConnected: () -> Void, onDropped: () -> Void) async throws {
+        let clients = SessionClients(opener: try await makeOpener())
         do {
-            try await runSession(gen: gen, opener: opener, clients: clients, onConnected: onConnected)
+            try await runSession(gen: gen, clients: clients, onConnected: onConnected, onDropped: onDropped)
         } catch {
-            await endSession(opener: opener, clients: clients)
+            await endSession(clients)
             throw error
         }
-        await endSession(opener: opener, clients: clients)
+        await endSession(clients)
     }
 
-    private func endSession(opener: any HCChannelOpener, clients: SessionClients) async {
-        // Only clear `requests` if it is still this session's client, not a newer session's.
+    private func endSession(_ clients: SessionClients) async {
+        clearRequests(of: clients)
+        // Not cancelled with the run task, so a disconnect() still gets the bounded wait for closes.
+        let grace = timing.closeGrace
+        await Task { await clients.tearDown(grace: grace) }.value
+    }
+
+    /// Only clears `requests` if it is still this session's client, not a newer session's.
+    private func clearRequests(of clients: SessionClients) {
         if let current = requests, clients.all.contains(where: { $0 === current }) { requests = nil }
-        await clients.closeAll()
-        await opener.shutdown()
     }
 
     private func runSession(
         gen: Int,
-        opener: any HCChannelOpener,
         clients: SessionClients,
-        onConnected: () -> Void
+        onConnected: () -> Void,
+        onDropped: () -> Void
     ) async throws {
-        let setup = try await Self.setUp(within: timing.heartbeatTimeout, opener: opener, clients: clients)
+        let setup = try await Self.setUp(within: timing.heartbeatTimeout, grace: timing.closeGrace, clients: clients)
         guard isCurrent(gen) else { throw CancellationError() }
 
         store.applySnapshot(seq: setup.seq, terminals: setup.terminals)
@@ -147,8 +171,12 @@ public final class ConnectionController {
             group.addTask {
                 for await n in docs.notifications {
                     await beat.touch()
-                    if n.method == "event" { try? await self.refreshLayout(req, gen: gen) }
+                    if n.method == "event" || n.method == "missed" { try? await self.refreshLayout(req, gen: gen) }
                 }
+            }
+            group.addTask {
+                // The requests channel carries no notifications; its stream ends when the channel dies.
+                for await _ in req.notifications {}
             }
             group.addTask {
                 while !Task.isCancelled {
@@ -157,10 +185,13 @@ public final class ConnectionController {
                 }
             }
             await group.next()
+            // Cancelling fails any call still in flight (e.g. a layout refresh on a half-open link),
+            // so the remaining children finish and the group returns.
             group.cancelAll()
-            // Fail any call still in flight (e.g. a layout refresh on a half-open link) right away,
-            // so the remaining children finish and the group can return.
-            await clients.closeAll()
+            if isCurrent(gen) {
+                clearRequests(of: clients)
+                onDropped()
+            }
         }
     }
 
@@ -202,32 +233,39 @@ public final class ConnectionController {
     }
 
     /// hello → open events/docs → subscribe both → doc.get → config dirs, all within `limit`.
-    /// On timeout the session's clients are closed and a non-fatal error is thrown.
+    /// On timeout the session is torn down (opener shut down, clients closed) and a non-fatal error is thrown.
     private nonisolated static func setUp(
         within limit: Duration,
-        opener: any HCChannelOpener,
+        grace: Duration,
         clients: SessionClients
     ) async throws -> SessionSetup {
-        try await withThrowingTaskGroup(of: SessionSetup.self) { group in
-            group.addTask { try await setUp(opener: opener, clients: clients) }
+        let timedOut = Flag()
+        return try await withThrowingTaskGroup(of: SessionSetup.self) { group in
+            group.addTask { try await setUp(clients: clients) }
             group.addTask {
                 try await Task.sleep(for: limit)
-                await clients.closeAll()
+                timedOut.set()
+                await clients.tearDown(grace: grace)
                 throw ConnectionError.other("Mac didn't answer in time.")
             }
             defer { group.cancelAll() }
-            guard let result = try await group.next() else { throw CancellationError() }
-            return result
+            do {
+                guard let result = try await group.next() else { throw CancellationError() }
+                return result
+            } catch where timedOut.isSet {
+                // The teardown fails the stalled call, which can win the race to throw first.
+                throw ConnectionError.other("Mac didn't answer in time.")
+            }
         }
     }
 
-    private nonisolated static func setUp(opener: any HCChannelOpener, clients: SessionClients) async throws -> SessionSetup {
-        let req = try await clients.open(opener)
+    private nonisolated static func setUp(clients: SessionClients) async throws -> SessionSetup {
+        let req = try await clients.open()
         let hello = try await req.call("hello", as: HelloResult.self)
         guard HCVersion.isSupported(hello.version) else { throw ConnectionError.hcTooOld(hello.version) }
 
-        let events = try await clients.open(opener)
-        let docs = try await clients.open(opener)
+        let events = try await clients.open()
+        let docs = try await clients.open()
 
         let snapshot = try await events.call("events.subscribe")
         _ = try await docs.call("events.subscribe", ["docs": .array([.string("herdr-app")])])
@@ -250,22 +288,70 @@ public final class ConnectionController {
     }
 }
 
-/// The clients opened for one session, so they can all be closed whichever way it ends.
+/// One session's opener and the clients opened on it, so they can all be torn down whichever way it ends.
 final class SessionClients: Sendable {
-    private let list = Mutex<[HCClient]>([])
+    let opener: any HCChannelOpener
+    private struct State {
+        var clients: [HCClient] = []
+        var tornDown = false
+    }
+    private let state = Mutex(State())
 
-    func open(_ opener: any HCChannelOpener) async throws -> HCClient {
+    init(opener: any HCChannelOpener) { self.opener = opener }
+
+    func open() async throws -> HCClient {
         let client = HCClient(channel: try await opener.openChannel())
-        list.withLock { $0.append(client) }
+        let accepted = state.withLock { s in
+            guard !s.tornDown else { return false }
+            s.clients.append(client)
+            return true
+        }
+        guard accepted else {
+            // Opened after teardown began: nothing else will close it.
+            Task { await client.close() }
+            throw HCError.closed(detail: "session ended")
+        }
         await client.start()
         return client
     }
 
-    var all: [HCClient] { list.withLock { $0 } }
+    var all: [HCClient] { state.withLock { $0.clients } }
 
-    func closeAll() async {
-        for client in all { await client.close() }
+    /// Shuts the opener down (first call only) while closing every client, concurrently.
+    /// Shutting the opener down drops the transport, which is what unblocks channel closes on
+    /// a dead link. Waits at most `grace` for the clients; any close still running carries on.
+    func tearDown(grace: Duration) async {
+        let (clients, first) = state.withLock { s in
+            defer { s.tornDown = true }
+            return (s.clients, !s.tornDown)
+        }
+        await withTaskGroup(of: Void.self) { group in
+            if first { group.addTask { await self.opener.shutdown() } }
+            group.addTask { await Self.close(clients, within: grace) }
+        }
     }
+
+    private static func close(_ clients: [HCClient], within grace: Duration) async {
+        let (done, finished) = AsyncStream<Void>.makeStream()
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                for client in clients { group.addTask { await client.close() } }
+            }
+            finished.finish()
+        }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { for await _ in done {} }
+            group.addTask { try? await Task.sleep(for: grace) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+}
+
+final class Flag: Sendable {
+    private let value = Mutex(false)
+    func set() { value.withLock { $0 = true } }
+    var isSet: Bool { value.withLock { $0 } }
 }
 
 actor Heartbeat {

@@ -19,12 +19,12 @@ public actor HCClient {
         guard reader == nil else { return }
         reader = Task { [channel] in
             do {
-                for try await line in channel.lines { await self.handle(line) }
-                await self.finish(.closed(detail: "channel ended"))
+                for try await line in channel.lines { self.handle(line) }
+                self.finish(.closed(detail: "channel ended"))
             } catch let error as HCError {
-                await self.finish(error)
+                self.finish(error)
             } catch {
-                await self.finish(.closed(detail: String(describing: error)))
+                self.finish(.closed(detail: String(describing: error)))
             }
         }
     }
@@ -52,12 +52,14 @@ public actor HCClient {
         try await call(method, params).decode(T.self)
     }
 
+    /// Fails pending calls and ends `notifications` first, then waits for the channel to close
+    /// (which can take a while, or hang, on a dead link).
     public func close() async {
         guard !isClosed else { return }
         isClosed = true
         reader?.cancel()
-        await channel.close()
         finish(.closed(detail: "closed"))
+        await channel.close()
     }
 
     private func cancelCall(_ id: Int) {

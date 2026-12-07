@@ -87,3 +87,20 @@ import Testing
     }
     await #expect(throws: CancellationError.self) { try await t.value }
 }
+
+// A close on a dead link can hang; pending calls must fail before the client waits for it.
+@Test(.timeLimit(.minutes(1))) func closeFailsPendingCallsEvenIfChannelCloseHangs() async throws {
+    let ch = FakeChannel()
+    ch.hangOnClose = true
+    defer { ch.hangOnClose = false }
+    let client = HCClient(channel: ch)
+    await client.start()
+    let pending = Task { try await client.call("terminal.list") }
+    try await ch.waitForSent(count: 1)
+    let started = ContinuousClock.now
+    let closing = Task { await client.close() }
+    await #expect(throws: HCError.closed(detail: "closed")) { try await pending.value }
+    #expect(ContinuousClock.now - started < .seconds(1))
+    ch.hangOnClose = false
+    await closing.value
+}

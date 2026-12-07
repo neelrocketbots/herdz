@@ -108,3 +108,14 @@ private actor WriteLog {
     #expect(!exec.isCancelled)
     exec.cancel(); readyOut.finish(); linesOut.finish()
 }
+
+/// SSHExecChannel.close() waits for the exec task this way: on a dead link it may never end.
+@Test(.timeLimit(.minutes(1))) func boundedWaitGivesUpOnAStuckTask() async {
+    let (never, release) = AsyncStream<Void>.makeStream()
+    let stuck = Task { for await _ in never {} }
+    let started = ContinuousClock.now
+    #expect(await waitBounded(for: stuck, timeout: .milliseconds(50)) == false)
+    #expect(ContinuousClock.now - started < .seconds(1))
+    release.finish()
+    #expect(await waitBounded(for: Task {}, timeout: .seconds(5)) == true)
+}

@@ -10,6 +10,7 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
     private var _shutdowns = 0
     private var _silent: Set<String> = []
     private var _holdShutdown = false
+    private var _hangClose = false
     /// Methods the fake hc never answers (to simulate a stalled or half-open link).
     var silent: Set<String> {
         get { lock.withLock { _silent } }
@@ -19,6 +20,14 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
     var holdShutdown: Bool {
         get { lock.withLock { _holdShutdown } }
         set { lock.withLock { _holdShutdown = newValue } }
+    }
+    /// While true, channels opened from now on (and those already open) hang in close().
+    var hangClose: Bool {
+        get { lock.withLock { _hangClose } }
+        set {
+            let all = lock.withLock { _hangClose = newValue; return channels }
+            for ch in all { ch.hangOnClose = newValue }
+        }
     }
     var openCount: Int { lock.withLock { channels.count } }
     var shutdownCount: Int { lock.withLock { _shutdowns } }
@@ -44,7 +53,10 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
             default: return replyError(req, kind: "not_found")
             }
         }
-        lock.withLock { channels.append(ch) }
+        lock.withLock {
+            ch.hangOnClose = _hangClose
+            channels.append(ch)
+        }
         return ch
     }
 
