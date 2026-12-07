@@ -1,0 +1,53 @@
+import Foundation
+@testable import HerdleCore
+
+/// Each openChannel() returns a FakeChannel answering a tiny fake hc.
+final class FakeOpener: HCChannelOpener, @unchecked Sendable {
+    let version: String
+    let terminals: [JSONValue]
+    private let lock = NSLock()
+    private(set) var channels: [FakeChannel] = []
+    private var _shutdowns = 0
+    var openCount: Int { lock.withLock { channels.count } }
+    var shutdownCount: Int { lock.withLock { _shutdowns } }
+    var allChannels: [FakeChannel] { lock.withLock { channels } }
+
+    init(version: String = "0.1.23", terminals: [JSONValue]) {
+        self.version = version
+        self.terminals = terminals
+    }
+
+    func openChannel() async throws -> any HCChannel {
+        let version = version, terminals = terminals
+        let ch = FakeChannel { req in
+            switch req["method"]?.stringValue {
+            case "hello": return reply(req, .object(["version": .string(version), "generation": .int(1), "methods": .array([])]))
+            case "events.subscribe":
+                let docsOnly = req["params"]?["docs"] != nil
+                return reply(req, .object(["seq": .int(10), "terminals": .array(docsOnly ? [] : terminals)]))
+            case "doc.get": return reply(req, .object(["value": .null, "version": .int(0)]))
+            case "machine.exec": return reply(req, .object(["code": .int(0), "stdout": .string(""), "stderr": .string(""), "timed_out": .bool(false)]))
+            case "terminal.list": return reply(req, .object(["terminals": .array(terminals), "hidden_finished": .int(0), "machines": .array([])]))
+            default: return replyError(req, kind: "not_found")
+            }
+        }
+        lock.withLock { channels.append(ch) }
+        return ch
+    }
+
+    func shutdown() async { lock.withLock { _shutdowns += 1 } }
+
+    /// Channel order per session: 0 requests, 1 events, 2 doc.
+    func channel(_ i: Int) -> FakeChannel { lock.withLock { channels[i] } }
+
+    func waitForOpens(_ n: Int) async throws {
+        for _ in 0..<2000 where openCount < n { try await Task.sleep(for: .milliseconds(1)) }
+        if openCount < n { throw HCError.malformed("only \(openCount) opens") }
+    }
+}
+
+@MainActor
+func waitUntil(_ condition: @MainActor () -> Bool) async throws {
+    for _ in 0..<2000 where !condition() { try await Task.sleep(for: .milliseconds(1)) }
+    if !condition() { throw HCError.malformed("condition not met") }
+}

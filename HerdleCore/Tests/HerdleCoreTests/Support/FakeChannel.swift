@@ -7,6 +7,7 @@ final class FakeChannel: HCChannel, @unchecked Sendable {
     private let continuation: AsyncThrowingStream<String, Error>.Continuation
     private let lock = NSLock()
     private var _sent: [String] = []
+    private var _closed = false
     private let responder: (@Sendable (JSONValue) -> String?)?
 
     init(responder: (@Sendable (JSONValue) -> String?)? = nil) {
@@ -21,7 +22,11 @@ final class FakeChannel: HCChannel, @unchecked Sendable {
         }
     }
 
-    func close() async { continuation.finish() }
+    func close() async {
+        lock.withLock { _closed = true }
+        continuation.finish()
+    }
+    var isClosed: Bool { lock.withLock { _closed } }
     func receive(_ line: String) { continuation.yield(line) }
     func end(throwing error: Error? = nil) { continuation.finish(throwing: error) }
     var sent: [String] { lock.withLock { _sent } }

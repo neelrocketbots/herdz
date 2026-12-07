@@ -1,0 +1,44 @@
+public enum ConnectionError: Error, Equatable, Sendable {
+    case unreachable
+    case authRefused
+    case remoteLoginOff
+    case hcNotFound
+    case hcTooOld(String)
+    case hostKeyChanged(expected: String, received: String)
+    case other(String)
+
+    public var message: String {
+        switch self {
+        case .unreachable: "Can't reach Mac. Is Tailscale on?"
+        case .authRefused: "Key not accepted."
+        case .remoteLoginOff: "Remote Login is off."
+        case .hcNotFound: "Herdr not found on Mac."
+        case .hcTooOld: "Update Herdr."
+        case .hostKeyChanged: "This Mac's identity changed."
+        case .other(let detail): detail
+        }
+    }
+
+    /// Fatal errors stop retrying until the user acts.
+    public var isFatal: Bool {
+        switch self {
+        case .authRefused, .hcNotFound, .hcTooOld, .hostKeyChanged: true
+        case .unreachable, .remoteLoginOff, .other: false
+        }
+    }
+
+    /// Transport-independent mapping. SSH adds its own on top (HerdleSSH.SSHErrorMapping).
+    public static func from(_ error: Error) -> ConnectionError {
+        if let e = error as? ConnectionError { return e }
+        if let e = error as? HCError {
+            switch e {
+            case .exited(127, _): return .hcNotFound
+            case .exited(let code, let stderr): return .other("hc exited \(code): \(stderr)")
+            case .closed(let detail): return .other(detail)
+            case .rpc(_, let message, _, _): return .other(message)
+            case .malformed(let s): return .other(s)
+            }
+        }
+        return .other(String(describing: error))
+    }
+}

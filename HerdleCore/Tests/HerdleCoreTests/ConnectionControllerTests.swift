@@ -1,0 +1,148 @@
+import Testing
+@testable import HerdleCore
+
+@MainActor
+struct ConnectionControllerTests {
+    let fast = ConnectionController.Timing(heartbeatTimeout: .milliseconds(300), backoff: [.milliseconds(10)])
+
+    @Test func connectsAndLoadsSnapshot() async throws {
+        let opener = FakeOpener(terminals: [try Fixture.json("terminal-claude.json")])
+        let store = HerdrStore()
+        let c = ConnectionController(store: store, timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        #expect(store.agents.map(\.address) == ["t16"])
+        #expect(c.hcVersion == "0.1.23")
+        #expect(opener.openCount == 3)
+        await c.disconnect()
+        #expect(c.state == .idle)
+    }
+
+    @Test func appliesEventsFromEventsChannel() async throws {
+        let opener = FakeOpener(terminals: [try Fixture.json("terminal-claude.json")])
+        let store = HerdrStore()
+        let c = ConnectionController(store: store, timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.channel(1).receive(#"{"jsonrpc":"2.0","method":"event","params":{"type":"status","terminal":"t16","seq":11,"data":{"status":{"app":"claude-code","state":"blocked"}}}}"#)
+        try await waitUntil { store.groups.needsYou.count == 1 }
+        await c.disconnect()
+    }
+
+    @Test func tooOldHcFailsWithoutRetry() async throws {
+        let opener = FakeOpener(version: "0.1.20", terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { if case .failed = c.state { return true } else { return false } }
+        #expect(c.state == .failed(.hcTooOld("0.1.20")))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(opener.openCount == 1)
+    }
+
+    @Test func missingHeartbeatReconnects() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        try await opener.waitForOpens(6)          // second session opened after ~300 ms of silence
+        try await waitUntil { c.state == .connected }
+        await c.disconnect()
+    }
+
+    @Test func heartbeatsKeepItAlive() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        for i in 0..<8 {
+            opener.channel(1).receive(#"{"jsonrpc":"2.0","method":"heartbeat","params":{"seq":\#(10 + i)}}"#)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(opener.openCount == 3)
+        await c.disconnect()
+    }
+
+    @Test func eventsChannelEndingReconnects() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.channel(1).end()
+        try await opener.waitForOpens(6)
+        await c.disconnect()
+    }
+
+    @Test func sessionEndClosesEveryClientAndShutsDownOpener() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        #expect(c.requests != nil)
+        opener.channel(1).end()
+        try await opener.waitForOpens(6)
+        #expect(opener.shutdownCount >= 1)
+        #expect((0..<3).allSatisfy { opener.channel($0).isClosed })
+        await c.disconnect()
+        #expect(c.state == .idle)
+        #expect(c.requests == nil)
+        #expect(opener.shutdownCount == opener.openCount / 3)
+        #expect(opener.allChannels.allSatisfy { $0.isClosed })
+    }
+
+    @Test func reconnectsWithAttemptCountAndResetsAfterSuccess() async throws {
+        // Second backoff step is long: if attempt did not reset after a successful connect,
+        // the second drop would wait 30 s and the test would time out.
+        let timing = ConnectionController.Timing(heartbeatTimeout: .seconds(5), backoff: [.milliseconds(150), .seconds(30)])
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: timing, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.channel(1).end()
+        try await waitUntil { c.state == .reconnecting(attempt: 1) }
+        try await opener.waitForOpens(6)
+        try await waitUntil { c.state == .connected }
+        opener.channel(4).end()
+        try await waitUntil { c.state == .reconnecting(attempt: 1) }
+        try await opener.waitForOpens(9)
+        try await waitUntil { c.state == .connected }
+        await c.disconnect()
+    }
+
+    @Test func missedWithoutSnapshotReconnects() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.channel(1).receive(#"{"jsonrpc":"2.0","method":"missed","params":{}}"#)
+        try await opener.waitForOpens(6)
+        await c.disconnect()
+    }
+
+    @Test func missedWithSnapshotKeepsSession() async throws {
+        let opener = FakeOpener(terminals: [])
+        let store = HerdrStore()
+        let c = ConnectionController(store: store, timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        let t = try Fixture.json("terminal-claude.json").serialized()
+        opener.channel(1).receive(#"{"jsonrpc":"2.0","method":"missed","params":{"seq":50,"terminals":["# + t + #"]}}"#)
+        try await waitUntil { store.agents.count == 1 }
+        #expect(opener.openCount == 3)
+        await c.disconnect()
+    }
+
+    @Test func probeReportsCounts() async throws {
+        let opener = FakeOpener(terminals: [try Fixture.json("terminal-claude.json"), try Fixture.json("terminal-shell.json")])
+        let report = try await ConnectionProbe.run(opener: opener)
+        #expect(report == ProbeReport(hcVersion: "0.1.23", terminalCount: 2, agentCount: 1, sessionsFound: 0))
+    }
+
+    @Test func errorMapping() {
+        #expect(ConnectionError.from(HCError.exited(code: 127, stderr: "zsh: command not found: hc")) == .hcNotFound)
+        #expect(ConnectionError.from(ConnectionError.authRefused) == .authRefused)
+        #expect(ConnectionError.hcTooOld("0.1.2").message == "Update Herdr.")
+        #expect(ConnectionError.unreachable.message == "Can't reach Mac. Is Tailscale on?")
+        #expect(ConnectionError.authRefused.isFatal)
+        #expect(!ConnectionError.unreachable.isFatal)
+    }
+}
