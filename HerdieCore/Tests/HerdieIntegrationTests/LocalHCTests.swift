@@ -32,6 +32,21 @@ struct LocalHCTests {
         await client.close()
     }
 
+    @Test func readsALiveTranscript() async throws {
+        let client = HCClient(channel: try ProcessHCChannel())
+        await client.start()
+        let list = try await client.call("terminal.list")
+        let agents = (list["terminals"]?.arrayValue ?? []).compactMap { try? $0.decode(Terminal.self) }.filter(\.isClaudeAgent)
+        let claude = try #require(agents.first)
+        let pid = try #require(claude.foreground?.pid)
+        let dirs = try await SessionLocator.discoverConfigDirs(client: client)
+        let ref = try #require(try await SessionLocator(configDirs: dirs, files: HCFileReader(client: client)).locate(pid: pid))
+        let reader = TranscriptReader(source: HCTranscriptSource(client: client))
+        let t = try await reader.refresh(session: ref)
+        #expect(!t.items.isEmpty)
+        await client.close()
+    }
+
     @MainActor
     @Test func controllerConnectsLocally() async throws {
         let store = HerdrStore()

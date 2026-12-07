@@ -110,6 +110,9 @@ public struct FileReadResult: Decodable, Sendable {
     public var last: Int
     public var lines: Int
     public var text: String
+    public init(first: Int, last: Int, lines: Int, text: String) {
+        self.first = first; self.last = last; self.lines = lines; self.text = text
+    }
 }
 
 public struct ExecResult: Decodable, Sendable {
