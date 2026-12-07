@@ -9,6 +9,10 @@ import Foundation
 /// - every unfinished subagent must have been read at or after the block began;
 /// - the status message (`approve <Tool>: <detail>`) narrows the candidates by tool and by primary input;
 /// - exactly one candidate must remain. Anything else stays unknown, and the approve sheet offers only No.
+///
+/// Spike fact (Task 0, `research/spikes-plan3c.md`): Claude 2.1.337 launches every subagent in the background,
+/// and its permission prompt blocks the main terminal while the main transcript has no open call. So a
+/// subagent's open call can be the only candidate, and `resolve` treats every open call alike.
 public struct ApprovalTarget: Equatable, Sendable {
     public enum Source: Equatable, Sendable {
         case main
@@ -104,12 +108,4 @@ public struct ApprovalTarget: Equatable, Sendable {
             s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
     }
-}
-
-/// Settled by the Task 0 spike (`research/spikes-plan3c.md`).
-public enum SubagentApproval {
-    /// Whether a background subagent's permission prompt blocks the main terminal while the main
-    /// transcript has no open call. Claude 2.1.337 launches every subagent async, so this is true.
-    /// Documentation only: `ApprovalTarget.resolve` treats every open call alike either way.
-    public static let backgroundPromptsBlockTerminal = true
 }

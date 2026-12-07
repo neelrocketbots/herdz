@@ -215,9 +215,3 @@ private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: 
     // A finished subagent's leftover launch doesn't count.
     #expect(resolve([agent("a1", open: [("n1", "Agent", "{}")], phase: .done), agent("a2", open: [bash("s2")])])?.call.id == "s2")
 }
-
-// MARK: - The spike's ruling stays documented
-
-@Test func spikeSaysBackgroundPromptsBlockTheTerminal() {
-    #expect(SubagentApproval.backgroundPromptsBlockTerminal == true)
-}
