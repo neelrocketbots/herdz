@@ -379,3 +379,14 @@ private func liveModel(_ live: PromptStamp,
     #expect(capture.expected == .some("toolu_a"))
     #expect(capture.recheck == .some("toolu_b"))
 }
+
+@Test func stripSymbolsFollowContextAndPRState() {
+    #expect(StatusStrip.gaugeSymbol(0) == "gauge.with.dots.needle.0percent")
+    #expect(StatusStrip.gaugeSymbol(33) == "gauge.with.dots.needle.0percent")
+    #expect(StatusStrip.gaugeSymbol(34) == "gauge.with.dots.needle.33percent")
+    #expect(StatusStrip.gaugeSymbol(89) == "gauge.with.dots.needle.67percent")
+    #expect(StatusStrip.gaugeSymbol(90) == "gauge.with.dots.needle.100percent")
+    #expect(StatusStrip.prSymbol("MERGED") == "arrow.triangle.merge")
+    #expect(StatusStrip.prSymbol("CLOSED") == "xmark.circle")
+    #expect(StatusStrip.prSymbol("OPEN") == "arrow.triangle.pull")
+}

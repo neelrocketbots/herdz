@@ -7,6 +7,8 @@ struct ChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showApprove = false
     @State private var openFile: FileRef?
+    @State private var showFooter = false
+    @State private var openSubagentID: String?
     /// The delayed approve-sheet presentation after a file preview is closed for an approval.
     @State private var handoff: Task<Void, Never>?
     /// The top-most visible row. Tracking it makes the scroll view keep that row in place when
@@ -168,6 +170,18 @@ struct ChatView: View {
             }
         }
         .environment(\.openFile, OpenFileAction { openFile = $0 })
+        .safeAreaInset(edge: .top) {
+            StatusStrip(meter: model.contextMeter, repo: model.repo, openFooter: model.canReadFooter ? { showFooter = true } : nil)
+        }
+        .sheet(isPresented: $showFooter) { TerminalFooterSheet(model: model) }
+        #if DEBUG
+        .onAppear {
+            // Screenshot hooks: `-herdiePreviewFooter` opens the footer, `-herdiePreviewSubagentChat` the first subagent.
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-herdiePreviewFooter") { showFooter = true }
+            if args.contains("-herdiePreviewSubagentChat") { openSubagentID = "a1" }
+        }
+        #endif
         .environment(\.githubRepo, model.githubRepo)
         .environment(\.agentWorking, model.isWorking)
         .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
