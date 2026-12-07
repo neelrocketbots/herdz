@@ -20,6 +20,7 @@ public enum SSHErrorMapping {
     static func map(errno: Int32) -> ConnectionError? {
         switch errno {
         case ECONNREFUSED: .remoteLoginOff
+        case EPERM, EACCES: .localNetworkBlocked
         case EHOSTUNREACH, ENETUNREACH, ETIMEDOUT, EHOSTDOWN, ENETDOWN: .unreachable
         default: nil
         }

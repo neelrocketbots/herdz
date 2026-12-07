@@ -27,6 +27,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: Herdie connects to your Mac over SSH.
+        NSBonjourServices: [_ssh._tcp]
         UIDeviceFamily: [1]
     settings:
       base:

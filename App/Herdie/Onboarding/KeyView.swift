@@ -15,7 +15,11 @@ struct KeyView: View {
     var body: some View {
         Form {
             Section {
-                SecureField("Mac password", text: $password)
+                LabeledContent("Password") {
+                    SecureField("Mac login password", text: $password)
+                        .textContentType(.password)
+                        .multilineTextAlignment(.trailing)
+                }
                 Button {
                     Task { await install() }
                 } label: {

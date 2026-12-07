@@ -1,5 +1,7 @@
 public enum ConnectionError: Error, Equatable, Sendable {
     case unreachable
+    /// iOS refused the socket (EPERM): Local Network access is off for Herdie, or the address isn't on Tailscale.
+    case localNetworkBlocked
     case authRefused
     case remoteLoginOff
     case hcNotFound
@@ -12,6 +14,7 @@ public enum ConnectionError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .unreachable: "Can't reach Mac. Is Tailscale on?"
+        case .localNetworkBlocked: "iPhone blocked the connection. Use your Mac's Tailscale address, or allow Local Network for Herdie in Settings."
         case .authRefused: "Key not accepted."
         case .remoteLoginOff: "Remote Login is off."
         case .hcNotFound: "Herdr not found on Mac."
@@ -26,7 +29,7 @@ public enum ConnectionError: Error, Equatable, Sendable {
     public var isFatal: Bool {
         switch self {
         case .authRefused, .hcNotFound, .hcTooOld, .hostKeyChanged, .keyUnavailable: true
-        case .unreachable, .remoteLoginOff, .other: false
+        case .unreachable, .localNetworkBlocked, .remoteLoginOff, .other: false
         }
     }
 

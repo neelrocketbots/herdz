@@ -27,6 +27,7 @@ struct FindMacView: View {
         .scrollContentBackground(.hidden)
         .background(AppBackground())
         .navigationTitle("Find your Mac")
+        .onAppear { LocalNetworkPrompt.trigger() }
         .toolbar {
             Button("Continue", action: next).disabled(!draft.isValid)
         }
