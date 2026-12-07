@@ -13,8 +13,8 @@ struct Composer: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var showPicker = false
     @State private var pasteboardHasImage = UIPasteboard.general.hasImages
-    /// The + button's icon follows Dynamic Type; its target stays at least 44 pt.
-    @ScaledMetric(relativeTo: .title2) private var photoSize: CGFloat = 22
+    /// The Keys and + icons follow Dynamic Type up to this size, so the input keeps room; targets stay at least 44 pt.
+    private static let iconSizeCap = DynamicTypeSize.accessibility2
     private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
         VStack(spacing: 6) {
@@ -34,13 +34,13 @@ struct Composer: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
-                let iconSize = photoSize
                 Button {
                     prefs.chatKeyRowShown.toggle()
                     if !prefs.chatKeyRowShown { model.modifiers = ModifierLatch() }
                 } label: {
                     Image(systemName: prefs.chatKeyRowShown ? "keyboard.fill" : "keyboard")
-                        .font(.system(size: iconSize)).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                        .font(.title2).dynamicTypeSize(...Self.iconSizeCap)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 }
                 .accessibilityLabel("Keys")
                 .accessibilityAddTraits(prefs.chatKeyRowShown ? .isSelected : [])
@@ -53,7 +53,7 @@ struct Composer: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "plus").font(.system(size: iconSize))
+                    Image(systemName: "plus").font(.title2).dynamicTypeSize(...Self.iconSizeCap)
                         .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 }
                 .disabled(model.isBlocked || room == 0)

@@ -456,7 +456,7 @@ final class ChatModel {
     /// about 4 s. Esc is pressed again (up to `SendGate.maxEscapes`) while the dialog stays: Config's first Esc
     /// only goes back. A screen that never changed gets no second press: the sheet shows it instead.
     func pressDialogKey(_ key: TerminalKey) async {
-        guard let composer = deps.composer, !isPressingDialogKey else { return }
+        guard let composer = deps.composer, !isPressingDialogKey, !isPressingKey else { return }
         isPressingDialogKey = true
         defer { isPressingDialogKey = false }
         let presses = key == .esc ? SendGate.maxEscapes : 1
@@ -759,7 +759,7 @@ final class ChatModel {
     /// One order for every composer feature: resolve the text, guard, gate, snapshot, capture, upload, send, follow up.
     func send() async {
         // Not while Edit or Send now works the Mac's input: hc would wait on (or merge into) what is there.
-        guard !isGating, !isQueueActionBusy else { return }
+        guard !isGating, !isQueueActionBusy, !isPressingKey else { return }
         if suggestion != nil, suggestionIsStale { suggestion = nil }
         // 1. Text: the trimmed draft; an empty one sends the visible suggestion.
         func resolve() -> String {
@@ -881,19 +881,21 @@ final class ChatModel {
     var modifiers = ModifierLatch()
     /// True while a key-row press runs; the row waits for it.
     private(set) var isPressingKey = false
+    /// A key may go now: nothing else is working the Mac's input (a key press, a send, a queue action, a dialog key).
+    var canPressKey: Bool { deps.composer != nil && !isPressingKey && !isQueueActionBusy && !isGating && !isPressingDialogKey }
 
     /// A key-row tap: a modifier arms; a key goes out with whatever is armed.
     func tapKeyBarItem(_ item: KeyBarItem) async {
-        if case .key = item, isPressingKey { return }          // keep what is armed for the next key
+        if case .key = item, !canPressKey { return }           // keep what is armed for the next key
         guard let combo = modifiers.tap(item) else { return }
         await pressKey(combo)
     }
 
     /// The draft changed from `old` to `new`. With ctrl or alt armed, one character typed at the end is a key:
-    /// it comes back out of the draft and is returned for `pressKey`. Not while a press runs: that key would be
-    /// dropped, so the character stays typed and the modifier stays armed.
+    /// it comes back out of the draft and is returned for `pressKey`. Not while a key can't go (`canPressKey`):
+    /// it would be dropped, so the character stays typed and the modifier stays armed.
     func interceptTyped(from old: String, to new: String) -> KeyCombo? {
-        guard !isPressingKey, let hit = modifiers.intercept(old: old, new: new) else { return nil }
+        guard canPressKey, let hit = modifiers.intercept(old: old, new: new) else { return nil }
         draft = hit.draft
         return hit.combo
     }
@@ -905,7 +907,7 @@ final class ChatModel {
     /// impossible read refuses. After a press the Mac's input may hold text (Up recalls history, Tab takes the
     /// suggestion): the next send reads it first.
     func pressKey(_ combo: KeyCombo) async {
-        guard let c = deps.composer, !isPressingKey, !isQueueActionBusy, !isGating, !isPressingDialogKey else { return }
+        guard canPressKey, let c = deps.composer else { return }
         syncAgent()
         guard !isBlocked else { return }
         let shown = LiveStatus(stored: terminal)
@@ -919,9 +921,10 @@ final class ChatModel {
         }
         do {
             guard try await mayPress(since: shown, c) else { error = "Claude's status changed."; return }
-            try await c.keys(terminalID, [combo.hcName])
+            // Before the call: it may land and still throw, and a later send must read the Mac's input first.
             macInputSuspect = true
             ghostSinceFlag = nil
+            try await c.keys(terminalID, [combo.hcName])
         } catch is CancellationError {
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't press that key."
@@ -1053,7 +1056,7 @@ final class ChatModel {
 
     /// Pulls the queued messages back into the draft (ahead of what is typed), leaving the Mac's input empty.
     func editQueued() async {
-        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey else { return }
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
@@ -1072,7 +1075,7 @@ final class ChatModel {
     /// Withdraws the queued messages (as Edit), interrupts the turn the way Stop does, then sends them as a new
     /// message through the usual gate. No ctrl+enter: on an approval picker it would approve. The view confirms first.
     func sendQueuedNow() async {
-        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey else { return }
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true

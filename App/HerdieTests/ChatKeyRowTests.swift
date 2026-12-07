@@ -168,3 +168,70 @@ import Synchronization
         #expect(!item.spokenName.isEmpty, "\(item)")
     }
 }
+
+// MARK: Fix round 1
+
+@MainActor @Test func ctrlMWithDialogOnScreenOpensSheet() async throws {
+    // ctrl+m is CR: in a picker it picks the highlighted option, like Enter.
+    let mac = FakeMac([dialogScreen()])
+    let model = try keyModel(mac)
+    await model.tapKeyBarItem(.ctrl)
+    model.draft = "m"
+    let combo = try #require(model.interceptTyped(from: "", to: "m"))
+    await model.pressKey(combo)
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(model.dialogShown == 1)
+}
+
+@MainActor @Test func typingDuringAQueueActionKeepsTheCharacterAndTheLatch() async throws {
+    let mac = FakeMac([
+        queueKeyScreen(), queueKeyScreen(),
+        claudeScreen(#"<hc from="t4r">after that</hc>"#), claudeScreen(#"<hc from="t4r">after that</hc>"#),
+        claudeScreen(""),
+    ])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "after that"
+    await model.send()
+    let seen = Mutex<(KeyCombo?, Bool)?>(nil)
+    mac.onKeys.withLock {
+        $0 = { keys in
+            guard keys == ["up"] else { return }
+            await MainActor.run { model.modifiers.toggle(.ctrl) }
+            let typed = await model.interceptTyped(from: "", to: "r")
+            await model.tapKeyBarItem(.key(.left))                  // busy: ignored, ctrl stays armed
+            let armed = await model.modifiers.isArmed(.ctrl)
+            seen.withLock { $0 = (typed, armed) }
+        }
+    }
+    await model.editQueued()
+    let (typed, armed) = try #require(seen.withLock { $0 })
+    #expect(typed == nil)
+    #expect(armed)
+    #expect(model.modifiers.isArmed(.ctrl))
+    #expect(!mac.keys.withLock { $0 }.contains(["left"]) && !mac.keys.withLock { $0 }.contains(["ctrl+left"]))
+}
+
+@MainActor @Test func sendAndDialogKeysWaitForAKeyPress() async throws {
+    // A send or dialog key started while a key is in flight must not go out blind behind it.
+    let mac = FakeMac([claudeScreen("")])
+    let sent = Mutex<[String]>([])
+    let model = try keyModel(mac, send: { _, text in sent.withLock { $0.append(text) } })
+    mac.onKeys.withLock {
+        $0 = { keys in
+            guard keys == ["up"] else { return }
+            await MainActor.run { model.draft = "hi" }
+            await model.send()
+            await model.pressDialogKey(.enter)
+            await model.editQueued()
+            await model.sendQueuedNow()
+        }
+    }
+    await model.pressKey(KeyCombo(.up))
+    #expect(sent.withLock { $0 }.isEmpty)
+    #expect(mac.keys.withLock { $0 } == [["up"]])
+    #expect(model.draft == "hi")
+}
+
+private func queueKeyScreen() -> String {
+    claudeScreen("Press up to edit queued messages", above: [#"❯ <hc from="t4r">q</hc>"#, "  ⎿  Queued · ctrl+enter to send now"])
+}
