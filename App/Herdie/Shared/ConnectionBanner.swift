@@ -17,7 +17,7 @@ struct ConnectionBanner: View {
                     if let detail = notice.detail { Text(detail).font(.footnote).opacity(0.8) }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(notice.offersRetry ? ActionError.offline.message : [notice.title, notice.detail].compactMap { $0 }.joined(separator: ". "))
+                .accessibilityLabel(notice.spoken)
                 Spacer(minLength: 8)
                 if notice.offersRetry {
                     Button(action: retry) {
