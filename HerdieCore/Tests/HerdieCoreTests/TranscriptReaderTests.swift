@@ -19,8 +19,9 @@ final class MemorySource: TranscriptSource, Sendable {
         }
         let pause = delay.withLock { $0 }
         if pause > .zero { try await Task.sleep(for: pause) }
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) + "\n" }
-        if text.hasSuffix("\n") { lines.removeLast() } else if let last = lines.popLast() { lines.append(String(last.dropLast())) }
+        // Lines end at "\n" or "\r\n" (Swift: "\r\n" is one Character). An empty file has no lines.
+        var lines = text.isEmpty ? [] : text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }).map { String($0) + "\n" }
+        if text.last == "\n" || text.last == "\r\n" { lines.removeLast() } else if let last = lines.popLast() { lines.append(String(last.dropLast())) }
         // Like hc: an offset past the end (or below 1) is invalid_params. Offset 1 on an empty file is fine.
         if offset < 1 || offset > max(lines.count, 1) {
             throw HCError.rpc(code: -32602, message: "offset \(offset): the file has \(lines.count) lines", kind: "invalid_params", hint: nil)
