@@ -4,8 +4,8 @@ import Testing
 @testable import Herdie
 @testable import HerdieCore
 
-private func terminalJSON(kind: String, msg: String) -> String {
-    #"{"address":"t1","state":"live","turn":1,"status_ms":2000000,"status":{"state":"blocked","app":"claude-code","kind":"\#(kind)","msg":"\#(msg)"},"foreground":{"pid":42,"argv":["claude"]}}"#
+private func terminalJSON(kind: String, msg: String, statusMs: Int = 2_000_000) -> String {
+    #"{"address":"t1","state":"live","turn":1,"status_ms":\#(statusMs),"status":{"state":"blocked","app":"claude-code","kind":"\#(kind)","msg":"\#(msg)"},"foreground":{"pid":42,"argv":["claude"]}}"#
 }
 
 private func toolLine(_ id: String, _ name: String, _ input: String) -> String {
@@ -42,6 +42,9 @@ private final class Runs: @unchecked Sendable {
     var hold: Duration = .zero
     var sends = 0
     var approves = 0
+    /// While true, screen reads wait (a read in flight while the prompt changes).
+    var holdScreen = false
+    var store: HerdrStore?
 }
 
 @MainActor private func model(kind: String, msg: String, line: String, screen: String, runs: Runs,
@@ -64,13 +67,17 @@ private final class Runs: @unchecked Sendable {
                          try await Task.sleep(for: runs.lock.withLock { runs.hold })
                      })
     d.runner = StatusRunner()
-    d.screen = { _ in screen }
+    d.screen = { _ in
+        while runs.lock.withLock({ runs.holdScreen }) { try await Task.sleep(for: .milliseconds(5)) }
+        return screen
+    }
     d.answer = { _, run, pending in
         let id = try await pending(run.expected.prompt ?? PromptStamp(statusMs: nil, msg: nil))
         runs.lock.withLock { runs.runs.append(run); runs.rechecked.append(id) }
         try await Task.sleep(for: runs.lock.withLock { runs.hold })
         if let error = runs.lock.withLock({ runs.fail }) { throw error }
     }
+    runs.store = store
     let m = ChatModel(terminalID: "t1", store: store, deps: d)
     await m.refresh()
     await m.refreshSubagents(tails: .unfinished)
@@ -224,4 +231,40 @@ private final class Runs: @unchecked Sendable {
     #expect(!(await m.prompts.perform(.approvePlan)))
     #expect(runs.runs.isEmpty)
     await send.value
+}
+
+// MARK: A run is bound to the prompt the user tapped on
+
+/// Prompt B replaces A while the tap's screen read is in flight: nothing is answered, Esc included.
+@MainActor @Test func aPromptReplacedDuringTheReadIsNotAnswered() async throws {
+    for action in [PromptAction.approvePlan, .cancel] {
+        let runs = Runs()
+        let m = try await planModel(runs)
+        let a = try #require(m.shownPrompt)
+        runs.lock.withLock { runs.holdScreen = true }
+        let card = Task { await m.prompts.perform(action) }
+        try await until { m.prompts.isAnswering }
+        let store = try #require(runs.store)
+        store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: terminalJSON(kind: "permission", msg: "approve plan", statusMs: 3_000_000))])
+        m.syncAgent()
+        #expect(m.shownPrompt != a)
+        runs.lock.withLock { runs.holdScreen = false }
+        #expect(!(await card.value))
+        await m.prompts.readScreen()                       // B's screen, read after the tap
+        #expect(runs.runs.isEmpty, "\(action)")
+        #expect(m.prompts.error == ActionError.promptChanged.message, "\(action)")
+        #expect(!m.prompts.isAnswering)
+    }
+}
+
+/// The view passes the prompt it showed: a tap on an older one is refused at once.
+@MainActor @Test func aTapForAnOlderPromptIsRefused() async throws {
+    let runs = Runs()
+    let m = try await planModel(runs)
+    let old = PromptStamp(statusMs: 1_000_000, msg: "approve plan")
+    #expect(!(await m.prompts.perform(.cancel, shown: old)))
+    #expect(runs.runs.isEmpty)
+    #expect(m.prompts.error == ActionError.promptChanged.message)
+    #expect(await m.prompts.perform(.cancel, shown: m.shownPrompt))
+    #expect(runs.runs.count == 1)
 }

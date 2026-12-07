@@ -9,15 +9,14 @@ final class PromptCardModel {
     /// A run that stopped: the card falls back while the prompt is still `prompt`.
     struct Stuck: Equatable {
         var prompt: PromptStamp?
-        var partly: Bool
     }
 
     @ObservationIgnored private weak var chat: ChatModel?
     private(set) var screen: PromptScreen?
     /// The prompt `screen` was read for: a read for an older prompt doesn't count.
     private var screenFor: PromptStamp?
-    /// True while this card's run is in flight (the chat's one in-flight gate is held meanwhile).
-    private(set) var isAnswering = false
+    /// True while a card run is in flight: the chat's one in-flight gate.
+    var isAnswering: Bool { chat?.isRunningPromptCard ?? false }
     private(set) var error: String?
     private(set) var stuck: Stuck?
 
@@ -66,24 +65,37 @@ final class PromptCardModel {
 
     /// Runs `action` on the prompt the card shows. True when every key went (the sheet closes). Refused while
     /// plain Allow/Deny or anything else works the Mac's input (the chat's one in-flight gate).
-    func perform(_ action: PromptAction) async -> Bool {
-        guard let chat, !isAnswering, chat.claimPromptRun() else { return false }
-        isAnswering = true
+    ///
+    /// Bound to the prompt on show at the tap (`shown`, the stamp the view showed, must still be it): the run carries
+    /// that stamp and call, never ones read after an await. A prompt that changes during the screen read (another
+    /// stamp, call or kind of card) is refused with `.promptChanged`, Esc included.
+    func perform(_ action: PromptAction, shown: PromptStamp? = nil) async -> Bool {
+        guard let chat, chat.claimPromptRun() else { return false }
+        defer { chat.releasePromptRun() }
         error = nil
-        defer {
-            isAnswering = false
-            chat.releasePromptRun()
+        // The prompt as tapped, captured before any await.
+        let prompt = chat.shownPrompt
+        let callID = chat.pendingApproval?.call.id
+        let kind = chat.blockedKind
+        let tapped = card
+        if let shown, shown != prompt {
+            error = ActionError.promptChanged.message
+            return false
         }
         // Digits and labels come from the screen as it is now, not from the last poll.
         await readScreen()
-        let prompt = chat.shownPrompt
         let card = self.card
+        guard chat.shownPrompt == prompt, chat.pendingApproval?.call.id == callID, chat.blockedKind == kind,
+              Self.sameKind(card, tapped) else {
+            error = ActionError.promptChanged.message
+            return false
+        }
         guard prompt != nil, let steps = PromptSteps.make(action, card: card, screen: currentScreen) else {
             error = Self.cantAnswer
             return false
         }
-        let run = PromptRun(statusKind: card.statusKind ?? chat.blockedKind,
-                            expected: ApprovalExpectation(toolUseID: chat.pendingApproval?.call.id, prompt: prompt),
+        let run = PromptRun(statusKind: card.statusKind ?? kind,
+                            expected: ApprovalExpectation(toolUseID: callID, prompt: prompt),
                             steps: steps)
         do {
             try await chat.sendPromptRun(run)
@@ -96,7 +108,7 @@ final class PromptCardModel {
             return false
         } catch let failure as PromptDriveError {
             // Cancellation after a key arrives here too: the prompt may be half answered.
-            if case .mismatch(let sent) = failure { stuck = Stuck(prompt: prompt, partly: sent > 0) }
+            if case .mismatch = failure { stuck = Stuck(prompt: prompt) }
             error = failure.message(for: run)
             return false
         } catch is CancellationError {
@@ -105,6 +117,14 @@ final class PromptCardModel {
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't answer the prompt."
             return false
+        }
+    }
+
+    /// The same kind of card (a fresh screen may fill in rows or notes, but not turn a plan into a fallback).
+    private static func sameKind(_ a: PromptCard, _ b: PromptCard) -> Bool {
+        switch (a, b) {
+        case (.reading, .reading), (.permission, .permission), (.plan, .plan), (.question, .question), (.fallback, .fallback): true
+        default: false
         }
     }
 
