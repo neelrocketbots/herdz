@@ -145,6 +145,7 @@ public struct SubagentSnapshot: Equatable, Sendable {
     /// The subagent an `Agent` / `Task` card stands for: by the meta's `toolUseId`, else the
     /// `agentId:` line in the call's result.
     public func agent(for call: ToolCall) -> SubagentState? {
+        guard Transcript.subagentTools.contains(call.name) else { return nil }
         if let byMeta = agents.first(where: { $0.meta?.toolUseID == call.id }) { return byMeta }
         guard let text = call.result?.text, let id = SubagentPaths.agentID(inResult: text) else { return nil }
         return agent(id: id)

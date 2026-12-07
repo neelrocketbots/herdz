@@ -108,8 +108,9 @@ private let dir = "/c/projects/-r/s1/subagents"
     var main = Transcript()
     main.append(try Fixture.text("subagent-main.jsonl").split(separator: "\n").flatMap { TranscriptParser.parse(line: String($0)) })
     let call = try #require(main.items.compactMap { if case .tool(let c) = $0 { c } else { nil } }.first)
-    let byMeta = SubagentSnapshot(now: 0, agents: [SubagentState(id: "a1", meta: SubagentMeta(agentType: nil, description: nil, toolUseID: "toolu_main_1", model: nil, finished: false), modified: 0, phase: .running, transcript: nil)])
-    #expect(byMeta.agent(for: call)?.id == "a1")
+    // The meta's agent has another id than the result line's `agentId: a1`, so only the meta can pick it.
+    let byMeta = SubagentSnapshot(now: 0, agents: [SubagentState(id: "m1", meta: SubagentMeta(agentType: nil, description: nil, toolUseID: "toolu_main_1", model: nil, finished: false), modified: 0, phase: .running, transcript: nil)])
+    #expect(byMeta.agent(for: call)?.id == "m1")
     let byResult = SubagentSnapshot(now: 0, agents: [SubagentState(id: "a1", meta: nil, modified: 0, phase: .running, transcript: nil)])
     #expect(byResult.agent(for: call)?.id == "a1")
     #expect(SubagentSnapshot.empty.agent(for: call) == nil)
@@ -191,4 +192,29 @@ private let dir = "/c/projects/-r/s1/subagents"
     c = counts()
     #expect(c.tails.count <= 6)
     #expect(c.tails.isSuperset(of: [dir + "/agent-f00.jsonl", dir + "/agent-f01.jsonl"]))
+}
+
+@Test func onlyAgentCardsLinkToSubagents() {
+    let bash = ToolCall(id: "t1", name: "Bash", input: .object([:]), result: ToolResult(text: "agentId: x", isError: false))
+    let snap = SubagentSnapshot(now: 0, agents: [SubagentState(id: "x", meta: SubagentMeta(agentType: nil, description: nil, toolUseID: "t1", model: nil, finished: false), modified: 0, phase: .running, transcript: nil)])
+    #expect(snap.agent(for: bash) == nil)
+}
+
+@Test func lastLinePrefersTheNewestTextOrToolTitle() {
+    func state(_ records: [TranscriptRecord]) -> SubagentState {
+        var t = Transcript()
+        t.append(records)
+        return SubagentState(id: "a", meta: nil, modified: 0, phase: .running, transcript: t)
+    }
+    let bash = TranscriptRecord.toolUse(id: "t", name: "Bash", input: .object(["command": .string("ls")]))
+    #expect(state([]).lastLine == nil)
+    #expect(state([.assistantText(uuid: "1", text: "\n  \nFirst line\nsecond")]).lastLine == "First line")
+    #expect(state([.assistantText(uuid: "1", text: "said"), bash]).lastLine == "Bash · ls")
+    #expect(state([bash, .assistantText(uuid: "2", text: "done")]).lastLine == "done")
+}
+
+@Test func noticeWithTaskIDRoundTrips() throws {
+    let item = ChatItem.notice(id: "n1", title: "Done", detail: "d", taskID: "a1")
+    let back = try JSONDecoder().decode(ChatItem.self, from: JSONEncoder().encode(item))
+    #expect(back == item)
 }
