@@ -15,9 +15,6 @@ public struct ClaudeScreen: Equatable, Sendable {
     public var hasDialog: Bool { dialog != nil }
     public var hasQueue: Bool { queuedCount > 0 || hint == .editQueued }
 
-    /// The input box sits within this many lines of the bottom (status lines are below it).
-    static let searchDepth = 30
-    static let maxInputLines = 12
     static let dialogLineCount = 30
     static let queueHint = "Press up to edit queued messages"
 
@@ -26,7 +23,8 @@ public struct ClaudeScreen: Equatable, Sendable {
         let queued = lines.filter { let t = $0.trimmingCharacters(in: .whitespaces); return t.hasPrefix("⎿") && t.contains("Queued") }.count
         if let raw = inputBox(lines) {
             if raw == queueHint { return ClaudeScreen(input: "", hint: .editQueued, queuedCount: queued, dialog: nil) }
-            if raw.hasPrefix("Try \""), raw.hasSuffix("\""), !raw.contains("\n") {
+            // hc sends no colours, so a typed `Try "x"` can't be told from the dim hint; only the whole-line form counts.
+            if isExampleHint(raw) {
                 return ClaudeScreen(input: "", hint: .example, queuedCount: queued, dialog: nil)
             }
             return ClaudeScreen(input: raw, hint: nil, queuedCount: queued, dialog: nil)
@@ -35,27 +33,40 @@ public struct ClaudeScreen: Equatable, Sendable {
         return ClaudeScreen(input: nil, hint: nil, queuedCount: queued, dialog: bottom.isEmpty ? nil : bottom)
     }
 
-    /// rule, `❯ text`, continuation lines indented two spaces, rule. A picker row (`❯ 1. …`) is not an input.
+    /// `Try "…"` as the one whole line, with no quote inside.
+    static func isExampleHint(_ raw: String) -> Bool {
+        guard raw.hasPrefix("Try \""), raw.hasSuffix("\""), raw.count > 6, !raw.contains("\n") else { return false }
+        return !raw.dropFirst(5).dropLast().contains("\"")
+    }
+
+    /// rule, `❯ text`, continuation lines indented two spaces, rule. The nearest rule above the bottom rule is the top,
+    /// however long the draft. A picker (`❯ 1. …` with more numbered rows or an Enter/Esc footer) is not an input.
     static func inputBox(_ lines: [String]) -> String? {
-        let low = max(0, lines.count - searchDepth)
         var bottom = lines.count - 1
-        while bottom > low {
+        while bottom > 0 {
             defer { bottom -= 1 }
             guard isRule(lines[bottom]) else { continue }
             var top = bottom - 1
-            while top >= low, bottom - top - 1 <= maxInputLines, !isRule(lines[top]) { top -= 1 }
-            guard top >= low, isRule(lines[top]), bottom - top >= 2 else { continue }
+            while top >= 0, !isRule(lines[top]) { top -= 1 }
+            guard top >= 0, bottom - top >= 2 else { continue }
             let first = lines[top + 1]
             guard first.hasPrefix("❯") else { continue }
             var head = first.dropFirst()
             if let c = head.first, c == " " || c == "\u{a0}" { head = head.dropFirst() }
-            if head.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil { return nil }
             let rest = lines[(top + 2)..<bottom]
             guard rest.allSatisfy({ $0.isEmpty || $0.hasPrefix("  ") }) else { continue }
+            if head.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil,
+               rest.contains(where: { $0.range(of: #"^\s+\d+\.\s"#, options: .regularExpression) != nil })
+                || hasPickerFooter(lines[(bottom + 1)...]) { return nil }
             let all = [String(head)] + rest.map { String($0.dropFirst(min(2, $0.count))) }
             return trailingTrimmed(all.joined(separator: "\n"))
         }
         return nil
+    }
+
+    static func hasPickerFooter(_ below: ArraySlice<String>) -> Bool {
+        guard let t = below.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })?.trimmingCharacters(in: .whitespaces) else { return false }
+        return t.hasPrefix("Enter to") || t.hasPrefix("Esc to")
     }
 
     static func isRule(_ line: String) -> Bool {

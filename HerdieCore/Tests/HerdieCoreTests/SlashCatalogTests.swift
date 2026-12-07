@@ -107,3 +107,46 @@ private final class CatalogRunner: CommandRunner, Sendable {
     let all = await SlashCatalog(runner: runner).load(configDir: "/c", cwd: "/r")
     #expect(all == BuiltinCommands.all)
 }
+
+@Test func frontmatterBlockKeepsParagraphsUntilIndentationEnds() {
+    let fm = ["description: >", "  first", "", "  second", "name: x"]
+    #expect(Frontmatter.value("description", in: fm) == "first second")
+}
+
+@Test func namesWithSpacesAreSkippedAndPluginTiesAreStable() throws {
+    let spaced = CatalogFile(tag: "user-commands", root: "/u/c", path: "/u/c/my cmd.md", frontmatter: [])
+    #expect(SlashCatalog.command(from: spaced) == nil)
+    let installed = try JSONValue(parsing: #"{"plugins":{"p@b":[{"scope":"user","installPath":"/b"}],"p@a":[{"scope":"user","installPath":"/a"}]}}"#)
+    let settings = try JSONValue(parsing: #"{"enabledPlugins":{"p@b":true,"p@a":true}}"#)
+    #expect(SlashCatalog.enabledPlugins(installed: installed, settings: [settings], cwd: "/r").map(\.path) == ["/a", "/b"])
+}
+
+@Test func emptyCwdAndConfigDirReadNothing() async {
+    let runner = CatalogRunner()
+    let all = await SlashCatalog(runner: runner).load(configDir: "", cwd: "")
+    #expect(all == BuiltinCommands.all)
+    #expect(runner.calls.withLock { $0 } == 0)
+}
+
+@Test func listScriptRunsUnderShWithAQuoteInThePath() throws {
+    let base = URL(fileURLWithPath: "/Users/neel/Dev/herdie/.worktrees/_bench/plan3d")
+    let root = base.appendingPathComponent("it's-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let cmds = root.appendingPathComponent("commands/ns")
+    try FileManager.default.createDirectory(at: cmds, withIntermediateDirectories: true)
+    try "---\ndescription: Say hello\n---\nbody\n".write(to: cmds.appendingPathComponent("hello.md"), atomically: true, encoding: .utf8)
+    try "x".write(to: root.appendingPathComponent("commands/bad\u{1}name.md"), atomically: true, encoding: .utf8)
+    let script = SlashCatalog.listScript([.init(tag: "user-commands", dir: root.appendingPathComponent("commands").path, kind: .commands)])
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = ["-c", script]
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    try p.run()
+    let out = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    let (files, _) = SlashCatalog.parseOutput(String(decoding: out, as: UTF8.self))
+    #expect(files.count == 1)
+    #expect(files.first?.frontmatter == ["description: Say hello"])
+    #expect(files.flatMap { SlashCatalog.command(from: $0) }.map(\.name) == ["ns:hello"])
+}

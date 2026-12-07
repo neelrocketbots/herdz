@@ -68,12 +68,19 @@ func claudeScreen(_ input: [String], above: [String] = []) -> String {
     #expect(ClaudeScreen.parse(try Fixture.text("screen-try.txt")).hint == .example)
     #expect(ClaudeScreen.parse(try Fixture.text("screen-queued.txt")).hasQueue)
     let up = ClaudeScreen.parse(try Fixture.text("screen-queued-up.txt"))
-    #expect(up.input?.contains("after that, say bye") == true)
-    #expect(ClaudeScreen.parse(try Fixture.text("screen-multiline.txt")).input?.contains("\n") == true)
+    #expect(up.input == #"<hc from="t4r">after that, say bye</hc>"#)
+    #expect(ClaudeScreen.parse(try Fixture.text("screen-multiline.txt")).input == "line one\nline two")
+    let lastLine = [
+        "cost": "Turn off MCP servers", "model": "Enter to save", "status": "Auto mode server:  Enabled",
+        "resume": "ctrl+r to rename", "help": "For more help", "config": "Editor mode",
+        "usage": "claude.ai Linear", "permissions": "Add a new rule",
+    ]
     for name in ["cost", "model", "status", "resume", "help", "config", "usage", "permissions"] {     // the ones Task 0 found to be dialogs
         let s = ClaudeScreen.parse(try Fixture.text("screen-dialog-\(name).txt"))
         #expect(s.hasDialog, "\(name)")
         #expect(s.input == nil, "\(name)")
+        #expect(s.dialog?.isEmpty == false, "\(name)")
+        #expect(s.dialog?.contains { $0.contains(lastLine[name] ?? "?") } == true, "\(name)")
     }
 }
 
@@ -94,4 +101,25 @@ func claudeScreen(_ input: [String], above: [String] = []) -> String {
     #expect(ctx.input == "")
     #expect(!ctx.hasDialog)
     #expect(ClaudeScreen.parse(try Fixture.text("screen-suggestion.txt")).input == "/help")
+}
+
+@Test func aFortyLineDraftOnATallScreenIsTheInput() {
+    let draft = (1...40).map { "draft line \($0)" }
+    let above = (1..<4).map { "conversation \($0)" }
+    let screen = claudeScreen(draft, above: above)
+    #expect(ClaudeScreen.parse(screen).input == draft.joined(separator: "\n"))
+    #expect(!ClaudeScreen.parse(screen).hasDialog)
+}
+
+@Test func aNumberedDraftIsNotAPicker() {
+    #expect(ClaudeScreen.parse(claudeScreen(["1. buy milk"])).input == "1. buy milk")
+    let picker = ["", rule, "❯ 1. Default", "  2. Opus", rule, "Enter to confirm"].joined(separator: "\n")
+    #expect(ClaudeScreen.parse(picker).input == nil)
+    let single = ["", rule, "❯ 1. Yes", rule, "Esc to exit"].joined(separator: "\n")
+    #expect(ClaudeScreen.parse(single).hasDialog)
+}
+
+@Test func aTypedTryDraftWithInnerQuotesIsText() {
+    #expect(ClaudeScreen.parse(claudeScreen([#"Try "a" and "b""#])).input == #"Try "a" and "b""#)
+    #expect(ClaudeScreen.parse(claudeScreen([#"Try "how?""#])).hint == .example)
 }

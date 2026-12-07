@@ -8,8 +8,12 @@ public enum Frontmatter {
         guard let i = lines.firstIndex(where: { $0.hasPrefix(key + ":") }) else { return nil }
         var v = lines[i].dropFirst(key.count + 1).trimmingCharacters(in: .whitespaces)
         if [">", "|", ">-", "|-", ">+", "|+"].contains(v) {
-            v = lines[(i + 1)...].prefix { $0.hasPrefix(" ") || $0.hasPrefix("\t") }
-                .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+            // The block runs until a line that is neither indented nor blank, so paragraph breaks stay inside it.
+            var body = Array(lines[(i + 1)...].prefix {
+                $0.hasPrefix(" ") || $0.hasPrefix("\t") || $0.trimmingCharacters(in: .whitespaces).isEmpty
+            })
+            while let l = body.last, l.trimmingCharacters(in: .whitespaces).isEmpty { body.removeLast() }
+            v = body.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n")
         }
         if v.count >= 2, let f = v.first, f == "\"" || f == "'", v.last == f { v = String(v.dropFirst().dropLast()) }
         v = v.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -66,17 +70,26 @@ public actor SlashCatalog {
 
     /// Nil when the first read failed (keep what is cached).
     static func read(runner: any CommandRunner, configDir: String, cwd: String) async -> [SlashCommand]? {
-        let project = cwd.hasSuffix("/") ? cwd + ".claude" : cwd + "/.claude"
-        let a: [Root] = [
-            .init(tag: "project-commands", dir: project + "/commands", kind: .commands),
-            .init(tag: "user-commands", dir: configDir + "/commands", kind: .commands),
-            .init(tag: "project-skills", dir: project + "/skills", kind: .skills),
-            .init(tag: "user-skills", dir: configDir + "/skills", kind: .skills),
-            .init(tag: "installed", dir: configDir + "/plugins/installed_plugins.json", kind: .json),
-            .init(tag: "settings", dir: configDir + "/settings.json", kind: .json),
-            .init(tag: "project-settings", dir: project + "/settings.json", kind: .json),
-            .init(tag: "local-settings", dir: project + "/settings.local.json", kind: .json),
-        ]
+        // An empty cwd or config dir has no root: never turn it into `/.claude` or `/commands`.
+        var a: [Root] = []
+        if !cwd.isEmpty {
+            let project = cwd.hasSuffix("/") ? cwd + ".claude" : cwd + "/.claude"
+            a += [
+                .init(tag: "project-commands", dir: project + "/commands", kind: .commands),
+                .init(tag: "project-skills", dir: project + "/skills", kind: .skills),
+                .init(tag: "project-settings", dir: project + "/settings.json", kind: .json),
+                .init(tag: "local-settings", dir: project + "/settings.local.json", kind: .json),
+            ]
+        }
+        if !configDir.isEmpty {
+            a += [
+                .init(tag: "user-commands", dir: configDir + "/commands", kind: .commands),
+                .init(tag: "user-skills", dir: configDir + "/skills", kind: .skills),
+                .init(tag: "installed", dir: configDir + "/plugins/installed_plugins.json", kind: .json),
+                .init(tag: "settings", dir: configDir + "/settings.json", kind: .json),
+            ]
+        }
+        guard !a.isEmpty else { return BuiltinCommands.all }
         guard let first = try? await runner.run(listScript(a), timeout: 15), first.code == 0 else { return nil }
         var (files, json) = parseOutput(first.stdoutText)
         let plugins = enabledPlugins(
@@ -110,7 +123,7 @@ public actor SlashCatalog {
         var s = #"""
         fm() { awk 'NR==1{sub(/\r$/,""); if($0!="---")exit; next} {sub(/\r$/,"")} $0=="---"{exit} NR>60{exit} {print}' "$1" 2>/dev/null; }
         md() { [ -d "$2" ] || return 0; find -L "$2" -maxdepth "$4" -type f -name "$3" 2>/dev/null | head -n 400 |
-          while IFS= read -r f; do printf '\036md\037%s\037%s\037%s\n' "$1" "$2" "$f"; fm "$f"; done; }
+          while IFS= read -r f; do case "$f" in *[[:cntrl:]]*) continue;; esac; printf '\036md\037%s\037%s\037%s\n' "$1" "$2" "$f"; fm "$f"; done; }
         js() { [ -f "$2" ] || return 0; printf '\036json\037%s\n' "$1"; head -c 262144 "$2"; printf '\n'; }
 
         """#
@@ -152,7 +165,7 @@ public actor SlashCatalog {
             guard case .object(let o)? = s?["enabledPlugins"] else { continue }
             for (k, v) in o { if case .bool(let b) = v { enabled[k] = b } }
         }
-        var out: [(name: String, path: String)] = []
+        var out: [(name: String, market: String, path: String)] = []
         for key in enabled.filter(\.value).keys {
             guard case .array(let entries)? = installed?["plugins"]?[key] else { continue }
             func path(_ e: JSONValue) -> String? { e["installPath"]?.stringValue }
@@ -163,9 +176,10 @@ public actor SlashCatalog {
             }
             let user = entries.first { $0["scope"]?.stringValue == "user" }
             guard let chosen = scoped ?? user, let p = path(chosen) else { continue }
-            out.append((name: String(key.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)[0]), path: p))
+            let parts = key.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            out.append((name: parts[0], market: parts.count > 1 ? parts[1] : "", path: p))
         }
-        return out.sorted { $0.name < $1.name }
+        return out.sorted { ($0.name, $0.market) < ($1.name, $1.market) }.map { (name: $0.name, path: $0.path) }
     }
 
     static func command(from file: CatalogFile) -> SlashCommand? {
@@ -195,7 +209,7 @@ public actor SlashCatalog {
             if rel.hasSuffix(".md") { rel = String(rel.dropLast(3)) }
             name = rel.replacingOccurrences(of: "/", with: ":")
         }
-        guard !name.isEmpty else { return nil }
+        guard !name.isEmpty, !name.contains(where: \.isWhitespace) else { return nil }
         if case .plugin(let p) = source { name = p + ":" + name }
         return SlashCommand(name: name, summary: summary, source: source, opensDialog: false)
     }
