@@ -146,7 +146,7 @@ private final class ApproveCapture: @unchecked Sendable {
     var recheck: String?? = .none
 }
 
-@MainActor private func blockedModel(_ src: MemorySource, path: String, approve: (@Sendable (String, ApprovalDecision, String?, @Sendable () async throws -> String?) async throws -> Void)? = nil) throws -> (ChatModel, HerdrStore) {
+@MainActor private func blockedModel(_ src: MemorySource, path: String, approve: (@Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void)? = nil) throws -> (ChatModel, HerdrStore) {
     let store = HerdrStore()
     // Blocked at 2000 s on the Mac clock; the subagent listing (none) is taken at 2000 s, so it can name the call.
     let blocked = t1JSON.replacingOccurrences(of: "idle", with: "blocked").replacingOccurrences(of: #""turn":1,"#, with: #""turn":1,"status_ms":2000000,"#)
@@ -163,8 +163,8 @@ private final class ApproveCapture: @unchecked Sendable {
     src.set(path, toolUseLine("a1", [("toolu_1", "Bash"), ("toolu_2", "Write")]))
     let capture = ApproveCapture()
     let (model, _) = try blockedModel(src, path: path) { _, _, expected, pending in
-        capture.expected = .some(expected)
-        capture.recheck = .some(try await pending())
+        capture.expected = .some(expected.toolUseID)
+        capture.recheck = .some(try await pending(expected.prompt ?? PromptStamp(statusMs: nil, msg: nil)))
     }
     await model.refresh()
     #expect(model.transcript.pendingToolUse == nil)
@@ -189,8 +189,8 @@ private final class ApproveCapture: @unchecked Sendable {
     src.set(path, toolUseLine("a1", [("toolu_1", "Bash")]))
     let capture = ApproveCapture()
     let (model, _) = try blockedModel(src, path: path) { _, _, expected, pending in
-        capture.expected = .some(expected)
-        capture.recheck = .some(try await pending())
+        capture.expected = .some(expected.toolUseID)
+        capture.recheck = .some(try await pending(expected.prompt ?? PromptStamp(statusMs: nil, msg: nil)))
     }
     await model.refresh()
     await model.refreshSubagents(tails: .unfinished)     // the main call is named only once no subagent could be asking

@@ -263,3 +263,61 @@ private let dir = "/c/projects/-r/s1/subagents"
     let thirty = try await t30.refresh(session: session, tails: .unfinished)
     #expect(thirty.agents.count { $0.transcriptReadAtSec == 10000 } == SubagentTracker.metaBudget)
 }
+
+@Test func unfinishedReadsEveryListedMetaOnce() async throws {
+    let src = MemorySource()
+    let runner = ListingRunner()
+    var listing = "10000\n"
+    for i in 0..<30 {                                    // 30 finished subagents, newest first; "o29" is past the meta budget
+        let id = String(format: "o%02d", i)
+        listing += "\(5000 - i) agent-\(id).jsonl\n"
+        src.set(dir + "/agent-\(id).jsonl", "")
+        src.set(dir + "/agent-\(id).meta.json", #"{"description":"d","finished":true}"#)
+    }
+    runner.listing.withLock { $0 = listing }
+    let tracker = SubagentTracker(source: src, runner: runner)
+    // The cheap refresh reads only the newest metas: the oldest looks unfinished.
+    #expect(try await tracker.refresh(session: session, tails: .running).agent(id: "o29")?.phase == .quiet)
+    src.reads.withLock { $0.removeAll() }
+    // Before an approval every meta is read, so none of them counts as live.
+    let full = try await tracker.refresh(session: session, tails: .unfinished)
+    #expect(full.agents.allSatisfy { $0.phase == .done })
+    #expect(src.reads.withLock { $0.filter { $0.path.hasSuffix(".meta.json") }.count } == 30 - SubagentTracker.metaBudget)
+    // Finished metas are cached: the next approval refresh reads none.
+    src.reads.withLock { $0.removeAll() }
+    _ = try await tracker.refresh(session: session, tails: .unfinished)
+    #expect(src.reads.withLock { $0.filter { $0.path.hasSuffix(".meta.json") }.count } == 0)
+}
+
+/// Counts reads in flight.
+private final class InFlightSource: TranscriptSource, Sendable {
+    let inner: MemorySource
+    let state = Mutex<(now: Int, peak: Int)>((0, 0))
+    init(_ inner: MemorySource) { self.inner = inner }
+    func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        state.withLock { $0.now += 1; $0.peak = max($0.peak, $0.now) }
+        defer { state.withLock { $0.now -= 1 } }
+        try await Task.sleep(for: .milliseconds(20))
+        return try await inner.read(path: path, offset: offset, limit: limit)
+    }
+}
+
+@Test func unfinishedTailsAreReadConcurrentlyWithABound() async throws {
+    let mem = MemorySource()
+    let runner = ListingRunner()
+    var listing = "10000\n"
+    for i in 0..<20 {
+        let id = String(format: "c%02d", i)
+        listing += "\(9990 - i) agent-\(id).jsonl\n"
+        mem.set(dir + "/agent-\(id).jsonl", "")
+        mem.set(dir + "/agent-\(id).meta.json", #"{"description":"d","finished":false}"#)
+    }
+    runner.listing.withLock { $0 = listing }
+    let src = InFlightSource(mem)
+    let tracker = SubagentTracker(source: src, runner: runner)
+    let snap = try await tracker.refresh(session: session, tails: .unfinished)
+    #expect(snap.agents.allSatisfy { $0.transcriptReadAtSec == 10000 })
+    let peak = src.state.withLock { $0.peak }
+    #expect(peak > 1)
+    #expect(peak <= SubagentTracker.readWidth)
+}

@@ -41,6 +41,9 @@ public struct ApprovalTarget: Equatable, Sendable {
         guard live.allSatisfy({ ($0.transcriptReadAtSec ?? .min) >= blockStart && $0.transcript != nil }) else { return nil }
 
         var candidates = main.openToolCalls.map { ApprovalTarget(call: $0, source: .main) }
+        // A subagent launching its own subagent: the nested one's prompt can't be followed here.
+        guard !live.contains(where: { $0.transcript?.openToolCalls.contains { Transcript.subagentTools.contains($0.name) } ?? false })
+        else { return nil }
         for agent in live {
             let source = Source.subagent(id: agent.id, description: agent.meta?.description)
             candidates += (agent.transcript?.openToolCalls ?? []).map { ApprovalTarget(call: $0, source: source) }
@@ -74,12 +77,13 @@ public struct ApprovalTarget: Equatable, Sendable {
         func matches(_ call: ToolCall) -> Bool {
             guard call.name == tool else { return false }
             guard !detail.isEmpty else { return true }
-            guard let input = Self.primaryInput(call) else {
-                // A known tool without its primary input can't match; another tool with no string input can't be ruled out.
-                return Self.primaryKeys[call.name] == nil
+            let inputs = Self.candidateInputs(call)
+            // A known tool without its primary input can't match; another tool with no string input can't be ruled out.
+            guard !inputs.isEmpty else { return Self.primaryKeys[call.name] == nil }
+            return inputs.contains { input in
+                let normalised = Self.normalise(input)
+                return normalised == detail || normalised.hasPrefix(detail)
             }
-            let normalised = Self.normalise(input)
-            return normalised == detail || normalised.hasPrefix(detail)
         }
 
         static let primaryKeys: [String: String] = [
@@ -87,11 +91,12 @@ public struct ApprovalTarget: Equatable, Sendable {
             "WebFetch": "url", "Grep": "pattern", "Glob": "pattern", "WebSearch": "query",
         ]
 
-        /// The input the status message shows: by tool, else the first string input in key order.
-        static func primaryInput(_ call: ToolCall) -> String? {
-            if let key = primaryKeys[call.name] { return call.input[key]?.stringValue }
-            guard let object = call.input.objectValue else { return nil }
-            return object.keys.sorted().lazy.compactMap { object[$0]?.stringValue }.first
+        /// The inputs the status message may show: a known tool's primary input; for any other tool, every
+        /// string input (which one the message shows is unknown).
+        static func candidateInputs(_ call: ToolCall) -> [String] {
+            if let key = primaryKeys[call.name] { return call.input[key]?.stringValue.map { [$0] } ?? [] }
+            guard let object = call.input.objectValue else { return [] }
+            return object.keys.sorted().compactMap { object[$0]?.stringValue }
         }
 
         /// Runs of whitespace (newlines included) become one space; ends trimmed.

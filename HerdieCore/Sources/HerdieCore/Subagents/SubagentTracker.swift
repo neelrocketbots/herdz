@@ -2,7 +2,7 @@ import Foundation
 
 /// Follows one session's subagents: lists `subagents/` with one `machine.exec`, reads each meta with
 /// `file.read` (finished metas once), and reads the transcripts of the unfinished ones incrementally.
-/// Calls run one at a time, in order.
+/// Refreshes run one at a time, in order; within one, meta and transcript reads run up to `readWidth` at once.
 public actor SubagentTracker {
     /// Which subagent transcripts a refresh reads.
     public enum Tails: Sendable {
@@ -19,6 +19,8 @@ public actor SubagentTracker {
     /// Subagent transcripts read per refresh at most, except in `.unfinished` mode (`metaBudget`).
     public static let maxTails = 6
     public static let listTimeout = 10
+    /// Meta and transcript reads in flight at once, per refresh.
+    public static let readWidth = 6
 
     let source: any TranscriptSource
     let runner: any CommandRunner
@@ -53,11 +55,14 @@ public actor SubagentTracker {
         guard result.code == 0, let listing = SubagentPaths.parseListing(result.stdoutText) else { return .empty }
 
         let listed = Set(listing.files.map(\.id))
-        var wanted = Set(listing.files.prefix(Self.metaBudget).map(\.id))
+        // For an approval every listed subagent's meta, so an old finished one doesn't count as live
+        // forever (finished metas are cached, so this costs once); otherwise the newest and the linked ones.
+        var wanted = tails == .unfinished ? listed : Set(listing.files.prefix(Self.metaBudget).map(\.id))
         wanted.formUnion(linkedIDs.intersection(listed))
-        for file in listing.files where wanted.contains(file.id) && metas[file.id]?.finished != true {
-            if let meta = try await readMeta(directory: dir, id: file.id) { metas[file.id] = meta }
-        }
+        let metaIDs = listing.files.map(\.id).filter { wanted.contains($0) && metas[$0]?.finished != true }
+        let source = source
+        let readMetas = try await Self.bounded(metaIDs) { id in try await Self.readMeta(source: source, directory: dir, id: id) }
+        for (id, meta) in readMetas { if let meta { metas[id] = meta } }
 
         var states = listing.files.map { f in
             SubagentState(id: f.id, meta: metas[f.id], modified: f.modified,
@@ -77,12 +82,17 @@ public actor SubagentTracker {
         let ordered = tails == .unfinished ? reading + finishing : finishing + reading
         let cap = tails == .unfinished ? Self.metaBudget : Self.maxTails
         let toRead = ordered.filter { seen.insert($0).inserted }.prefix(cap)
-        for id in toRead {
-            let reader = readers[id] ?? TranscriptReader(source: source, includeSidechain: true)
-            readers[id] = reader
+        for id in toRead where readers[id] == nil {
+            readers[id] = TranscriptReader(source: source, includeSidechain: true)
+        }
+        let tailReaders = readers
+        let read = try await Self.bounded(Array(toRead)) { id in
             let ref = SessionRef(configDir: session.configDir, sessionID: id, cwd: session.cwd,
                                  transcriptPath: SubagentPaths.transcript(directory: dir, id: id), updatedAt: nil)
-            transcripts[id] = try await reader.refresh(session: ref)
+            return try await tailReaders[id]!.refresh(session: ref)
+        }
+        for (id, transcript) in read {
+            transcripts[id] = transcript
             readAt[id] = Int(listing.now)
         }
         for id in finishing where toRead.contains(id) { readers[id] = nil }
@@ -98,7 +108,25 @@ public actor SubagentTracker {
         return SubagentSnapshot(now: listing.now, agents: states)
     }
 
-    private func readMeta(directory: String, id: String) async throws -> SubagentMeta? {
+    /// Runs `op` for each id, at most `readWidth` at once. The first error cancels the rest and is thrown.
+    static func bounded<T: Sendable>(_ ids: [String], width: Int = readWidth,
+                                     _ op: @escaping @Sendable (String) async throws -> T) async throws -> [String: T] {
+        try await withThrowingTaskGroup(of: (String, T).self) { group in
+            var results: [String: T] = [:]
+            var next = ids.makeIterator()
+            for _ in 0..<width {
+                guard let id = next.next() else { break }
+                group.addTask { (id, try await op(id)) }
+            }
+            while let (id, value) = try await group.next() {
+                results[id] = value
+                if let id = next.next() { group.addTask { (id, try await op(id)) } }
+            }
+            return results
+        }
+    }
+
+    private static func readMeta(source: any TranscriptSource, directory: String, id: String) async throws -> SubagentMeta? {
         do {
             let r = try await source.read(path: SubagentPaths.meta(directory: directory, id: id), offset: 1, limit: nil)
             return SubagentMeta.parse(r.text)

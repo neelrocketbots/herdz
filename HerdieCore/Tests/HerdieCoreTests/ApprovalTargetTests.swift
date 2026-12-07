@@ -188,18 +188,32 @@ private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: 
     #expect(one("Bash", #"{"description":"touch a","command":"rm b"}"#, "touch a") == "s2")
 }
 
-@Test func unknownToolUsesItsFirstStringInput() {
+@Test func unknownToolMatchesAnyStringInput() {
     let mcp = "mcp__srv__run"
     let subs = [agent("a1", open: [(mcp + "x", mcp, #"{"count":3,"beta":"two","alpha":"one"}"#)]),
                 agent("a2", open: [(mcp + "y", mcp, #"{"alpha":"zero"}"#)])]
-    // Key order: alpha before beta.
+    // Which input the message shows is unknown: any string input may match, not just the first by key.
     #expect(resolve(subs, msg: "approve \(mcp): one")?.call.id == mcp + "x")
-    #expect(resolve(subs, msg: "approve \(mcp): two") == nil)
+    #expect(resolve(subs, msg: "approve \(mcp): two")?.call.id == mcp + "x")
+    #expect(resolve(subs, msg: "approve \(mcp): tw…")?.call.id == mcp + "x")
+    #expect(resolve(subs, msg: "approve \(mcp): zero")?.call.id == mcp + "y")
+    #expect(resolve(subs, msg: "approve \(mcp): three") == nil)
     // No string input: the detail can't rule it out.
     let noStrings = [agent("a1", open: [("n1", mcp, #"{"count":3}"#)])]
     #expect(resolve(noStrings, msg: "approve \(mcp): anything")?.call.id == "n1")
     // A known tool without its primary input can't match a detail.
     #expect(resolve([agent("a1", open: [("b1", "Bash", "{}")])], msg: "approve Bash: ls") == nil)
+}
+
+@Test func aSubagentLaunchingASubagentIsUnknown() {
+    // a1 waits on its own Agent call (nested subagent, not followed here); a2's Bash would otherwise be the only candidate.
+    let nested = agent("a1", open: [("n1", "Agent", #"{"prompt":"go"}"#)])
+    #expect(resolve([nested, agent("a2", open: [bash("s2")])]) == nil)
+    #expect(resolve([nested, agent("a2", open: [bash("s2", "ls")])], msg: "approve Bash: ls") == nil)
+    let task = agent("a1", open: [("t1", "Task", "{}"), bash("s1", "ls")])
+    #expect(resolve([task], msg: "approve Bash: ls") == nil)
+    // A finished subagent's leftover launch doesn't count.
+    #expect(resolve([agent("a1", open: [("n1", "Agent", "{}")], phase: .done), agent("a2", open: [bash("s2")])])?.call.id == "s2")
 }
 
 // MARK: - The spike's ruling stays documented

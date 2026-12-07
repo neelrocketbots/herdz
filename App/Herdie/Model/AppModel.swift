@@ -160,8 +160,8 @@ final class AppModel {
             source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
             send: { [weak self] t, text in try await Self.actions(self).reply(terminal: t, text: text) },
             stop: { [weak self] t in try await Self.actions(self).stop(terminal: t) },
-            approve: { [weak self] t, d, id, pending in
-                try await Self.actions(self).approve(terminal: t, decision: d, expectedToolUseID: id, currentPending: pending)
+            approve: { [weak self] t, d, expected, pending in
+                try await Self.actions(self).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
             },
             cache: transcriptCache,
             files: FilePreviewDeps(

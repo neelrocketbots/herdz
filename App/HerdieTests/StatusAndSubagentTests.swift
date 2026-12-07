@@ -55,8 +55,9 @@ private func model(_ src: MemorySource, runner: StatusRunner, state: String = "b
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
         source: src, send: { _, _ in }, stop: { _ in "" },
         approve: { _, _, expected, pending in
-            capture?.expected = .some(expected)
-            capture?.recheck = .some(try await pending())
+            // Like AgentActions with a live prompt that still matches the one shown.
+            capture?.expected = .some(expected.toolUseID)
+            capture?.recheck = .some(try await pending(expected.prompt ?? PromptStamp(statusMs: nil, msg: nil)))
         },
         runner: runner, screen: screen)
     return (ChatModel(terminalID: "t1", store: store, deps: deps), store)
@@ -257,4 +258,104 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
     await m.refresh()
     await m.refreshSubagents(tails: .unfinished)
     #expect(m.pendingApproval == nil)
+}
+
+// MARK: - The answer is bound to the live prompt (real AgentActions)
+
+/// `terminal.get` answers with `live`; every request is recorded.
+private final class PromptChannel: HCChannel, @unchecked Sendable {
+    let lines: AsyncThrowingStream<String, Error>
+    private let continuation: AsyncThrowingStream<String, Error>.Continuation
+    let live: Mutex<PromptStamp>
+    let methods = Mutex<[String]>([])
+    init(live: PromptStamp) {
+        (lines, continuation) = AsyncThrowingStream.makeStream()
+        self.live = Mutex(live)
+    }
+    func send(_ line: String) async throws {
+        guard let req = try? JSONValue(parsing: line), let id = req["id"] else { return }
+        let method = req["method"]?.stringValue ?? ""
+        methods.withLock { $0.append(method) }
+        var result: JSONValue = .object([:])
+        if method == "terminal.get" {
+            let stamp = live.withLock { $0 }
+            var status: [String: JSONValue] = ["state": .string("blocked"), "app": .string("claude-code"), "kind": .string("permission")]
+            if let msg = stamp.msg { status["msg"] = .string(msg) }
+            var t: [String: JSONValue] = ["address": .string("t1"), "status": .object(status)]
+            if let ms = stamp.statusMs { t["status_ms"] = .int(Int64(ms)) }
+            result = .object(t)
+        }
+        continuation.yield(try JSONValue.object(["jsonrpc": .string("2.0"), "id": id, "result": result]).serialized())
+    }
+    func close() async { continuation.finish() }
+    var typedKeys: Bool { methods.withLock { $0.contains("terminal.keys") } }
+}
+
+private func bash(_ uuid: String, _ id: String, _ command: String, sidechain: Bool = false) -> String {
+    #"{"type":"assistant","isSidechain":\#(sidechain),"uuid":""# + uuid + #"","message":{"content":[{"type":"tool_use","id":""# + id
+        + #"","name":"Bash","input":{"command":""# + command + #""}}]}}"# + "\n"
+}
+
+private let promptA = PromptStamp(statusMs: 2_000_000, msg: "approve Bash: touch a")
+private let promptB = PromptStamp(statusMs: 2_005_000, msg: "approve Bash: rm -rf x")
+
+/// Main call A (`touch a`) and subagent b1's call B (`rm -rf x`) are open; the store shows A's prompt.
+@MainActor
+private func liveModel(_ live: PromptStamp,
+                       fake: (@Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void)? = nil)
+    async throws -> (ChatModel, PromptChannel, StatusRunner) {
+    let src = MemorySource()
+    let runner = StatusRunner()
+    src.set(path, bash("m1", "toolu_a", "touch a"))
+    src.set(dir + "/agent-b1.jsonl", bash("s1", "toolu_b", "rm -rf x", sidechain: true))
+    src.set(dir + "/agent-b1.meta.json", meta("toolu_other"))
+    runner.listing.withLock { $0 = "2000\n1999 agent-b1.jsonl\n" }
+    let channel = PromptChannel(live: live)
+    let client = HCClient(channel: channel)
+    await client.start()
+    let actions = AgentActions(client: client)
+    let store = HerdrStore()
+    let json = terminalJSON(state: "blocked").replacingOccurrences(of: #""app":"claude-code""#, with: #""app":"claude-code","msg":"approve Bash: touch a""#)
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: json)])
+    let deps = ChatDeps(
+        locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
+        source: src, send: { _, _ in }, stop: { _ in "" },
+        approve: fake ?? { t, d, expected, pending in try await actions.approve(terminal: t, decision: d, expected: expected, currentPending: pending) },
+        runner: runner)
+    let m = ChatModel(terminalID: "t1", store: store, deps: deps)
+    await m.refresh()
+    await m.refreshSubagents(tails: .unfinished)
+    return (m, channel, runner)
+}
+
+@MainActor @Test func allowGoesThroughWhenTheMacStillShowsTheSamePrompt() async throws {
+    let (m, channel, _) = try await liveModel(promptA)
+    #expect(m.pendingApproval?.call.id == "toolu_a")
+    #expect(await m.approve(.yes))
+    #expect(channel.typedKeys)
+}
+
+@MainActor @Test func allowIsRefusedWhenTheStoreLagsANewPrompt() async throws {
+    // A was approved on the Mac and its Bash still runs; B now asks to run `rm -rf x`, but the store still
+    // carries A's message, so the sheet shows A. Allow must not type "1": it would approve B.
+    let (m, channel, runner) = try await liveModel(promptB)
+    #expect(m.blockedPrompt == promptA)
+    #expect(m.pendingApproval?.call.id == "toolu_a")
+    runner.listing.withLock { $0 = "2005\n2004 agent-b1.jsonl\n" }
+    #expect(await m.approve(.yes) == false)
+    #expect(!channel.typedKeys)
+    #expect(m.approveError == ActionError.promptChanged.message)
+}
+
+@MainActor @Test func recheckResolvesAgainstTheLivePromptNotTheStore() async throws {
+    // Same lag, through the re-check alone: given B's live prompt it names B's call, not A's.
+    let capture = Capture()
+    let (m, _, runner) = try await liveModel(promptB) { _, _, expected, pending in
+        capture.expected = .some(expected.toolUseID)
+        capture.recheck = .some(try await pending(promptB))
+    }
+    runner.listing.withLock { $0 = "2005\n2004 agent-b1.jsonl\n" }
+    await m.approve(.yes)
+    #expect(capture.expected == .some("toolu_a"))
+    #expect(capture.recheck == .some("toolu_b"))
 }

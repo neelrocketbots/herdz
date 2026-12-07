@@ -7,7 +7,9 @@ struct ChatDeps: Sendable {
     var source: any TranscriptSource
     var send: @Sendable (String, String) async throws -> Void
     var stop: @Sendable (String) async throws -> String
-    var approve: @Sendable (String, ApprovalDecision, String?, @Sendable () async throws -> String?) async throws -> Void
+    /// Terminal, decision, what the sheet showed, and the re-check: given the live prompt from `terminal.get`,
+    /// the call it is for now (see `AgentActions.approve`).
+    var approve: @Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void
     /// Saved transcripts, so a reopened chat shows at once. Nil: no cache.
     var cache: TranscriptCache? = nil
     /// File preview access; nil where previews aren't available.
@@ -66,16 +68,8 @@ final class ChatModel {
     private(set) var agent: ChatAgentState
     /// The blocked terminal's `status_ms` and message, for `pendingApproval`. Kept like `agent` (replaced only
     /// when it changes), so views asking for the pending call don't re-render on every Herdr event.
-    private(set) var blockedPrompt: BlockedPrompt?
-    struct BlockedPrompt: Equatable, Sendable {
-        var sinceMs: UInt64?
-        var msg: String?
-        init?(_ terminal: Terminal?) {
-            guard let terminal, terminal.status?.phase == .blocked else { return nil }
-            sinceMs = terminal.statusMs
-            msg = terminal.status?.msg
-        }
-    }
+    /// It can lag the Mac: an answer is bound to it, and `AgentActions` refuses if the live prompt differs.
+    private(set) var blockedPrompt: PromptStamp?
     var draft = ""
     /// Model and context use from the newest assistant record.
     private(set) var usage: ModelUsage?
@@ -115,7 +109,7 @@ final class ChatModel {
         self.terminalID = terminalID; self.store = store; self.deps = deps
         reader = TranscriptReader(source: deps.source)
         agent = ChatAgentState(store.terminal(terminalID))
-        blockedPrompt = BlockedPrompt(store.terminal(terminalID))
+        blockedPrompt = PromptStamp(blocked: store.terminal(terminalID))
     }
 
     /// The live terminal from the store. For the model's own reads only: a view reading this re-renders on every event.
@@ -127,13 +121,16 @@ final class ChatModel {
     var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
 
     /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
-    var pendingApproval: ApprovalTarget? {
-        // Named only when it is the one open call across the main transcript and every unfinished subagent,
-        // all read at or after the block began (`.unfinished` refreshes while blocked, and the re-check).
+    var pendingApproval: ApprovalTarget? { approvalTarget(for: isBlocked ? blockedPrompt : nil) }
+
+    /// The call `prompt` is for. Named only when it is the one open call across the main transcript and every
+    /// unfinished subagent, all read at or after the block began (`.unfinished` refreshes while blocked, and
+    /// the re-check, which passes the live prompt from `terminal.get`).
+    private func approvalTarget(for prompt: PromptStamp?) -> ApprovalTarget? {
         ApprovalTarget.resolve(main: transcript, subagents: subagents.agents,
-                               blockedSinceMs: isBlocked ? blockedPrompt?.sinceMs : nil,
+                               blockedSinceMs: prompt?.statusMs,
                                listedAtSec: subagents.now > 0 ? Int(subagents.now) : nil,
-                               statusMsg: blockedPrompt?.msg)
+                               statusMsg: prompt?.msg)
     }
 
     /// The subagent's own chat, read-only; one per subagent while this session lasts. Nil before the session is known.
@@ -211,7 +208,7 @@ final class ChatModel {
     }
 
     private func syncBlockedPrompt() {
-        let prompt = BlockedPrompt(terminal)
+        let prompt = PromptStamp(blocked: terminal)
         if prompt != blockedPrompt { blockedPrompt = prompt }
     }
 
@@ -471,11 +468,12 @@ final class ChatModel {
         isAnswering = true
         approveError = nil
         defer { isAnswering = false }
-        let expected = pendingApproval?.call.id
+        // Bound to the prompt the sheet showed: the keys go only if the Mac still shows exactly it.
+        let expected = ApprovalExpectation(toolUseID: pendingApproval?.call.id, prompt: isBlocked ? blockedPrompt : nil)
         do {
-            try await deps.approve(terminalID, decision, expected) { [weak self] in
+            try await deps.approve(terminalID, decision, expected) { [weak self] live in
                 guard let self else { throw CancellationError() }
-                return try await self.recheckPending()
+                return try await self.recheckPending(live: live)
             }
             blockedSince = nil
             answerNote = decision == .yes ? "Allowed · waiting for Claude" : "Denied"
@@ -493,15 +491,16 @@ final class ChatModel {
     }
 
     /// The approval's re-check, just before keys are typed: both transcripts again (the main one, and every
-    /// unfinished subagent's), then the call the prompt is for now. A read that fails throws instead of
-    /// answering from what was read before, so no keys are typed on a stale view.
-    private func recheckPending() async throws -> String? {
+    /// unfinished subagent's), then the call that `live` (the prompt `terminal.get` just returned, not the
+    /// store's possibly lagging copy) is for. A read that fails throws instead of answering from what was
+    /// read before, so no keys are typed on a stale view.
+    private func recheckPending(live: PromptStamp) async throws -> String? {
         syncAgent()
         let read = await reload()
         updatePromptRead()
         guard read else { throw ActionError.promptChanged }
         try await readSubagents(tails: .unfinished)
-        return pendingApproval?.call.id
+        return approvalTarget(for: live)?.call.id
     }
 
     /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.
@@ -549,13 +548,13 @@ final class ChatModel {
 
     private struct Watched: Equatable, Sendable {
         var agent: ChatAgentState
-        var prompt: BlockedPrompt?
+        var prompt: PromptStamp?
     }
 
     /// Herdr's events drive refreshes: a new turn, status or process reads the transcript at once.
     private func followChanges() async {
         // The blocked prompt too: a new prompt can replace the last without a state change.
-        for await watched in store.watch(terminalID, { Watched(agent: ChatAgentState($0), prompt: BlockedPrompt($0)) }) {
+        for await watched in store.watch(terminalID, { Watched(agent: ChatAgentState($0), prompt: PromptStamp(blocked: $0)) }) {
             let state = watched.agent
             let old = agent
             if state != agent { agent = state }
