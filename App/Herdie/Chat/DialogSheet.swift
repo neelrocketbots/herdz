@@ -103,14 +103,15 @@ struct DialogChip: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // Short visible labels: two bare icons read as unrelated (the escape glyph looked like refresh).
             Button(action: open) {
-                Image(systemName: "macwindow").frame(minWidth: 44, minHeight: 44)
+                Label("Dialog", systemImage: "macwindow").frame(minHeight: 44)
             }
             .accessibilityLabel("Show dialog on your Mac")
             Button(action: escape) {
-                Image(systemName: "escape").frame(minWidth: 44, minHeight: 44)
+                Label("Dismiss", systemImage: "xmark.circle").frame(minHeight: 44)
             }
-            .accessibilityLabel("Escape dialog")
+            .accessibilityLabel("Dismiss dialog")
             .disabled(busy)
         }
         .buttonStyle(.glass)
