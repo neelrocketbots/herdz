@@ -51,3 +51,17 @@ private final class Seen: @unchecked Sendable {
     _ = try await open()  // same closure, as a reconnect would reuse
     #expect(seen.all == [nil, "ssh-ed25519 AAAA"])
 }
+
+@MainActor
+@Test func macConfigForTargetIsReusedAndPinnedOnce() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdle-tests-\(UUID())"))
+    let model = AppModel(configs: MacConfigStore(defaults: defaults))
+    let target = SSHTarget(host: "m", username: "u")
+    let a = model.macConfig(for: target)
+    let b = model.macConfig(for: target)
+    #expect(a.id == b.id)
+    #expect(model.configs.macs.count == 1)
+    model.pinHostKeyIfNeeded(macID: a.id, seen: "ssh-ed25519 AAAA")
+    model.pinHostKeyIfNeeded(macID: a.id, seen: "ssh-ed25519 BBBB")
+    #expect(model.macConfig(for: target).pinnedHostKey == "ssh-ed25519 AAAA")
+}

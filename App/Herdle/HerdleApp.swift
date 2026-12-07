@@ -16,7 +16,7 @@ struct HerdleApp: App {
             }
             .environment(model)
             .preferredColorScheme(.dark)
-            .onChange(of: scenePhase) { _, phase in model.scenePhaseChanged(phase) }
+            .onChange(of: scenePhase, initial: true) { _, phase in model.scenePhaseChanged(phase) }
         }
     }
 }

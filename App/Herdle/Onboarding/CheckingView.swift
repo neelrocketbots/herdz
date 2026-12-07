@@ -11,7 +11,7 @@ struct CheckingView: View {
 
     var body: some View {
         List {
-            row("SSH to \(draft.target.host)", done: report != nil || hostPinned)
+            row("SSH to \(draft.target.host)", done: report != nil || (hostPinned && failure == nil))
             row("Herdr found", done: report != nil, detail: report.map { "hc \($0.hcVersion)" })
             row("Connected to Herdr", done: report != nil, detail: report.map { "\($0.terminalCount) terminals" })
             row("Claude Code sessions", done: report != nil, detail: report.map { "\($0.sessionsFound) of \($0.agentCount) agents" })
@@ -52,15 +52,15 @@ struct CheckingView: View {
         running = true
         failure = nil
         defer { running = false }
-        var mac = model.configs.current ?? MacConfig(id: UUID(), name: draft.target.host, target: draft.target, pinnedHostKey: nil)
-        if mac.target != draft.target { mac = MacConfig(id: UUID(), name: draft.target.host, target: draft.target, pinnedHostKey: nil) }
-        if model.configs.current?.id != mac.id { model.configs.add(mac) }
+        let mac = model.macConfig(for: draft.target)
+        var opener: (any HCChannelOpener)?
         do {
-            let opener = try await model.opener(for: mac)()
-            report = try await ConnectionProbe.run(opener: opener)
-            await opener.shutdown()
+            let o = try await model.opener(for: mac)()
+            opener = o
+            report = try await ConnectionProbe.run(opener: o)
         } catch {
             failure = SSHErrorMapping.map(error)
         }
+        await opener?.shutdown()
     }
 }

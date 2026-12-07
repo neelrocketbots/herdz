@@ -47,7 +47,7 @@ struct KeyView: View {
         .background(AppBackground())
         .navigationTitle("Let Herdle in")
         .task {
-            do { publicKey = try model.ensureKey().openSSHPublicKey } catch { self.error = "\(error)" }
+            do { publicKey = try model.ensureKey().openSSHPublicKey } catch { self.error = "Couldn't create a key on this iPhone." }
         }
     }
 
@@ -55,15 +55,11 @@ struct KeyView: View {
         working = true
         defer { working = false; password = "" }
         do {
-            let mac = MacConfig(id: UUID(), name: draft.target.host, target: draft.target, pinnedHostKey: nil)
-            let configs = model.configs
+            let mac = model.macConfig(for: draft.target)
+            let model = model
             try await KeyInstaller.install(
-                publicKey: publicKey, target: draft.target, password: password, pinnedHostKey: nil,
-                onHostKey: { seen in Task { @MainActor in
-                    var pinned = mac
-                    pinned.pinnedHostKey = seen
-                    configs.update(pinned)
-                } }
+                publicKey: publicKey, target: draft.target, password: password, pinnedHostKey: mac.pinnedHostKey,
+                onHostKey: { seen in Task { @MainActor in model.pinHostKeyIfNeeded(macID: mac.id, seen: seen) } }
             )
             next()
         } catch {

@@ -70,11 +70,7 @@ final class AppModel {
                 configs.macs.first { $0.id == mac.id }?.pinnedHostKey
             }
             return try await connect(mac.target, key, pinned) { seen in
-                Task { @MainActor in
-                    guard var m = configs.macs.first(where: { $0.id == mac.id }), m.pinnedHostKey == nil else { return }
-                    m.pinnedHostKey = seen
-                    configs.update(m)
-                }
+                Task { @MainActor in self.pinHostKeyIfNeeded(macID: mac.id, seen: seen) }
             }
         }
     }
@@ -87,8 +83,28 @@ final class AppModel {
     }
 
     func stopConnection() async {
-        await connection?.disconnect()
+        // Detach first so a foreground return during the await can start a fresh connection.
+        let old = connection
         connection = nil
+        await old?.disconnect()
+    }
+
+    /// The saved config for this target, or a new one (added and made current). Never duplicates per target.
+    func macConfig(for target: SSHTarget) -> MacConfig {
+        if let existing = configs.macs.first(where: { $0.target == target }) {
+            if configs.current?.id != existing.id { configs.select(existing.id) }
+            return existing
+        }
+        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil)
+        configs.add(mac)
+        return mac
+    }
+
+    /// Trust on first use: records the key only if none is pinned yet.
+    func pinHostKeyIfNeeded(macID: UUID, seen: String) {
+        guard var m = configs.macs.first(where: { $0.id == macID }), m.pinnedHostKey == nil else { return }
+        m.pinnedHostKey = seen
+        configs.update(m)
     }
 
     func markSeen(_ id: String) {

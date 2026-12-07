@@ -35,6 +35,12 @@ final class MacConfigStore {
         persist()
     }
 
+    func select(_ id: UUID) {
+        guard macs.contains(where: { $0.id == id }) else { return }
+        currentID = id
+        persist()
+    }
+
     func update(_ mac: MacConfig) {
         guard let i = macs.firstIndex(where: { $0.id == mac.id }) else { return add(mac) }
         macs[i] = mac
