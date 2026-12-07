@@ -52,7 +52,7 @@ struct ApproveSheet: View {
             }
             .sensoryFeedback(.error, trigger: model.approveError) { _, error in error != nil }
             .navigationTitle("Claude needs you")
-            .navigationSubtitle(model.terminal?.displayName ?? "")
+            .navigationSubtitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

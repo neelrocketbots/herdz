@@ -673,3 +673,58 @@ private final class Flag: @unchecked Sendable { var on = false }
     await model.send()
     #expect(model.draft == "hello")
 }
+
+@MainActor @Test func statusMessagesDoNotTouchTheChatButATurnRefreshes() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, userLine("u1", "hi"))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    let running = Task { await model.run() }
+    try await Task.sleep(for: .milliseconds(200))
+    let agentBefore = model.agent
+    let readsBefore = src.reads.withLock { $0.count }
+    store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 2, data: ["status": .object(["state": .string("idle"), "app": .string("claude-code"), "msg": .string("Thinking about it")])]))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(model.agent == agentBefore)                              // no new value, no re-render
+    #expect(src.reads.withLock { $0.count } == readsBefore)          // and no read
+    src.set(path, userLine("u1", "hi") + userLine("u2", "more"))
+    store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 3, data: ["turn": .int(2)]))
+    try await Task.sleep(for: .milliseconds(200))                    // well under the 1.5 s poll
+    #expect(model.transcript.items.map(\.id) == ["u1", "u2"])
+    running.cancel()
+    await running.value
+}
+
+@MainActor @Test func blockedEventShowsWithoutAPoll() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    let running = Task { await model.run() }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!model.isBlocked)
+    store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 2, data: ["status": .object(["state": .string("blocked")])]))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(model.isBlocked)
+    #expect(model.agent.statusText == "Needs you")
+    running.cancel()
+    await running.value
+}
+
+@MainActor @Test func cwdComesFromTheAgentStateWithoutASession() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    var d = deps(MemorySource(), path: "/x.jsonl")
+    d.locate = { _ in nil }
+    let model = ChatModel(terminalID: "t1", store: store, deps: d)
+    let running = Task { await model.run() }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(model.previewCwd == nil)
+    store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 2, data: ["foreground": .object(["pid": .int(42), "argv": .array([.string("claude")]), "cwd": .string("/Users/me/r")])]))
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(model.agent.cwd == "/Users/me/r")
+    #expect(model.previewCwd == "/Users/me/r")
+    running.cancel()
+    await running.value
+}

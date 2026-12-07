@@ -50,6 +50,7 @@ public final class HerdrStore {
                 raw[a] = nil
                 decoded[a] = nil
                 order.removeAll { $0 == a }
+                if let i = terminals.firstIndex(where: { $0.address == a }) { terminals.remove(at: i) }
             }
         case "doc":
             break  // the connection refetches the layout
@@ -63,8 +64,8 @@ public final class HerdrStore {
                 raw[a] = .object(data)
                 order.append(a)
             }
+            update(a)
         }
-        rebuild()
         return true
     }
 
@@ -94,11 +95,68 @@ public final class HerdrStore {
         if let t = terminal(id) { lastSeenTurn[id] = t.turn }
     }
 
+    /// Decodes one terminal and puts it in place, leaving `terminals` untouched when its value didn't change
+    /// (status events arrive often while agents work; decoding every terminal on each one adds up).
+    private func update(_ a: String) {
+        if let t = try? raw[a]?.decode(Terminal.self) { decoded[a] = t }
+        guard let t = decoded[a] else { return }
+        if let i = terminals.firstIndex(where: { $0.address == a }) {
+            if terminals[i] != t { terminals[i] = t }
+        } else {
+            // First good decode: insert where `order` puts it among the decodable terminals.
+            let position = order.prefix { $0 != a }.count { decoded[$0] != nil }
+            terminals.insert(t, at: min(position, terminals.count))
+        }
+    }
+
     private func rebuild() {
         // A patch that makes a terminal undecodable keeps its last good value.
-        terminals = order.compactMap { a in
+        let rebuilt = order.compactMap { a in
             if let t = try? raw[a]?.decode(Terminal.self) { decoded[a] = t }
             return decoded[a]
         }
+        // An unchanged snapshot (a reconnect) doesn't re-render every screen reading `terminals`.
+        if rebuilt != terminals { terminals = rebuilt }
     }
+}
+
+extension HerdrStore {
+    /// `map(terminal(id))` now, then again each time it changes. Reading through this, instead of `terminals`,
+    /// keeps a screen from re-rendering on events for other terminals or for fields it doesn't show.
+    /// The stream ends when its consumer stops iterating (task cancelled).
+    public func watch<Value: Equatable & Sendable>(_ id: String, _ map: @escaping @MainActor (Terminal?) -> Value) -> AsyncStream<Value> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Value.self, bufferingPolicy: .bufferingNewest(1))
+        let watch = TerminalWatch(store: self, id: id, map: map, continuation: continuation)
+        continuation.onTermination = { _ in Task { @MainActor in watch.stop() } }
+        watch.changed()
+        return stream
+    }
+}
+
+@MainActor
+final class TerminalWatch<Value: Equatable & Sendable> {
+    private let store: HerdrStore
+    private let id: String
+    private let map: @MainActor (Terminal?) -> Value
+    private let continuation: AsyncStream<Value>.Continuation
+    private var last: Value?
+    private var stopped = false
+
+    init(store: HerdrStore, id: String, map: @escaping @MainActor (Terminal?) -> Value, continuation: AsyncStream<Value>.Continuation) {
+        self.store = store; self.id = id; self.map = map; self.continuation = continuation
+    }
+
+    /// Reads the value under observation tracking; any change to `terminals` calls this again.
+    func changed() {
+        guard !stopped else { return }
+        let value = withObservationTracking { map(store.terminal(id)) } onChange: {
+            Task { @MainActor in self.changed() }
+        }
+        if value != last {
+            last = value
+            continuation.yield(value)
+        }
+    }
+
+    func stop() { stopped = true }
 }

@@ -190,7 +190,7 @@ struct ChatView: View {
                 Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
         }
-        .navigationTitle(model.terminal?.displayName ?? "Chat")
+        .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .top) {
             ConnectionBanner(notice: ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true)) {
@@ -203,11 +203,13 @@ struct ChatView: View {
             // A small spinner before the title, only while Claude works.
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
-                    if model.isWorking { ProgressView().controlSize(.mini).accessibilityLabel("Claude is working") }
-                    Text(model.terminal?.displayName ?? "Chat").font(.headline).lineLimit(1)
+                    if model.isWorking { ProgressView().controlSize(.mini).accessibilityHidden(true) }
+                    Text(model.title).font(.headline).lineLimit(1)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
+                // The spinner's meaning, and the other states, for VoiceOver only: no visible subtitle.
+                .accessibilityValue(model.agent.statusText ?? "")
             }
             .sharedBackgroundVisibility(.hidden)
         }

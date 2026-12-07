@@ -57,6 +57,9 @@ final class ChatModel {
     private(set) var isReadingPrompt = false
     /// "Allowed · waiting for Claude" after an answer went through; the chat shows it for a few seconds.
     private(set) var answerNote: String?
+    /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
+    /// `isBlocked`, `isWorking`, `title` or `previewCwd` don't re-render on every Herdr event (they never read the store).
+    private(set) var agent: ChatAgentState
     var draft = ""
 
     @ObservationIgnored private let store: HerdrStore
@@ -81,11 +84,20 @@ final class ChatModel {
     init(terminalID: String, store: HerdrStore, deps: ChatDeps) {
         self.terminalID = terminalID; self.store = store; self.deps = deps
         reader = TranscriptReader(source: deps.source)
+        agent = ChatAgentState(store.terminal(terminalID))
     }
 
+    /// The live terminal from the store. For the model's own reads only: a view reading this re-renders on every event.
     var terminal: Terminal? { store.terminal(terminalID) }
-    var isBlocked: Bool { terminal?.status?.phase == .blocked }
-    var isWorking: Bool { terminal?.status?.phase == .working }
+    var isBlocked: Bool { agent.isBlocked }
+    var isWorking: Bool { agent.isWorking }
+    var title: String { agent.title.isEmpty ? "Chat" : agent.title }
+
+    /// Takes the store's current view of the terminal, if it changed.
+    func syncAgent() {
+        let now = ChatAgentState(store.terminal(terminalID))
+        if now != agent { agent = now }
+    }
 
     /// A preview for a file mentioned in this chat: relative paths start at the session's cwd (or, with no
     /// session, the terminal's foreground cwd), `~` at the Mac user's home. Nil when previews aren't available
@@ -94,7 +106,7 @@ final class ChatModel {
     private(set) var githubRepo: GitHubRepo?
     @ObservationIgnored private var origin: GitOrigin?
 
-    var previewCwd: String? { Self.previewContext(session: session, foregroundCwd: terminal?.foreground?.cwd)?.cwd }
+    var previewCwd: String? { Self.previewContext(session: session, foregroundCwd: agent.cwd)?.cwd }
 
     /// Looks up the origin remote through the Mac (cached per directory, off the main thread).
     func loadGitHubRepo() async {
@@ -107,7 +119,7 @@ final class ChatModel {
 
     func previewModel(for ref: FileRef) -> FilePreviewModel? {
         guard let files = deps.files,
-              let ctx = Self.previewContext(session: session, foregroundCwd: terminal?.foreground?.cwd) else { return nil }
+              let ctx = Self.previewContext(session: session, foregroundCwd: agent.cwd) else { return nil }
         return FilePreviewModel(ref: ref, cwd: ctx.cwd, home: ctx.home, deps: files)
     }
 
@@ -122,6 +134,7 @@ final class ChatModel {
     }
 
     func refresh() async {
+        syncAgent()
         await reload()
         updatePromptRead()
     }
@@ -350,20 +363,15 @@ final class ChatModel {
     /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.
     func clearApproveError() { approveError = nil }
 
-    /// While on screen: refresh when the terminal's turn/status changes; poll every 1.5 s while working.
+    /// While on screen: refresh when the terminal's turn, status or process changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {
         activeRuns += 1
         // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()
-        var last = (terminal?.turn, terminal?.status?.state)
-        while !Task.isCancelled {
-            let interval: Duration = isReadingPrompt ? PromptRead.retryInterval : (isWorking ? .milliseconds(1500) : .milliseconds(500))
-            do { try await Task.sleep(for: interval) } catch { break }
-            let now = (terminal?.turn, terminal?.status?.state)
-            if isWorking || isReadingPrompt || now != last { await refresh(); last = now }
-            // Ten seconds on, a prompt still unread is given up even without a refresh.
-            updatePromptRead()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.followChanges() }
+            group.addTask { await self.poll() }
         }
         // Leave before waiting, so the cancelled backfill can't see this run as active and start another.
         activeRuns -= 1
@@ -371,5 +379,27 @@ final class ChatModel {
         filling?.cancel()
         await filling?.value
         await saveCache()
+    }
+
+    /// While working (or reading a prompt) the transcript grows without Herdr events: poll for it.
+    static let pollInterval: Duration = .milliseconds(1500)
+
+    /// Herdr's events drive refreshes: a new turn, status or process reads the transcript at once.
+    private func followChanges() async {
+        for await state in store.watch(terminalID, { ChatAgentState($0) }) {
+            let old = agent
+            if state != agent { agent = state }
+            if state.needsRefresh(since: old) { await refresh() }
+        }
+    }
+
+    /// The fallback timer: idle chats only wake to check, and read nothing.
+    private func poll() async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: isReadingPrompt ? PromptRead.retryInterval : Self.pollInterval) } catch { return }
+            if isWorking || isReadingPrompt { await refresh() }
+            // Ten seconds on, a prompt still unread is given up even without a refresh.
+            updatePromptRead()
+        }
     }
 }
