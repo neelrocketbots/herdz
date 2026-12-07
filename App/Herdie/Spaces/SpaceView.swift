@@ -79,6 +79,9 @@ struct SpaceView: View {
     @State private var notices: [String: String] = [:]
     /// Addresses with an action running; a second action on one is ignored.
     @State private var busy: Set<String> = []
+    /// The space's own message (a new tab or terminal failed).
+    @State private var notice: String?
+    @State private var isAddingTab = false
 
     init(spaceID: String) { self.spaceID = spaceID }
 
@@ -89,6 +92,7 @@ struct SpaceView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(space.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                     tabChips(space)
+                    if let notice { Text(notice).font(.footnote).foregroundStyle(.orange) }
                     if let i = currentIndex(space) {
                         let tab = space.tabs[i]
                         let panes = tab.terminals(in: model.store.terminals)
@@ -146,6 +150,31 @@ struct SpaceView: View {
                     .tint(selected ? Color.space(space.id) : nil)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
+                if LayoutCapabilities.newTab != .unsupported {
+                    Button { addTab(space) } label: {
+                        if isAddingTab { ProgressView().controlSize(.small) } else { Image(systemName: "plus").padding(.horizontal, 2) }
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(isAddingTab)
+                    .accessibilityLabel(isAddingTab ? "Opening a new tab" : "New tab")
+                }
+            }
+        }
+    }
+
+    /// Opens a shell in the space's folder, in a new tab, and selects that tab once it appears.
+    private func addTab(_ space: Space) {
+        guard !isAddingTab else { return }
+        let deps = model.terminalDeps
+        isAddingTab = true
+        notice = nil
+        Task {
+            defer { isAddingTab = false }
+            do {
+                selectedTab = try await deps.newTab(space.id, space.folder)
+            } catch is CancellationError {
+            } catch {
+                notice = TerminalScreenModel.message(error, fallback: "Couldn't open a new tab.")
             }
         }
     }
