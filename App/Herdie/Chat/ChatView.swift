@@ -169,6 +169,7 @@ struct ChatView: View {
         }
         .environment(\.openFile, OpenFileAction { openFile = $0 })
         .environment(\.githubRepo, model.githubRepo)
+        .environment(\.agentWorking, model.isWorking)
         .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
         .herdieLinks(openFile: OpenFileAction { openFile = $0 })
         .task(id: model.previewCwd) { await model.loadGitHubRepo() }

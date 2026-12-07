@@ -1,6 +1,11 @@
 import SwiftUI
 import HerdieCore
 
+extension EnvironmentValues {
+    /// Whether the chat's agent is working: an open tool call then spins; otherwise it has no result.
+    @Entry var agentWorking = false
+}
+
 /// Which disclosure rows are open, by item id, so a recycled row keeps its state. `set` also tells the list
 /// to hold its bottom anchor while the row resizes, so the tapped header stays where it is.
 struct RowExpansion: Equatable {
@@ -31,8 +36,14 @@ struct ChatItemRow: View {
                     if !text.isEmpty { LinkedText(text: text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
                 }
             }
+            // Who said it. A container, not combined: links in the text stay reachable.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("You")
         case .assistant(_, let text):
             ChatMarkdown(text: text, repo: repo).equatable().frame(maxWidth: .infinity, alignment: .leading)
+                // A named container, so its headings, code and links stay separate elements.
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Claude")
         case .thinking(_, let text):
             DisclosureGroup(isExpanded: expansion.binding(item.id)) { Text(text).font(.footnote).foregroundStyle(.secondary) } label: {
                 Image(systemName: "brain").accessibilityLabel("Thinking")
@@ -49,6 +60,8 @@ struct ChatItemRow: View {
                 LinkedText(text: text).font(.callout.monospaced()).textSelection(.enabled)
                     .padding(10).background(.blue.opacity(0.25), in: .rect(cornerRadius: 16))
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("You")
         case .notice(_, let title, let detail):
             NoticeRow(title: title, detail: detail, expanded: expansion.binding(item.id))
         }
@@ -80,11 +93,14 @@ struct ToolRow: View {
     let call: ToolCall
     @Binding var expanded: Bool
     @Environment(\.openFile) private var openFile
+    @Environment(\.agentWorking) private var agentWorking
     var body: some View {
-        let s = ToolSummary(call)
+        // The collapsed row needs no diff; a Write's diff splits the whole file, so build it only when open.
+        let s = ToolSummary(call, includeDiff: false)
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 6) {
-                if !s.diff.isEmpty { DiffView(lines: s.diff) }
+                let diff = ToolSummary(call).diff
+                if !diff.isEmpty { DiffView(lines: diff) }
                 if let result = call.result {
                     LinkedText(text: String(result.text.prefix(TranscriptParser.previewLimit))).font(.caption.monospaced()).foregroundStyle(result.isError ? .red : .secondary).lineLimit(40)
                 }
@@ -106,13 +122,17 @@ struct ToolRow: View {
                     }
                 }
                 Spacer()
-                if call.result == nil { ProgressView().controlSize(.mini) }
+                if call.result == nil, agentWorking { ProgressView().controlSize(.mini) }
             }
         }
         .tint(.secondary)
         .padding(10).card()
+        .accessibilityValue(ToolSummary.spokenState(call, agentWorking: agentWorking))
     }
-    private var icon: String { call.result == nil ? "hourglass" : (call.result!.isError ? "xmark.circle" : "checkmark.circle") }
+    private var icon: String {
+        guard let result = call.result else { return agentWorking ? "hourglass" : "minus.circle" }
+        return result.isError ? "xmark.circle" : "checkmark.circle"
+    }
 }
 
 struct DiffView: View {
@@ -126,6 +146,13 @@ struct DiffView: View {
                     .background(line.kind == .added ? Color.green.opacity(0.18) : line.kind == .removed ? Color.red.opacity(0.18) : .clear)
             }
             if lines.count > 200 { Text("… \(lines.count - 200) more lines").font(.caption).foregroundStyle(.secondary) }
+        }
+        // One element, not one per line ("plus", "hyphen"); the action reads the lines with words for + and -.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ToolSummary.spokenDiff(lines))
+        .accessibilityAction(named: "Read diff") {
+            let spoken = lines.prefix(200).map { ($0.kind == .added ? "added: " : $0.kind == .removed ? "removed: " : "") + $0.text }
+            AccessibilityNotification.Announcement(spoken.joined(separator: "\n").replacingOccurrences(of: "\u{200B}", with: "")).post()
         }
     }
 }

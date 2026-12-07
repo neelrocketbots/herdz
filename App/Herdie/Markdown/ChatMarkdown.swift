@@ -64,9 +64,9 @@ extension Theme {
             .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(.white.opacity(0.09)) }
             .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
             .strong { FontWeight(.semibold) }
-            .heading1 { c in c.label.markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
-            .heading2 { c in c.label.markdownMargin(top: .em(0.875), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.25)) } }
-            .heading3 { c in c.label.markdownMargin(top: .em(0.75), bottom: .em(0.375)).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.1)) } }
+            .heading1 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
+            .heading2 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(0.875), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.25)) } }
+            .heading3 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(0.75), bottom: .em(0.375)).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.1)) } }
             .paragraph { c in
                 c.label.fixedSize(horizontal: false, vertical: true).relativeLineSpacing(.em(0.2)).markdownMargin(top: .zero, bottom: .em(0.625))
             }
@@ -76,7 +76,9 @@ extension Theme {
                         .markdownTextStyle { FontFamilyVariant(.monospaced); FontSize(.em(0.82)) }
                         .padding(12)
                 }
-                .accessibilityLabel("Code")
+                // One element that reads the code itself; a bare label here would replace the code for VoiceOver.
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Code block")
                 .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 12))
                 .markdownMargin(top: .zero, bottom: .em(0.625))
             }

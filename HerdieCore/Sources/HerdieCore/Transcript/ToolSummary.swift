@@ -13,7 +13,13 @@ public struct ToolSummary: Equatable, Sendable {
     public var target: String?
     public var diff: [DiffLine]
 
-    public init(_ call: ToolCall) {
+    /// `includeDiff: false` skips building the diff (it splits whole files): for a collapsed chat row.
+    public init(_ call: ToolCall, includeDiff: Bool = true) {
+        self.init(full: call)
+        if !includeDiff { diff = [] }
+    }
+
+    private init(full call: ToolCall) {
         let input = call.input
         let path = input["file_path"]?.stringValue ?? input["notebook_path"]?.stringValue
         let file = path.map { ($0 as NSString).lastPathComponent }
@@ -65,5 +71,21 @@ public struct ToolSummary: Equatable, Sendable {
 
     static func lines(_ s: String) -> [String] {
         s.isEmpty ? [] : s.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+}
+
+extension ToolSummary {
+    /// "Done", "Failed", "Running" or "No result": a tool call's state in words, for VoiceOver.
+    /// A call with no result in an agent that isn't working was interrupted or denied, not running.
+    public static func spokenState(_ call: ToolCall, agentWorking: Bool) -> String {
+        guard let result = call.result else { return agentWorking ? "Running" : "No result" }
+        return result.isError ? "Failed" : "Done"
+    }
+
+    /// "Diff, 1 line removed, 18 added", read instead of one element per line.
+    public static func spokenDiff(_ lines: [DiffLine]) -> String {
+        let removed = lines.count(where: { $0.kind == .removed })
+        let added = lines.count(where: { $0.kind == .added })
+        return "Diff, \(removed) line\(removed == 1 ? "" : "s") removed, \(added) added"
     }
 }
