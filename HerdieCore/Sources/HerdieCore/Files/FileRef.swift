@@ -25,7 +25,14 @@ public struct FileRef: Hashable, Sendable, Identifiable {
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let path = items.first(where: { $0.name == "path" })?.value, !path.isEmpty else { return nil }
         self.path = path
-        self.line = items.first(where: { $0.name == "line" })?.value.flatMap(Int.init)
+        self.line = Self.positiveLine(items.first(where: { $0.name == "line" })?.value)
+    }
+
+    /// A line number from digits only, greater than zero. Anything else (`-3`, `+3`, `0`, overflow) is nil.
+    static func positiveLine(_ text: String?) -> Int? {
+        guard let text, !text.isEmpty, text.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let n = Int(text), n > 0 else { return nil }
+        return n
     }
 
     /// A code span's text or a link destination read as a file reference, or nil when it doesn't look
@@ -36,15 +43,14 @@ public struct FileRef: Hashable, Sendable, Identifiable {
         if s.hasPrefix("file://") { s = String(s.dropFirst("file://".count)).removingPercentEncoding ?? "" }
         guard !s.isEmpty, !s.contains("://"), !s.hasPrefix("mailto:"), !s.contains(where: \.isWhitespace) else { return nil }
         var line: Int?
+        // An invalid line (zero, overflow, not a number) keeps the path and drops the line.
         if let hash = s.range(of: "#L", options: .backwards) {
-            guard let n = Int(s[hash.upperBound...].prefix(while: \.isNumber)), n > 0 else { return nil }
-            line = n
+            line = positiveLine(String(s[hash.upperBound...].prefix(while: \.isNumber)))
             s = String(s[..<hash.lowerBound])
         } else if let colon = s.firstIndex(of: ":") {
             let tail = s[s.index(after: colon)...]
-            guard tail.allSatisfy({ $0.isNumber || $0 == ":" }),
-                  let n = Int(tail.prefix(while: \.isNumber)), n > 0 else { return nil }
-            line = n
+            guard tail.allSatisfy({ $0.isNumber || $0 == ":" }) else { return nil }
+            line = positiveLine(String(tail.prefix(while: \.isNumber)))
             s = String(s[..<colon])
         }
         guard looksLikeFile(s) else { return nil }

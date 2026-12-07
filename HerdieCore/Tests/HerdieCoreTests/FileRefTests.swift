@@ -79,3 +79,35 @@ private func link(_ path: String, _ line: Int? = nil) -> String { FileRef(path: 
     #expect(MarkdownLinks.rewrite("a ` b.swift") == "a ` b.swift")
     #expect(MarkdownLinks.rewrite("plain text") == "plain text")
 }
+
+@Test(arguments: ["a.swift:0", "a.swift#L0", "a.swift:99999999999999999999", "a.swift#L99999999999999999999"])
+func invalidLineKeepsPathWithoutLine(token: String) {
+    #expect(FileRef.parse(token) == FileRef(path: "a.swift"))
+}
+
+@Test func urlRejectsNonPositiveLines() {
+    let base = "herdie-file://open?path=a.swift&line="
+    #expect(FileRef(url: URL(string: base + "-3")!) == FileRef(path: "a.swift"))
+    #expect(FileRef(url: URL(string: base + "+3")!) == FileRef(path: "a.swift"))
+    #expect(FileRef(url: URL(string: base + "0")!) == FileRef(path: "a.swift"))
+    #expect(FileRef(url: URL(string: base + "7")!) == FileRef(path: "a.swift", line: 7))
+}
+
+@Test func leavesImageDestinationsAlone() {
+    #expect(MarkdownLinks.rewrite("![alt](a.png)") == "![alt](a.png)")
+    #expect(MarkdownLinks.rewrite("![`a.swift`](b.swift)") == "![`a.swift`](b.swift)")
+    // A normal link after an image is still rewritten.
+    #expect(MarkdownLinks.rewrite("![x](a.png) and [y](b.swift)") == "![x](a.png) and [y](\(link("b.swift")))")
+}
+
+@Test func fenceClosesOnlyOnSameCharAndAtLeastSameLength() {
+    // A three-backtick line does not close a four-backtick fence.
+    let md = "````md\n```\nlet p = `a.swift`\n````\nthen `b.swift`"
+    #expect(MarkdownLinks.rewrite(md) == "````md\n```\nlet p = `a.swift`\n````\nthen [`b.swift`](\(link("b.swift")))")
+    // A tilde line does not close a backtick fence.
+    let mixed = "```\n~~~\n`a.swift`\n```\n`b.swift`"
+    #expect(MarkdownLinks.rewrite(mixed) == "```\n~~~\n`a.swift`\n```\n[`b.swift`](\(link("b.swift")))")
+    // A closing fence carries no info string.
+    let info = "```\n```swift\n`a.swift`\n```\n`b.swift`"
+    #expect(MarkdownLinks.rewrite(info) == "```\n```swift\n`a.swift`\n```\n[`b.swift`](\(link("b.swift")))")
+}
