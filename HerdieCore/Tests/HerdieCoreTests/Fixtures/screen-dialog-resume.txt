@@ -1,0 +1,33 @@
+❯ /model
+  ⎿  Kept model as Opus 5.5 (default)
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Resume session
+  ⌕ type to search
+    herdie
+  ❯ Foreground subagent fg.txt test
+    5 minutes ago · spike · 708.6KB
+    Greeting in three words
+    33 minutes ago · main · 961.5KB
+    Greeting exchange
+    44 minutes ago · main · 683.9KB
+    Create e2e.txt file
+    1 hour ago · main · 634.1KB
+    Create e2e.txt file
+    6 hours ago · main · 631.5KB
+    Create e2e.txt file
+    6 hours ago · main · 634KB
+    Create e2e.txt file
+    6 hours ago · main · 631.4KB
+    Create e2e.txt file
+    6 hours ago · main · 668.7KB
+    Create e2e.txt file
+    6 hours ago · main · 668.5KB
+    Create e2e.txt file
+    6 hours ago · main · 285.6KB
+    /clear
+    7 hours ago · main · 18.4KB
+    Create a.txt with hello
+    7 hours ago · main · 688.4KB
+  Space to preview · Enter to resume · ctrl+a to show all projects
+  · ctrl+b to only show current branch · ctrl+w to show all
+  worktrees · ctrl+r to rename · Esc to close

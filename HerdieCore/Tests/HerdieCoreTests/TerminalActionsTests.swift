@@ -19,6 +19,18 @@ struct TerminalCallsTests {
         ]))
     }
 
+    @Test func keysByNameAcceptAnyHcKey() {
+        #expect(TerminalCalls.keys("t9", names: ["ctrl+u", "ctrl+enter"]) == RPCCall("terminal.keys", [
+            "terminal": .string("t9"), "keys": .array([.string("ctrl+u"), .string("ctrl+enter")]),
+        ]))
+    }
+
+    @Test func putCarriesNameAndBase64() {
+        #expect(TerminalCalls.put("t9", name: "a b.png", data: Data([1, 2, 3])) == RPCCall("terminal.put", [
+            "terminal": .string("t9"), "name": .string("a b.png"), "data": .string("AQID"),
+        ]))
+    }
+
     @Test func sendInterruptKillRemove() {
         #expect(TerminalCalls.send("t9", text: "ls -la") == RPCCall("terminal.send", ["terminal": .string("t9"), "text": .string("ls -la")]))
         #expect(TerminalCalls.interrupt("t9") == RPCCall("terminal.interrupt", ["terminal": .string("t9")]))
@@ -73,6 +85,24 @@ struct TerminalActionsTests {
         let client = await recordingClient(log) { _, _ in .ok(.object(["text": .string("$ ls\n"), "complete": .bool(true), "how": .string("screen")])) }
         #expect(try await TerminalActions(client: client).screen("t9", history: 200) == "$ ls\n")
         #expect(log.params("terminal.read").first?["lines"] == .int(200))
+    }
+
+    @Test func keysByNameAreSentAsGiven() async throws {
+        let log = CallLog()
+        let client = await recordingClient(log) { _, _ in .ok(.object([:])) }
+        try await TerminalActions(client: client).keys("t9", names: ["up", "ctrl+u"])
+        #expect(log.params("terminal.keys") == [.object(["terminal": .string("t9"), "keys": .array([.string("up"), .string("ctrl+u")])])])
+    }
+
+    @Test func putReturnsThePath() async throws {
+        let log = CallLog()
+        let client = await recordingClient(log) { _, _ in .ok(.object(["path": .string("/h/files/t9/a.png"), "bytes": .int(3)])) }
+        #expect(try await TerminalActions(client: client).put("t9", name: "a.png", data: Data([1, 2, 3])) == "/h/files/t9/a.png")
+    }
+
+    @Test func putWithoutAPathFails() async throws {
+        let client = await recordingClient(CallLog()) { _, _ in .ok(.object([:])) }
+        await #expect(throws: ActionError.self) { try await TerminalActions(client: client).put("t9", name: "a.png", data: Data()) }
     }
 
     @Test func interruptReturnsTheOutcome() async throws {

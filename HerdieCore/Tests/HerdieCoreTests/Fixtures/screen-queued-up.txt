@@ -1,0 +1,12 @@
+  mostly invisible. They trimmed wicks, polished brass, wound the
+  clockwork that turned the lens, and cleaned soot off the glass
+  every morning so the light would be clear again at night. On rock
+  stations far offshore they might go weeks without seeing anyone
+  except the other keepers, and storms could cut them off for longer.
+─────────────────────────────────────────────────────────────────────
+❯ <hc from="t4r">after that, say bye</hc>
+─────────────────────────────────────────────────────────────────────
+  _bench  ⏇ main
+  Opus 5.5 · medium   ctx ━──── 20%
+  5h ───── 2% 48m   7d ━──── 13% 26h   fbl ───── 0%
+  ⏵⏵ auto mode on · 1 shell

@@ -1,0 +1,34 @@
+⏺ bye
+✻ Sautéed for 1s · done 11:14 PM
+❯ <hc from="t4r">/cost</hc>
+⏺ I can't run /cost myself. It's a built-in Claude Code command, not
+  a skill, and it only works when you type it directly at the prompt.
+  Try entering /cost as its own message; if it shows up here as text
+  instead, your client didn't recognise it as a command.
+✻ Sautéed for 2s · done 11:14 PM
+❯ <hc from="t4r">/status</hc>
+⏺ I can't run /status either. Like /cost, it's a built-in Claude Code
+  command, so you need to type it directly at the prompt. Since it
+  came through to me as text, the client didn't treat it as a
+  command.
+✻ Crunched for 1s · done 11:15 PM
+❯ <hc from="t4r">/model</hc>
+⏺ /model is also a built-in command, so I can't run it from here.
+  You'll need to type it directly at the prompt to switch models.
+  For what it's worth, this session is running Claude Opus 5.5
+  (claude-opus-5-5).
+✻ Brewed for 2s · done 11:15 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new sessions. For other models, use
+  --model.
+  ❯ 1.  Default (recommended) ✔  Opus 5.5 · Best for everyday,
+                                 complex tasks
+    2.  Opus 5.5                 For complex work and everyday
+                                 tasks
+    3.  Fable 5.2                For your toughest challenges
+    4.  Sonnet 5.5               Most efficient for simpler tasks
+    5.  Haiku 5.5                Fastest for quick answers
+    ▸   More models
+  ◐ Medium effort (default) ←/→ to adjust
+  s to use this session only · Enter to save · Esc to cancel

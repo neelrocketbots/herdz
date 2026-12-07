@@ -1,0 +1,14 @@
+❯ /config
+  ⎿  Set Auto-compact to off
+❯ /config
+  ⎿  Set Auto-compact to on
+❯ /model
+  ⎿  Set model to Opus 5.5 (default) and saved as your default for
+     new sessions
+─────────────────────────────────────────────────────────────────────
+❯ 
+─────────────────────────────────────────────────────────────────────
+  _bench  ⏇ main
+  Opus 5.5 · medium   ctx ━──── 22%
+  5h ───── 2% 41m   7d ━──── 14% 26h   fbl ───── 0%
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents

@@ -47,6 +47,16 @@ public enum TerminalCalls {
         RPCCall("terminal.keys", ["terminal": .string(terminal), "keys": .array(keys.map { .string($0.hcName) })])
     }
 
+    /// Any hc key names (`ctrl+u`, `ctrl+enter`, …), not just the key bar's.
+    public static func keys(_ terminal: String, names: [String]) -> RPCCall {
+        RPCCall("terminal.keys", ["terminal": .string(terminal), "keys": .array(names.map(JSONValue.string))])
+    }
+
+    /// Writes bytes beside the terminal on its machine; types nothing.
+    public static func put(_ terminal: String, name: String, data: Data) -> RPCCall {
+        RPCCall("terminal.put", ["terminal": .string(terminal), "name": .string(name), "data": .string(data.base64EncodedString())])
+    }
+
     public static func interrupt(_ terminal: String) -> RPCCall { RPCCall("terminal.interrupt", ["terminal": .string(terminal)]) }
     public static func kill(_ terminal: String) -> RPCCall { RPCCall("terminal.kill", ["terminal": .string(terminal)]) }
     public static func remove(_ terminal: String) -> RPCCall { RPCCall("terminal.rm", ["terminal": .string(terminal)]) }
@@ -121,6 +131,17 @@ public struct TerminalActions: Sendable {
 
     public func keys(_ terminal: String, _ keys: [TerminalKey]) async throws {
         _ = try await perform(TerminalCalls.keys(terminal, keys))
+    }
+
+    public func keys(_ terminal: String, names: [String]) async throws {
+        _ = try await perform(TerminalCalls.keys(terminal, names: names))
+    }
+
+    /// Writes bytes beside the terminal on the Mac (hc removes them with the terminal). Returns the file's path there.
+    public func put(_ terminal: String, name: String, data: Data) async throws -> String {
+        let r = try await perform(TerminalCalls.put(terminal, name: name, data: data))
+        guard let path = r["path"]?.stringValue, !path.isEmpty else { throw ActionError.other(ActionError.genericMessage) }
+        return path
     }
 
     /// `stopped`, `exited`, `still_working` or `unknown`.
