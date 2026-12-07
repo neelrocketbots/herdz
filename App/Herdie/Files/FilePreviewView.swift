@@ -107,7 +107,7 @@ struct CodeLinesView: View {
                         let i = n - window.firstLine
                         CodeLineRow(
                             number: n,
-                            text: i < model.highlighted.count ? model.highlighted[i] : AttributedString(window.lines[i]),
+                            text: i < model.highlighted.count ? model.highlighted[i] : AttributedString(FilePreviewModel.displayed(window.lines[i])),
                             marked: n == model.markedLine,
                             digits: digits
                         )

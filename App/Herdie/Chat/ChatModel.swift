@@ -66,7 +66,8 @@ final class ChatModel {
     @ObservationIgnored private var earlierLoad: Task<Bool, Never>?
     /// The single background backfill, started by `refresh` while `run` is active.
     @ObservationIgnored private var backfillTask: Task<Void, Never>?
-    @ObservationIgnored private var isRunning = false
+    /// Overlapping `run` calls (a quick pop and re-push) each count: one ending must not stop the other.
+    @ObservationIgnored private var activeRuns = 0
 
     /// A poll re-locates the session at least this often (the file moves on /clear).
     static let relocateInterval: Duration = .seconds(10)
@@ -176,10 +177,12 @@ final class ChatModel {
     /// While `run` is active: page back whenever the current reader still needs it (a late session, Retry,
     /// or a new reader after a pid change). One backfill at a time.
     private func startBackfillIfNeeded() async {
-        guard isRunning, backfillTask == nil, await reader.needsBackfill else { return }
+        guard activeRuns > 0, backfillTask == nil, await reader.needsBackfill else { return }
         backfillTask = Task { [weak self] in
             await self?.backfill()
             self?.backfillTask = nil
+            // A `run` that started while this one was winding down skipped its own start.
+            await self?.startBackfillIfNeeded()
         }
     }
 
@@ -320,8 +323,8 @@ final class ChatModel {
 
     /// While on screen: refresh when the terminal's turn/status changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {
-        isRunning = true
-        defer { isRunning = false }
+        activeRuns += 1
+        defer { activeRuns -= 1 }
         // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()

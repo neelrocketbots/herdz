@@ -116,3 +116,16 @@ private func numbered(_ n: Int) -> String { (1...n).map { "let v\($0) = \($0)\n"
     #expect(m.highlighted[0].runs.count == 1)
     #expect(m.highlighted[1].runs.count > 1)
 }
+
+@MainActor @Test func overlongLinesAreCappedForDisplayButKeptWhole() async {
+    let cap = FilePreviewModel.maxDisplayedLine
+    let long = String(repeating: "x", count: cap * 50)
+    #expect(FilePreviewModel.displayed("short") == "short")
+    #expect(FilePreviewModel.displayed(String(repeating: "y", count: cap)).count == cap)
+    #expect(FilePreviewModel.displayed(long) == String(repeating: "x", count: cap) + "\u{2026}")
+    let m = model(FileRef(path: "a.js"), text: ["/r/a.js": long + "\nlet a = 1\n"])
+    await m.load()
+    #expect(String(m.highlighted[0].characters).count == cap + 1)
+    guard case .lines(let w) = m.content else { Issue.record("not lines"); return }
+    #expect(w.lines[0] == long)      // search and copy still see everything
+}

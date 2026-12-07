@@ -48,6 +48,14 @@ final class FilePreviewModel {
     private enum Paging { case more, earlier }
     /// Longer lines are drawn plain: tokenizing them costs more than the colour is worth.
     nonisolated static let maxHighlightedLine = 2_000
+    /// Longest line shown (and read by VoiceOver); the model keeps the full text for search and copy.
+    nonisolated static let maxDisplayedLine = 2_000
+
+    /// `line` cut to `maxDisplayedLine` characters with an ellipsis. Minified files have megabyte lines.
+    nonisolated static func displayed(_ line: String) -> String {
+        guard line.utf16.count > maxDisplayedLine else { return line }
+        return String(line.prefix(maxDisplayedLine)) + "\u{2026}"
+    }
     nonisolated static let maxImagePixels = 4_096
     @ObservationIgnored private let requestedLine: Int?
     @ObservationIgnored private let home: String
@@ -223,7 +231,7 @@ final class FilePreviewModel {
         out.reserveCapacity(lines.count)
         for line in lines {
             if line.utf16.count > maxHighlightedLine {
-                out.append(AttributedString(line))
+                out.append(AttributedString(displayed(line)))
             } else {
                 out.append(SyntaxStyle.attributed(SyntaxHighlighter.tokens(line, language, inBlockComment: &inBlock)))
             }

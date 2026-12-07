@@ -82,7 +82,9 @@ struct SendStopButton: View {
                 }
             }
             .frame(width: side, height: side)
-            .contentShape(.circle)
+            // The circle keeps its size; the tap area is at least 44 x 44 pt.
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .disabled(model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))

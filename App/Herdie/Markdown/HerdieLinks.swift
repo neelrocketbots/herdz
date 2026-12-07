@@ -42,8 +42,8 @@ struct HerdieLinks: ViewModifier {
             .environment(\.openURL, OpenURLAction { url in
                 Self.handle(url, openFile: { openFile($0) }, open: open, confirm: { pending = $0 }) ? .handled : .discarded
             })
-            .confirmationDialog(pending.map(LinkRoute.confirmTitle) ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
-                Button("Open") { if let url = pending { open(url) } }
+            .confirmationDialog(pending.map(LinkRoute.confirmTitle) ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible, presenting: pending) { url in
+                Button("Open") { open(url) }
                 Button("Cancel", role: .cancel) {}
             }
             .alert("Can't open link", isPresented: $failed) { Button("OK", role: .cancel) {} }

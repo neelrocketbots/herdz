@@ -238,6 +238,8 @@ struct JumpToLatestButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "arrow.down.circle").font(.title3.weight(.semibold)).frame(width: 40, height: 40)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.circle)
         }
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
