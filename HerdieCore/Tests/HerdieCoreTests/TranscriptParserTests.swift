@@ -1,0 +1,55 @@
+import Testing
+@testable import HerdieCore
+
+private func records(_ name: String) throws -> [TranscriptRecord] {
+    try Fixture.text(name).split(separator: "\n", omittingEmptySubsequences: true)
+        .flatMap { TranscriptParser.parse(line: String($0)) }
+}
+
+@Test func parsesBasicTranscript() throws {
+    let r = try records("transcript-basic.jsonl")
+    #expect(r == [
+        .user(uuid: "u1", text: "Add a README", imageCount: 0),
+        .thinking(uuid: "a1#0", text: "Plan it."),
+        .assistantText(uuid: "a1#1", text: "I'll write it."),
+        .toolUse(id: "toolu_1", name: "Write", input: .object(["file_path": .string("/r/README.md"), "content": .string("# R\n")])),
+        .toolResult(toolUseID: "toolu_1", text: "File created", isError: false),
+        .toolUse(id: "toolu_2", name: "Bash", input: .object(["command": .string("rm -rf build")])),
+        .toolResult(toolUseID: "toolu_2", text: "denied", isError: true),
+        .user(uuid: "u3", text: "try again", imageCount: 1),
+    ])
+}
+
+@Test func garbageAndUnknownLinesAreSkipped() {
+    #expect(TranscriptParser.parse(line: "not json").isEmpty)
+    #expect(TranscriptParser.parse(line: "{\"type\":\"brand-new-type\",\"x\":1}").isEmpty)
+    #expect(TranscriptParser.parse(line: "{\"type\":\"assistant\"}").isEmpty)
+    #expect(TranscriptParser.parse(line: "").isEmpty)
+}
+
+@Test func compactSummaryIsItsOwnRecord() {
+    let line = #"{"type":"user","uuid":"c1","isCompactSummary":true,"message":{"content":"Summary text"}}"#
+    #expect(TranscriptParser.parse(line: line) == [.compactSummary(uuid: "c1", text: "Summary text")])
+}
+
+@Test func unwrapsHcSendEnvelope() {
+    let a = #"{"type":"user","uuid":"u9","message":{"content":"<hc from=\"t12\">ship it</hc>"}}"#
+    let b = #"{"type":"user","uuid":"u9","message":{"content":"<hc>ship it</hc>"}}"#
+    let expected: [TranscriptRecord] = [.user(uuid: "u9", text: "ship it", imageCount: 0)]
+    #expect(TranscriptParser.parse(line: a) == expected)
+    #expect(TranscriptParser.parse(line: b) == expected)
+    let mid = #"{"type":"user","uuid":"u8","message":{"content":"see <hc>x</hc> here"}}"#
+    #expect(TranscriptParser.parse(line: mid) == [.user(uuid: "u8", text: "see <hc>x</hc> here", imageCount: 0)])
+}
+
+@Test func hugeToolResultIsTruncated() {
+    let big = String(repeating: "x", count: 3_000_000)
+    let line = #"{"type":"user","uuid":"u","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":""# + big + #""}]}}"#
+    let clock = ContinuousClock()
+    var parsed: [TranscriptRecord] = []
+    let elapsed = clock.measure { parsed = TranscriptParser.parse(line: line) }
+    #expect(elapsed < .seconds(2))
+    guard case .toolResult(_, let text, _) = parsed.first else { Issue.record("no result"); return }
+    #expect(text.count < 4_100)
+    #expect(text.hasSuffix("… 2996000 more characters"))
+}
