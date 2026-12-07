@@ -39,3 +39,11 @@ This Claude version's Agent tool has no foreground option and no `run_in_backgro
 - gh found on hc's PATH: **yes** (`/opt/homebrew/bin/gh`).
 
 Caveat for Task 7: since no open main `Agent` call exists in either case, "subagent prompt" must be detected from the subagent files (an unfinished `agent-*.meta.json` whose jsonl ends in an open tool_use), not from an open main-agent call.
+
+## Residual approval races (accepted, 2026-12-08)
+
+Allow types keys only when the live `terminal.get` `status_ms` and msg still match the prompt that was shown, and the re-check names exactly one open call. Two narrow races remain, and closing them needs Herdr support:
+1. **Identical commands back to back.** Prompt B replaces A with the same msg without leaving `blocked`, so `status_ms` doesn't change. B's tool_use also lands after the re-check read. The window is about 0.5–2 s, and it needs a person answering A on the Mac at that moment.
+2. **The gap between the last `terminal.get` and `terminal.keys`.** This is one round trip, about 50–300 ms.
+
+**Herdr feature request:** a prompt id on the blocked status, or a conditional keys call, so keys are sent only if the status still matches.
