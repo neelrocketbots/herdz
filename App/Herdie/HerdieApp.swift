@@ -11,6 +11,8 @@ struct HerdieApp: App {
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("-herdiePreviewAgents") {
                     AgentsView().environment(AgentsPreviewData.model())
+                } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewWelcome") {
+                    OnboardingFlow()
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewChat") {
                     ChatPreviewScreen()
                 } else if let mode = UserDefaults.standard.string(forKey: "herdiePreviewFile") {

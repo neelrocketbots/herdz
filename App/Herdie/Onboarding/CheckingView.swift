@@ -13,12 +13,18 @@ struct CheckingView: View {
 
     var body: some View {
         List {
-            row("SSH to \(draft.target.host)", done: report != nil || (hostPinned && failure == nil))
-            row("Herdr found", done: report != nil, detail: report.map { "hc \($0.hcVersion)" })
-            row("Connected to Herdr", done: report != nil, detail: report.map { "\($0.terminalCount) terminals" })
-            row("Claude Code sessions", done: report != nil, detail: report.map { "\($0.sessionsFound) of \($0.agentCount) agents" })
+            row(.ssh, "SSH to \(draft.target.host)")
+            row(.herdr, "Herdr found", detail: report.map { "hc \($0.hcVersion)" })
+            row(.connected, "Connected to Herdr", detail: report.map { "\($0.terminalCount) terminals" })
+            row(.sessions, "Claude Code sessions", detail: report.map { "\($0.sessionsFound) of \($0.agentCount) agents" })
             if let pinned = model.configs.current?.pinnedHostKey {
-                Section("This Mac's key") { HostKeyFingerprintView(openSSH: pinned) }
+                Section {
+                    HostKeyFingerprintView(openSSH: pinned)
+                } header: {
+                    Text("This Mac's key")
+                } footer: {
+                    Label("Pinned. A different key is refused.", systemImage: "lock.shield")
+                }
             }
             if let failure {
                 Section {
@@ -33,11 +39,13 @@ struct CheckingView: View {
         .scrollContentBackground(.hidden)
         .background(AppBackground())
         .navigationTitle("Checking")
-        .toolbar {
+        .safeAreaInset(edge: .bottom) {
             if report != nil {
-                Button(onDone == nil ? "Open Herdie" : "Done") {
-                    if let onDone { onDone() } else { model.finishOnboarding() }
+                Button { if let onDone { onDone() } else { model.finishOnboarding() } } label: {
+                    Text(onDone == nil ? "Open Herdie" : "Done").frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.glassProminent).controlSize(.large)
+                .padding(.horizontal, 20).padding(.bottom, 8)
             }
         }
         .task { await run() }
@@ -45,14 +53,21 @@ struct CheckingView: View {
 
     private var hostPinned: Bool { model.configs.current?.pinnedHostKey != nil }
 
-    private func row(_ title: String, done: Bool, detail: String? = nil) -> some View {
-        HStack {
-            Image(systemName: done ? "checkmark.circle.fill" : (running ? "circle.dotted" : "circle"))
-                .foregroundStyle(done ? .green : .secondary)
+    private func row(_ step: CheckStep, _ title: String, detail: String? = nil) -> some View {
+        let state = OnboardingCheck.state(of: step, finished: report != nil, running: running, failure: failure, hostPinned: hostPinned)
+        return HStack {
+            switch state {
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+            case .checking: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
+            case .pending: Image(systemName: "circle").foregroundStyle(.secondary)
+            }
             Text(title)
             Spacer()
             if let detail { Text(detail).foregroundStyle(.secondary) }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(state.spoken)
     }
 
     private func run() async {
