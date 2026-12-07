@@ -2,80 +2,79 @@ import SwiftUI
 import UIKit
 import HerdieCore
 
+/// The prompt sheet: one card per kind of prompt (permission with notes, plan, question, or the fallback).
 struct ApproveSheet: View {
     @Bindable var model: ChatModel
-    /// Opens the raw terminal when the request can't be read here; nil where it can't be pushed.
+    /// Closes the sheet and shows the raw terminal (for a prompt that can't be answered here); nil where it can't be pushed.
     var openTerminal: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// Re-armed whenever the request changes: a tap within `TapGuard.delay` of it is ignored.
+    @Environment(\.scenePhase) private var scenePhase
+    /// Re-armed whenever the card changes: a tap within `TapGuard.delay` of it is ignored.
     @State private var tapGuard = TapGuard()
     @State private var armed = false
-    /// The request the guard was armed for: a tap on any other (one frame before `.task` re-arms) is ignored.
+    /// The card the guard was armed for: a tap on any other (one frame before `.task` re-arms) is ignored.
     @State private var guarded: GuardKey?
+    /// A note for Allow or Deny; sent with the answer when not blank.
+    @State private var note = ""
 
-    /// What the guard is armed for: the request as shown, and whose call it is. The same command from another
-    /// agent (another call id) re-arms.
+    /// What the guard is armed for: the prompt, the card (without the fallback's live lines), and whose call it is.
+    /// The same command from another agent (another call id), or a new prompt with the same card, re-arms.
     private struct GuardKey: Equatable {
-        var prompt: ApprovalPrompt
+        var prompt: PromptStamp?
+        var card: PromptCard
         var target: ApprovalTarget?
     }
 
+    private struct ScreenReadKey: Equatable { var prompt: PromptStamp?; var active: Bool }
+
     private var currentKey: GuardKey {
-        let target = model.pendingApproval
-        return GuardKey(prompt: ApprovalPrompt(pending: target?.call, isReading: model.isReadingPrompt), target: target)
+        GuardKey(prompt: model.shownPrompt, card: model.prompts.card.armingKey, target: model.pendingApproval)
     }
+    /// The chat's one in-flight gate: no tap while plain Allow/Deny or a card run works the Mac's input.
+    private var canTap: Bool { armed && !model.isAnswering && !model.isRunningPromptCard }
 
     var body: some View {
-        let key = currentKey
-        let prompt = key.prompt
+        let card = model.prompts.card
+        let key = GuardKey(prompt: model.shownPrompt, card: card.armingKey, target: model.pendingApproval)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    if case .subagent(_, let description) = key.target?.source {
-                        SubagentAskLabel(description: description)
-                    }
-                    switch prompt.status {
-                    case .ready:
-                        ApprovalRequestCard(prompt: prompt)
+                    switch card {
                     case .reading:
+                        Text("Reading the prompt…").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        subagentLabel(key.target)
                         ProgressView().accessibilityLabel("Reading the prompt")
-                    case .unreadable:
-                        // The question already says it couldn't be read: the way forward is the terminal itself.
-                        if let openTerminal {
-                            Button(action: openTerminal) {
-                                Label("Terminal", systemImage: "terminal")
-                                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-                            }
-                            .buttonStyle(.bordered)
-                            .accessibilityLabel("Open terminal")
-                        }
+                    case .permission(let prompt, let notes):
+                        permission(prompt, notes: notes, target: key.target, shown: key.prompt)
+                    case .plan:
+                        // Task 8 replaces this line with PlanCard.
+                        subagentLabel(key.target)
+                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, shown: key.prompt)
+                    case .question:
+                        // Task 9 replaces this line with QuestionCard.
+                        subagentLabel(key.target)
+                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, shown: key.prompt)
+                    case .fallback(let lines, let canCancel):
+                        subagentLabel(key.target)
+                        fallback(lines: lines, canCancel: canCancel, shown: key.prompt)
                     }
-                    if let error = model.approveError { Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange) }
-                    // The decisions sit after the whole request, never over it: reaching Allow means scrolling past it.
-                    VStack(spacing: 8) {
-                        ForEach(prompt.decisions, id: \.self) { d in
-                            Button { Task { await answer(d) } } label: {
-                                Label(ApprovalPrompt.label(d), systemImage: d == .no ? "xmark" : "checkmark")
-                                    .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
-                                    .foregroundStyle(Color(rgb: d == .no ? Palette.denyText : Palette.allowText))
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color(rgb: d == .no ? Palette.denyFill : Palette.allowFill))
-                            .disabled(model.isAnswering || !armed)
-                        }
+                    if let error = model.approveError ?? model.prompts.error {
+                        Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange)
                     }
-                    .padding(.top, 4)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
-            .onAppear { model.clearApproveError() }
+            .onAppear { model.clearApproveError(); model.prompts.clearError() }
             .onChange(of: model.approveError) { _, error in
                 if let error { AccessibilityNotification.Announcement(error).post() }
             }
-            .haptic(.error, trigger: model.approveError) { _, error in error != nil }
+            .onChange(of: model.prompts.error) { _, error in
+                if let error { AccessibilityNotification.Announcement(error).post() }
+            }
+            .onChange(of: model.shownPrompt) { _, _ in note = "" }
+            .haptic(.error, trigger: model.approveError ?? model.prompts.error) { _, error in error != nil }
             .navigationTitle("Claude needs you")
             .navigationSubtitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -85,24 +84,90 @@ struct ApproveSheet: View {
                 }
             }
         }
-        // Large whenever the request might not fit above the fold at medium.
-        .presentationDetents(prompt.opensLarge(accessibilitySize: typeSize.isAccessibilitySize) ? [.large] : [.medium, .large])
+        .presentationDetents(detents(card))
         .task(id: key) {
             tapGuard = TapGuard()
             guarded = key
             armed = false
             try? await Task.sleep(for: TapGuard.delay)
-            // A newer request cancelled this wait and armed its own guard.
+            // A newer card cancelled this wait and armed its own guard.
             guard !Task.isCancelled else { return }
             armed = true
         }
+        // The screen, for the cards' digits and notes and the fallback: at once for each prompt, then every 2 s while
+        // the app is active.
+        .task(id: ScreenReadKey(prompt: model.shownPrompt, active: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await model.prompts.readScreen()
+                try? await Task.sleep(for: TerminalFooter.refreshInterval)
+            }
+        }
     }
 
-    private func answer(_ d: ApprovalDecision) async {
+    @ViewBuilder private func subagentLabel(_ target: ApprovalTarget?) -> some View {
+        if case .subagent(_, let description) = target?.source {
+            SubagentAskLabel(description: description)
+        }
+    }
+
+    @ViewBuilder private func fallback(lines: [String], canCancel: Bool, shown: PromptStamp?) -> some View {
+        FallbackCard(lines: lines, canCancel: canCancel, enabled: canTap, openTerminal: openTerminal) {
+            act(.cancel, shown: shown)
+        }
+    }
+
+    @ViewBuilder private func permission(_ prompt: ApprovalPrompt, notes: PermissionNotes, target: ApprovalTarget?,
+                                         shown: PromptStamp?) -> some View {
+        let withNote = !PromptText.singleLine(note).isEmpty
+        Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        subagentLabel(target)
+        ApprovalRequestCard(prompt: prompt)
+        if notes.allow { NoteField(text: $note, placeholder: "Note", spoken: "Note for Claude") }
+        // The decisions sit after the whole request, never over it: reaching Allow means scrolling past it.
+        VStack(spacing: 8) {
+            ForEach(prompt.decisions, id: \.self) { d in
+                let offered = !withNote || (d == .yes ? notes.allow : notes.deny)
+                PromptButton(title: ApprovalPrompt.label(d),
+                             symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "xmark.message" : "xmark"),
+                             role: d == .yes ? .allow : .deny,
+                             spoken: withNote ? "\(ApprovalPrompt.label(d)) with note" : nil) {
+                    Task { await answer(d, shown: shown) }
+                }
+                .disabled(!canTap || !offered)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func detents(_ card: PromptCard) -> Set<PresentationDetent> {
+        switch card {
+        // Large whenever the request might not fit above the fold at medium.
+        case .permission(let prompt, _):
+            prompt.opensLarge(accessibilitySize: typeSize.isAccessibilitySize) ? [.large] : [.medium, .large]
+        case .reading: [.medium, .large]
+        case .plan, .question, .fallback: [.large]
+        }
+    }
+
+    private func answer(_ d: ApprovalDecision, shown: PromptStamp?) async {
         // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
         guard guarded == currentKey, tapGuard.allows() else { return }
+        let text = PromptText.singleLine(note)
+        if !text.isEmpty {
+            if await model.prompts.perform(d == .yes ? .allowWithNote(text) : .denyWithNote(text), shown: shown) { dismiss() }
+            return
+        }
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
+    }
+
+    /// Runs a card action on the prompt as drawn (`shown`): refused if another prompt has replaced it.
+    private func act(_ action: PromptAction, shown: PromptStamp?) {
+        Task {
+            guard guarded == currentKey, tapGuard.allows() else { return }
+            if await model.prompts.perform(action, shown: shown) { dismiss() }
+        }
     }
 }
 

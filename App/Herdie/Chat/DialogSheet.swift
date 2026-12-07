@@ -57,7 +57,7 @@ private struct RereadKey: Equatable { let active: Bool; let since: ContinuousClo
 
 /// The dialog's lines, monospaced, shrunk as one (down to 0.6) so the widest line fits; the columns stay
 /// lined up. Wider still: it scrolls sideways.
-private struct DialogText: View {
+struct DialogText: View {
     let lines: [String]
     @Environment(Preferences.self) private var prefs
     @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 13

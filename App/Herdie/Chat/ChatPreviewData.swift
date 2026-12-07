@@ -216,7 +216,8 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewSuggestion`: the Mac shows a prompt suggestion, so the placeholder carries it.
     /// `-herdiePreviewStale`: a sent message no record matched, so its bubble offers Retry and Remove.
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
-    @State private var model = ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
+    /// `-herdiePreviewPrompt <kind>`: the approve sheet on one prompt kind (see `PromptPreviewData`).
+    @State private var model = PromptPreviewData.model() ?? (ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
         : ChatPreviewData.model(
             blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"),
@@ -227,7 +228,7 @@ struct ChatPreviewScreen: View {
             dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"),
             queued: ProcessInfo.processInfo.arguments.contains("-herdiePreviewQueued"),
             suggestion: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSuggestion"),
-            stale: ProcessInfo.processInfo.arguments.contains("-herdiePreviewStale"))
+            stale: ProcessInfo.processInfo.arguments.contains("-herdiePreviewStale")))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.

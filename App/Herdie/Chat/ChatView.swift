@@ -228,7 +228,7 @@ struct ChatView: View {
                 }
                 if model.isBlocked {
                     Button { showApprove = true } label: {
-                        Label("Needs your approval", systemImage: "hand.raised.fill").font(.headline).frame(maxWidth: .infinity)
+                        Label(model.prompts.bar.title, systemImage: model.prompts.bar.symbol).font(.headline).frame(maxWidth: .infinity)
                             .foregroundStyle(Color(rgb: Palette.needsYouText))
                     }
                     .buttonStyle(.borderedProminent).tint(Color(rgb: Palette.needsYouFill)).padding(.horizontal, 12)
