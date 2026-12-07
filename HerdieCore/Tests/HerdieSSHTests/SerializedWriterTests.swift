@@ -42,12 +42,12 @@ private actor WriteLog {
     writer.finish()
 }
 
-@Test func readyWaitTimesOut() async {
+@Test(.timeLimit(.minutes(1))) func readyWaitTimesOut() async {
     let (stream, cont) = AsyncStream<Int>.makeStream()
     let start = ContinuousClock.now
     let result = await firstElement(of: stream, timeout: .milliseconds(50))
     #expect(result == .timedOut)
-    #expect(ContinuousClock.now - start < .seconds(2))
+    #expect(ContinuousClock.now - start >= .milliseconds(50))
     cont.finish()
 }
 

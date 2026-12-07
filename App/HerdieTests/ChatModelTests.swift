@@ -234,7 +234,7 @@ private final class Located: @unchecked Sendable { var ref: SessionRef? }
     #expect(model.approveError == ActionError.unavailable.message)
     #expect(model.error == nil)
     let second = Task { await model.approve(.no) }
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil { model.isAnswering }
     #expect(model.approveError == nil)
     _ = await second.value
     model.clearApproveError()
@@ -258,7 +258,7 @@ private final class Located: @unchecked Sendable { var ref: SessionRef? }
     let model = ChatModel(terminalID: "t1", store: store, deps: d)
     async let first: Void = model.stop()
     async let second: Void = model.stop()
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil { model.isStopping }
     #expect(model.isStopping)
     _ = await (first, second)
     #expect(count.n == 1)
@@ -315,7 +315,7 @@ private final class LocateCount: @unchecked Sendable { var n = 0 }
     src.delay.withLock { $0 = .milliseconds(100) }
     async let first = model.loadEarlier()
     async let second = model.loadEarlier()
-    try await Task.sleep(for: .milliseconds(30))
+    try await waitUntil { model.isLoadingEarlier }
     #expect(model.isLoadingEarlier)
     model.topReached()      // a scroll to the top while loading adds nothing
     #expect(await [first, second] == [true, true])
@@ -341,7 +341,7 @@ private final class LocateCount: @unchecked Sendable { var n = 0 }
     src.delay.withLock { $0 = .milliseconds(200) }
     let second = ChatModel(terminalID: "t1", store: store, deps: d)
     let opening = Task { await second.refresh() }
-    try await Task.sleep(for: .milliseconds(100))
+    try await waitUntil { !second.isLoadingInitial }
     #expect(!second.isLoadingInitial)
     #expect(second.transcript.items.count == 100)       // from the cache, while the read is in flight
     await opening.value
@@ -420,11 +420,11 @@ private final class Flag: @unchecked Sendable { var on = false }
     d.locate = { pid in found.on ? try await real(pid) : nil }
     let model = ChatModel(terminalID: "t1", store: store, deps: d)
     let running = Task { await model.run() }
-    try await Task.sleep(for: .milliseconds(100))
+    try await waitUntil { model.phase == .noSession }
     #expect(model.phase == .noSession)
     found.on = true
     await model.refresh()           // Retry
-    for _ in 0..<40 where model.transcript.items.count < 430 { try await Task.sleep(for: .milliseconds(50)) }
+    try await waitUntil { model.transcript.items.count >= 430 }
     running.cancel()
     await running.value
     #expect(model.transcript.items.count == 430)
@@ -575,4 +575,29 @@ private final class Flag: @unchecked Sendable { var on = false }
     await model.send()
     #expect(!model.isSending)
     #expect(model.pendingSends == ["hello"])   // bubble stays until the transcript shows it
+}
+
+/// Polls `condition` until it holds or `timeout` passes; no fixed sleeps ordering the steps.
+@MainActor private func waitUntil(timeout: Duration = .seconds(20), _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+}
+
+@MainActor @Test(.timeLimit(.minutes(1))) func overlappingRunsDoNotStopEachOthersBackfill() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...450))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    src.delay.withLock { $0 = .milliseconds(150) }
+    let run1 = Task { await model.run() }
+    try await waitUntil { model.phase == .loaded }
+    run1.cancel()                   // popped while a backfill page is in flight
+    let run2 = Task { await model.run() }   // re-pushed
+    await run1.value
+    try await waitUntil { model.transcript.items.count >= 430 }
+    run2.cancel()
+    await run2.value
+    #expect(model.transcript.items.count == 430)
 }

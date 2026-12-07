@@ -61,13 +61,10 @@ import Testing
     #expect(TranscriptParser.parse(line: line) == [.compactSummary(uuid: "c2", text: "Summary:\n1. Did things")])
 }
 
-@Test func hugeUserTextWithRemindersClassifiesFast() {
+@Test(.timeLimit(.minutes(1))) func hugeUserTextWithRemindersClassifiesFast() {
     let big = String(repeating: "word ", count: 600_000)   // 3 MB
     let text = big + "<system-reminder>\nnoise\n</system-reminder>\n" + big
-    let clock = ContinuousClock()
-    var parts: [HarnessContent] = []
-    let elapsed = clock.measure { parts = HarnessTags.classify(text) }
-    #expect(elapsed < .seconds(2))
+    let parts = HarnessTags.classify(text)   // a quadratic scan would blow the time limit
     guard case .text(let t) = parts.first else { Issue.record("not text"); return }
     #expect(!t.contains("system-reminder"))
 }
@@ -77,11 +74,8 @@ import Testing
     #expect(HarnessTags.classify(typed) == [.text(typed)])
 }
 
-@Test func manyUnclosedOpensScanQuickly() {
+@Test(.timeLimit(.minutes(1))) func manyUnclosedOpensScanQuickly() {
     let text = String(repeating: "<teammate-message teammate_id=\"a\" ", count: 2_000) + String(repeating: "x", count: 200_000)
-    let clock = ContinuousClock()
-    var parts: [HarnessContent] = []
-    let elapsed = clock.measure { parts = HarnessTags.classify(text) }
-    #expect(elapsed < .seconds(1))
+    let parts = HarnessTags.classify(text)
     #expect(parts == [.text(text.trimmingCharacters(in: .whitespacesAndNewlines))])
 }

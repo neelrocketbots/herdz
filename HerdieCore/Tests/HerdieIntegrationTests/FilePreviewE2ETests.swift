@@ -4,12 +4,12 @@ import Testing
 @testable import HerdieCore
 
 /// File preview against the real local hc: text paging and line count through `file.read`, an image
-/// through `machine.exec`. Scratch files live in `<repo>/.worktrees/_bench/plan3a/`, removed afterwards.
+/// through `machine.exec`. Scratch files live in `<repo>/.worktrees/_bench/plan3a-<uuid>/`, removed afterwards.
 @Suite(.serialized, .enabled(if: integrationEnabled, "set HERDIE_INTEGRATION=1 with Herdr running"))
 struct FilePreviewE2ETests {
     static let bench = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent(".worktrees/_bench/plan3a")
+        .appendingPathComponent(".worktrees/_bench/plan3a-\(UUID().uuidString)")
 
     /// A 2×2 PNG (red, green / blue, white).
     static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSuQmCC")!
