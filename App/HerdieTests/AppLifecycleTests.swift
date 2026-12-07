@@ -201,3 +201,32 @@ struct ForegroundReturnTests {
     #expect(model.pinnedHostKey(for: SSHTarget(host: "b", username: "u")) == nil)
     #expect(model.pinnedHostKey(for: SSHTarget(host: "a", username: "u")) == "k")
 }
+
+/// Hosted by a test run, the app never SSHes to a Mac saved in the simulator's defaults.
+@Test func testHostIsDetected() {
+    #expect(TestHost.isActive(environment: ["XCTestConfigurationFilePath": "/x.xctestconfiguration"], xctestLoaded: false))
+    #expect(TestHost.isActive(environment: [:], xctestLoaded: true))
+    #expect(!TestHost.isActive(environment: [:], xctestLoaded: false))
+    #expect(TestHost.isActive())                       // this process
+}
+
+@MainActor @Test func theTestHostsModelNeverConnects() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA"))
+    let app = AppModel.forApp(testHost: true, configs: configs, defaults: defaults)
+    #expect(app.isOnboarded)
+    app.scenePhaseChanged(.active)
+    #expect(app.connection == nil)                     // no start, and no path watcher to start one
+    app.pathSettleDelay = .milliseconds(10)
+    app.pathChanged(NetworkPath(satisfied: true, interfaces: ["wifi"]))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(app.connection == nil)
+    // Even an explicit start reaches no Mac: no key (nor Keychain), and the connect seam refuses.
+    app.startConnection()
+    let c = try #require(app.connection)
+    for _ in 0..<300 where c.state != .failed(.keyUnavailable) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(c.state == .failed(.keyUnavailable))
+    await app.stopConnection()
+}

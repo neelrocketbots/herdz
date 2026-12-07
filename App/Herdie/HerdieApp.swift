@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct HerdieApp: App {
-    @State private var model = AppModel()
+    @State private var model = AppModel.forApp()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {

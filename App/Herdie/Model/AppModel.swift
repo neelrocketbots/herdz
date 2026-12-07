@@ -64,6 +64,8 @@ final class AppModel {
     @ObservationIgnored private let keyProvider: KeyProvider
     @ObservationIgnored private let connect: Connect
     @ObservationIgnored private let defaults: UserDefaults
+    /// False in the app hosted by tests: a foreground return neither connects nor watches the network.
+    @ObservationIgnored private let autoConnects: Bool
     /// The host key each Mac last presented, pinned or not: what "Trust new key" pins after confirmation.
     private(set) var seenHostKeys: [UUID: String] = [:]
 
@@ -79,6 +81,7 @@ final class AppModel {
         defaults: UserDefaults = .standard,
         preferences: Preferences? = nil,
         transcriptCache: TranscriptCache = TranscriptCache(storage: DirectoryCacheStorage.caches()),
+        autoConnects: Bool = true,
         keyProvider: @escaping KeyProvider = { try KeyStore.loadOrCreate() },
         connect: @escaping Connect = { target, key, pinned, onHostKey in
             try await SSHHCOpener.connect(
@@ -95,6 +98,7 @@ final class AppModel {
         self.transcriptCache = transcriptCache
         self.keyProvider = keyProvider
         self.connect = connect
+        self.autoConnects = autoConnects
         // Read state lives in Herdr's shared `herdr.seen` label now; drop the old phone-only copy.
         UserDefaults.standard.removeObject(forKey: "herdie.lastSeenTurn")
         onboardingComplete = defaults.bool(forKey: "herdie.onboardingComplete")
@@ -494,6 +498,7 @@ final class AppModel {
             pendingStop?.cancel()
             pendingStop = nil
             endBackgroundTask()
+            guard autoConnects else { return }
             startWatchingNetwork()
             guard isOnboarded else { return }
             if Self.shouldRestart(backgroundedAt: away, now: .now, state: connection?.state) {
