@@ -9,11 +9,11 @@ struct ChatItemRow: View {
             HStack { Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: 4) {
                     if images > 0 { Label("\(images) photo\(images == 1 ? "" : "s")", systemImage: "photo").font(.caption).foregroundStyle(.secondary) }
-                    if !text.isEmpty { ChatMarkdown(text: text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
+                    if !text.isEmpty { Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
                 }
             }
         case .assistant(_, let text):
-            ChatMarkdown(text: text).frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdown(text: text).equatable().frame(maxWidth: .infinity, alignment: .leading)
         case .thinking(_, let text):
             DisclosureGroup("Thinking") { Text(text).font(.footnote).foregroundStyle(.secondary) }
                 .font(.footnote).foregroundStyle(.secondary)

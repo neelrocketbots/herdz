@@ -18,15 +18,18 @@ enum ChatLinkRoute: Equatable {
 
     init(_ url: URL) {
         if let ref = FileRef(url: url) { self = .file(ref) }
-        else if url.scheme == "http" || url.scheme == "https" { self = .browser }
+        else if ["http", "https"].contains(url.scheme?.lowercased()) { self = .browser }
         else { self = .ignore }
     }
 }
 
 /// Chat and file markdown: the Glass theme, code colouring, file links to the preview, web links to Safari.
-struct ChatMarkdown: View {
+struct ChatMarkdown: View, Equatable {
     let text: String
     @Environment(\.openFile) private var openFile
+
+    /// Compared on text alone, so `.equatable()` at the call site skips re-parsing when only other state changes.
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text }
 
     var body: some View {
         Markdown(MarkdownLinks.rewrite(text))
@@ -73,17 +76,17 @@ struct HerdieCodeHighlighter: CodeSyntaxHighlighter {
 
 extension Theme {
     /// Dark Glass look: light text on black, translucent code backgrounds, blue links.
-    @MainActor static var herdie: Theme {
+    @MainActor static let herdie: Theme =
         Theme()
-            .text { ForegroundColor(Color(rgb: 0xF2F3F5)); FontSize(16) }
+            .text { ForegroundColor(Color(rgb: 0xF2F3F5)) }
             .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(.white.opacity(0.09)) }
             .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
             .strong { FontWeight(.semibold) }
-            .heading1 { c in c.label.markdownMargin(top: 16, bottom: 8).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
-            .heading2 { c in c.label.markdownMargin(top: 14, bottom: 8).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.25)) } }
-            .heading3 { c in c.label.markdownMargin(top: 12, bottom: 6).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.1)) } }
+            .heading1 { c in c.label.markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
+            .heading2 { c in c.label.markdownMargin(top: .em(0.875), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.25)) } }
+            .heading3 { c in c.label.markdownMargin(top: .em(0.75), bottom: .em(0.375)).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.1)) } }
             .paragraph { c in
-                c.label.fixedSize(horizontal: false, vertical: true).relativeLineSpacing(.em(0.2)).markdownMargin(top: 0, bottom: 10)
+                c.label.fixedSize(horizontal: false, vertical: true).relativeLineSpacing(.em(0.2)).markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .codeBlock { c in
                 ScrollView(.horizontal) {
@@ -91,8 +94,9 @@ extension Theme {
                         .markdownTextStyle { FontFamilyVariant(.monospaced); FontSize(.em(0.82)) }
                         .padding(12)
                 }
+                .accessibilityLabel("Code")
                 .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 12))
-                .markdownMargin(top: 0, bottom: 10)
+                .markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .blockquote { c in
                 HStack(spacing: 0) {
@@ -104,13 +108,12 @@ extension Theme {
             .table { c in
                 c.label.fixedSize(horizontal: false, vertical: true)
                     .markdownTableBorderStyle(.init(color: .white.opacity(0.16)))
-                    .markdownMargin(top: 0, bottom: 10)
+                    .markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .tableCell { c in
                 c.label.markdownTextStyle { if c.row == 0 { FontWeight(.semibold) } }
                     .padding(.vertical, 4).padding(.horizontal, 8)
             }
             .listItem { c in c.label.markdownMargin(top: .em(0.2)) }
-            .thematicBreak { Divider().overlay(Color.white.opacity(0.16)).markdownMargin(top: 12, bottom: 12) }
-    }
+            .thematicBreak { Divider().overlay(Color.white.opacity(0.16)).markdownMargin(top: .em(0.75), bottom: .em(0.75)) }
 }
