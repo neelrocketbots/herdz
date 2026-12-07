@@ -15,6 +15,8 @@ final class AppModel {
     /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
     @ObservationIgnored private var chatModelsMacID: UUID?
+    /// Saved transcripts (Library/Caches/Transcripts), shared by every chat.
+    @ObservationIgnored private let transcriptCache = TranscriptCache(storage: DirectoryCacheStorage.caches())
     /// The delayed disconnect after going to background.
     @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
@@ -131,7 +133,8 @@ final class AppModel {
             stop: { [weak self] t in try await Self.actions(self).stop(terminal: t) },
             approve: { [weak self] t, d, id, pending in
                 try await Self.actions(self).approve(terminal: t, decision: d, expectedToolUseID: id, currentPending: pending)
-            }
+            },
+            cache: transcriptCache
         )
     }
 

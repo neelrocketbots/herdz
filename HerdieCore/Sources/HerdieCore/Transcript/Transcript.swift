@@ -1,12 +1,12 @@
 import Foundation
 
-public struct ToolResult: Equatable, Sendable {
+public struct ToolResult: Equatable, Sendable, Codable {
     public var text: String
     public var isError: Bool
     public init(text: String, isError: Bool) { self.text = text; self.isError = isError }
 }
 
-public struct ToolCall: Equatable, Sendable {
+public struct ToolCall: Equatable, Sendable, Codable {
     public var id: String
     public var name: String
     public var input: JSONValue
@@ -16,7 +16,7 @@ public struct ToolCall: Equatable, Sendable {
     }
 }
 
-public enum ChatItem: Equatable, Sendable, Identifiable {
+public enum ChatItem: Equatable, Sendable, Identifiable, Codable {
     case user(id: String, text: String, imageCount: Int)
     case compactSummary(id: String, text: String)
     case assistant(id: String, text: String)
@@ -39,7 +39,7 @@ public enum ChatItem: Equatable, Sendable, Identifiable {
 }
 
 /// Chat items folded from transcript records. A `tool_use` and its `tool_result` become one item.
-public struct Transcript: Equatable, Sendable {
+public struct Transcript: Equatable, Sendable, Codable {
     public private(set) var items: [ChatItem] = []
     private var orphanResults: [String: ToolResult] = [:]   // results seen before their tool_use (paging)
 
@@ -52,8 +52,27 @@ public struct Transcript: Equatable, Sendable {
     /// Records from an earlier page of the current session, in file order.
     /// They go at the start of the current session: just after the latest divider.
     public mutating func prepend(_ records: [TranscriptRecord]) {
-        var index = items.lastIndex { if case .newSession = $0 { true } else { false } }.map { $0 + 1 } ?? 0
+        var index = currentSessionStart
         for record in records where insert(record, at: index) { index += 1 }
+    }
+
+    /// Index of the current session's first item: just after the latest divider, or 0.
+    public var currentSessionStart: Int {
+        items.lastIndex { if case .newSession = $0 { true } else { false } }.map { $0 + 1 } ?? 0
+    }
+
+    /// The items from `index` on. With `keepingResults`, a dropped tool call's result stays as an orphan,
+    /// so reading that call's line again (paging) brings the result back.
+    public func suffix(from index: Int, keepingResults: Bool) -> Transcript {
+        var out = Transcript()
+        out.items = Array(items[min(index, items.count)...])
+        out.orphanResults = orphanResults
+        if keepingResults {
+            for case .tool(let call) in items[..<min(index, items.count)] {
+                if let result = call.result { out.orphanResults[call.id] = result }
+            }
+        }
+        return out
     }
 
     public mutating func startNewSession(id: String) {
@@ -116,5 +135,17 @@ public struct Transcript: Equatable, Sendable {
         guard !items.contains(where: { $0.id == item.id }) else { return false }
         items.insert(item, at: index)
         return true
+    }
+}
+
+extension TranscriptRecord {
+    /// The id of the chat item this record becomes; nil for a tool result, which joins its call.
+    var itemID: String? {
+        switch self {
+        case .toolResult: nil
+        case .toolUse(let id, _, _): id
+        case .user(let uuid, _, _), .compactSummary(let uuid, _), .assistantText(let uuid, _), .thinking(let uuid, _),
+             .command(let uuid, _), .notice(let uuid, _, _): uuid
+        }
     }
 }

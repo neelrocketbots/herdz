@@ -18,8 +18,15 @@ public struct HCTranscriptSource: TranscriptSource {
 
 /// Reads one terminal's Claude Code transcript incrementally.
 /// `nextLine` is the first line not yet parsed; a line without "\n" is never consumed.
+/// First open reads only the last `initialWindow` lines; `loadEarlier` then pages back in pages of about
+/// `PageSizer.targetBytes`. A cached snapshot (`restore`) lets a reopened chat show at once.
 public actor TranscriptReader {
+    /// Lines to have loaded after a first open plus backfill (`needsBackfill`).
     public static let window = 400
+    /// Lines in the first read of a newly opened file: small, so the newest messages show quickly.
+    public static let initialWindow = 30
+    /// A restored snapshot further behind the file than this (estimated) is dropped: opening afresh is faster.
+    public static let catchUpBytes = 1024 * 1024
 
     let source: any TranscriptSource
     public private(set) var session: SessionRef?
@@ -27,6 +34,14 @@ public actor TranscriptReader {
     public private(set) var hasEarlier = false
     private var nextLine = 1        // next line to read at the tail
     private var earliestLine = 1    // first line already parsed
+    private var fileLines = 0       // the file's line count at the last read
+    private var sizer = PageSizer()
+    /// The line each current-session item came from, for snapshots.
+    private var itemLines: [String: Int] = [:]
+    /// False after a rewrite restart: older items may not match the new file's lines.
+    private var cacheable = true
+    /// Set by `restore` until the first refresh checks the file against the snapshot.
+    private var restoredLines: Int?
 
     // Operations suspend at `await source.read`; this FIFO lock keeps them from interleaving.
     private var busy = false
@@ -42,6 +57,45 @@ public actor TranscriptReader {
         if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
     }
 
+    /// True while a first open has fewer than `window` lines and there are earlier ones to page in.
+    public var needsBackfill: Bool { hasEarlier && nextLine - earliestLine < Self.window }
+
+    /// Lines the next `loadEarlier` page asks for.
+    public var pageLines: Int { sizer.pageLines }
+
+    /// Before the first refresh: start from a cached snapshot of `session`, so its items show at once.
+    /// The next refresh reads only lines after the snapshot, or opens afresh if the file shrank or ran far ahead.
+    /// Returns nil (and changes nothing) if the reader already opened something or the snapshot is for another file.
+    @discardableResult
+    public func restore(_ snapshot: TranscriptSnapshot, session newSession: SessionRef) async -> Transcript? {
+        await acquire()
+        defer { release() }
+        guard session == nil, snapshot.sessionID == newSession.sessionID, snapshot.transcriptPath == newSession.transcriptPath,
+              snapshot.earliestLine >= 1, snapshot.earliestLine <= snapshot.nextLine else { return nil }
+        session = newSession
+        transcript = snapshot.transcript
+        itemLines = snapshot.itemLines
+        earliestLine = snapshot.earliestLine
+        nextLine = snapshot.nextLine
+        fileLines = snapshot.fileLines
+        sizer = snapshot.sizer
+        hasEarlier = earliestLine > 1
+        restoredLines = snapshot.fileLines
+        return transcript
+    }
+
+    /// The current session's state for `TranscriptCache`; nil before anything was read or after a rewrite restart.
+    public func snapshot() async -> TranscriptSnapshot? {
+        await acquire()
+        defer { release() }
+        guard let session, nextLine > 0, cacheable, restoredLines == nil else { return nil }
+        let current = transcript.suffix(from: transcript.currentSessionStart, keepingResults: false)
+        guard !current.items.isEmpty, current.items.allSatisfy({ itemLines[$0.id] != nil }) else { return nil }
+        return TranscriptSnapshot(sessionID: session.sessionID, transcriptPath: session.transcriptPath, transcript: current,
+                                  itemLines: itemLines, earliestLine: earliestLine, nextLine: nextLine,
+                                  fileLines: fileLines, sizer: sizer)
+    }
+
     @discardableResult
     public func refresh(session newSession: SessionRef) async throws -> Transcript {
         await acquire()
@@ -50,6 +104,9 @@ public actor TranscriptReader {
             if session != nil { transcript.startNewSession(id: newSession.sessionID) }
             session = newSession
             nextLine = 0      // 0 = "not opened yet": read the last window
+            itemLines = [:]
+            cacheable = true
+            restoredLines = nil
         } else {
             session = newSession
         }
@@ -57,21 +114,26 @@ public actor TranscriptReader {
         return transcript
     }
 
+    /// One page before what is loaded, sized by `PageSizer` (about 256 KB).
     @discardableResult
     public func loadEarlier() async throws -> Transcript {
         await acquire()
         defer { release() }
+        guard restoredLines == nil else { return transcript }   // the next refresh decides whether the snapshot stands
         guard let path = session?.transcriptPath, earliestLine > 1 else { hasEarlier = false; return transcript }
         // Pages end exactly at `earliestLine`. When the host truncates a page (size cap), retry with a
         // smaller page so no lines go missing between the page and what is already loaded.
-        var count = min(Self.window, earliestLine - 1)
+        var count = min(sizer.pageLines, earliestLine - 1)
         while true {
             let start = earliestLine - count
             let result = try await source.read(path: path, offset: start, limit: count)
+            fileLines = result.lines
             let parsed = Self.records(in: result.text, keepPartialLast: false)
             if parsed.completeLines >= count || count == 1 {
                 // A single oversized line (count == 1) is skipped.
-                transcript.prepend(parsed.records)
+                sizer.observe(bytes: result.text.utf8.count, lines: parsed.completeLines)
+                noteLines(parsed.lines, from: start)
+                transcript.prepend(parsed.lines.flatMap { $0 })
                 earliestLine = start
                 break
             }
@@ -84,9 +146,24 @@ public actor TranscriptReader {
     private func readTail() async throws {
         guard let path = session?.transcriptPath else { return }
         do {
+            if let cachedLines = restoredLines {
+                restoredLines = nil
+                let count = try await source.read(path: path, offset: 1, limit: 0).lines
+                let behind = count - (nextLine - 1)
+                let tooFar = sizer.estimatedBytes(lines: behind).map { $0 > Self.catchUpBytes } ?? (behind > Self.window)
+                if count < cachedLines || behind < 0 || tooFar {
+                    // Rewritten, or so far ahead that catching up is slower than opening afresh: drop the snapshot.
+                    transcript = Transcript()
+                    itemLines = [:]
+                    nextLine = 0
+                } else if behind == 0 {
+                    fileLines = count
+                    return
+                }
+            }
             if nextLine == 0 {
                 let probe = try await source.read(path: path, offset: 1, limit: 0)
-                nextLine = max(1, probe.lines - Self.window + 1)
+                nextLine = max(1, probe.lines - Self.initialWindow + 1)
                 earliestLine = nextLine
                 hasEarlier = nextLine > 1
             }
@@ -97,15 +174,18 @@ public actor TranscriptReader {
                 // hc rejects an offset past the end ("offset N: the file has M lines"), including the
                 // caught-up offset lines + 1. Probe the line count (offset 1 is always valid) to tell apart.
                 let count = try await source.read(path: path, offset: 1, limit: 0).lines
-                if count == nextLine - 1 { return }     // nothing new
+                if count == nextLine - 1 { fileLines = count; return }     // nothing new
                 guard count < nextLine - 1 else { throw error }
                 result = try await restartAtLastWindow(path: path, lines: count)
             }
             if result.lines < nextLine - 1 {
                 result = try await restartAtLastWindow(path: path, lines: result.lines)
             }
+            fileLines = result.lines
             let parsed = Self.records(in: result.text, keepPartialLast: false)
-            transcript.append(parsed.records)
+            sizer.observe(bytes: result.text.utf8.count, lines: parsed.completeLines)
+            noteLines(parsed.lines, from: nextLine)
+            transcript.append(parsed.lines.flatMap { $0 })
             nextLine += parsed.completeLines
             // Cut-off line (host size cap) that is complete because a later line exists: skip it.
             // A short last line still being written has no later line, so it is read again.
@@ -119,16 +199,28 @@ public actor TranscriptReader {
 
     /// The file shrank (rewritten): start again from its last window.
     private func restartAtLastWindow(path: String, lines: Int) async throws -> FileReadResult {
-        nextLine = max(1, lines - Self.window + 1)
+        nextLine = max(1, lines - Self.initialWindow + 1)
         earliestLine = nextLine
         hasEarlier = nextLine > 1
+        itemLines = [:]
+        cacheable = false     // items from before the rewrite have no lines in the new file
         return try await source.read(path: path, offset: nextLine, limit: nil)
     }
 
-    /// Parses complete lines. The last line counts only if it ends in "\n" (unless `keepPartialLast`).
-    static func records(in text: String, keepPartialLast: Bool) -> (records: [TranscriptRecord], completeLines: Int) {
+    /// Remembers the line of each item-making record (the first sighting wins).
+    private func noteLines(_ lines: [[TranscriptRecord]], from start: Int) {
+        for (i, records) in lines.enumerated() {
+            for record in records {
+                if let id = record.itemID, itemLines[id] == nil { itemLines[id] = start + i }
+            }
+        }
+    }
+
+    /// Parses complete lines, one record list per line. The last line counts only if it ends in "\n"
+    /// (unless `keepPartialLast`).
+    static func records(in text: String, keepPartialLast: Bool) -> (lines: [[TranscriptRecord]], completeLines: Int) {
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         if lines.last == "" { lines.removeLast() } else if !keepPartialLast, !lines.isEmpty { lines.removeLast() }
-        return (lines.flatMap { TranscriptParser.parse(line: String($0)) }, lines.count)
+        return (lines.map { TranscriptParser.parse(line: String($0)) }, lines.count)
     }
 }

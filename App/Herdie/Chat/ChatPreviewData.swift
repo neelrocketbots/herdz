@@ -17,8 +17,18 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```"}]}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
+    /// 600 assistant messages, for checking paging (`-herdiePreviewSlow`).
+    static let long = (1...600).map { n in
+        #"{"type":"assistant","uuid":"L\#(n)","sessionId":"s1","message":{"content":[{"type":"text","text":"Message \#(n)\n\nA paragraph of filler so each row takes some room on screen."}]}}"#
+    }.joined(separator: "\n")
+
+    var text = PreviewTranscriptSource.basic
+    /// Per-read delay, like a slow link.
+    var delay: Duration = .zero
+
     func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
-        let lines = Self.basic.split(separator: "\n").map { String($0) + "\n" }
+        if delay > .zero { try await Task.sleep(for: delay) }
+        let lines = text.split(separator: "\n").map { String($0) + "\n" }
         let first = max(offset, 1)
         let end = limit.map { min(lines.count, first - 1 + $0) } ?? lines.count
         let slice = first <= end ? lines[(first - 1)..<end].joined() : ""
@@ -28,7 +38,7 @@ struct PreviewTranscriptSource: TranscriptSource {
 
 @MainActor
 enum ChatPreviewData {
-    static func model(blocked: Bool = true) -> ChatModel {
+    static func model(blocked: Bool = true, slow: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
@@ -42,7 +52,7 @@ enum ChatPreviewData {
         let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: "/preview.jsonl", updatedAt: nil)
         let deps = ChatDeps(
             locate: { _ in session },
-            source: PreviewTranscriptSource(),
+            source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1)) : PreviewTranscriptSource(),
             send: { _, _ in },
             stop: { _ in "" },
             approve: { _, _, _, _ in }
@@ -54,7 +64,10 @@ enum ChatPreviewData {
 /// Holds one model across body re-evaluations (the app's body runs again on scene-phase changes).
 struct ChatPreviewScreen: View {
     /// `-herdiePreviewIdle`: the agent is idle, so no approve sheet covers the chat.
-    @State private var model = ChatPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
+    /// `-herdiePreviewSlow`: 600 messages over a link that takes 1 s per read.
+    @State private var model = ChatPreviewData.model(
+        blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"),
+        slow: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlow"))
     var body: some View { NavigationStack { ChatView(model: model) } }
 }
 

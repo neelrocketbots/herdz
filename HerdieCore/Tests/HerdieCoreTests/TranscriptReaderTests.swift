@@ -58,9 +58,13 @@ private func texts(_ t: Transcript) -> [String] {
     let all = (1...450).map { line("a\($0)", "m\($0)") }
     src.set("/c/projects/-r/s1.jsonl", all.joined(separator: "\n") + "\n")
     let reader = TranscriptReader(source: src)
-    let t1 = try await reader.refresh(session: ref("s1"))
-    #expect(texts(t1).first == "m51")
-    #expect(texts(t1).count == 400)
+    let first = try await reader.refresh(session: ref("s1"))
+    #expect(texts(first) == (421...450).map { "m\($0)" })
+    #expect(await reader.needsBackfill)
+    var t1 = first
+    while await reader.needsBackfill { t1 = try await reader.loadEarlier() }
+    // 30 lines, then pages of 200 short lines until at least 400 are loaded.
+    #expect(texts(t1) == (21...450).map { "m\($0)" })
     #expect(await reader.hasEarlier)
 
     src.set("/c/projects/-r/s1.jsonl", (all + [line("a451", "m451")]).joined(separator: "\n") + "\n")
@@ -84,8 +88,8 @@ private func texts(_ t: Transcript) -> [String] {
     let src = MemorySource()
     src.set("/c/projects/-r/s1.jsonl", (1...450).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
     let reader = TranscriptReader(source: src)
-    _ = try await reader.refresh(session: ref("s1"))
-    let t = try await reader.loadEarlier()
+    var t = try await reader.refresh(session: ref("s1"))
+    while await reader.hasEarlier { t = try await reader.loadEarlier() }
     #expect(texts(t).first == "m1")
     #expect(texts(t).count == 450)
     #expect(await reader.hasEarlier == false)
@@ -253,8 +257,8 @@ private func texts(_ t: Transcript) -> [String] {
     src.set("/c/projects/-r/s2.jsonl", (1...450).map { line("b\($0)", "B\($0)") }.joined(separator: "\n") + "\n")
     let reader = TranscriptReader(source: src)
     _ = try await reader.refresh(session: ref("s1"))
-    _ = try await reader.refresh(session: ref("s2"))
-    let t = try await reader.loadEarlier()
+    var t = try await reader.refresh(session: ref("s2"))
+    while await reader.hasEarlier { t = try await reader.loadEarlier() }
     let shown = t.items.compactMap { item -> String? in
         switch item {
         case .assistant(_, let s): s
@@ -263,4 +267,136 @@ private func texts(_ t: Transcript) -> [String] {
         }
     }
     #expect(shown == ["A1", "A2", "A3", "--s2--"] + (1...450).map { "B\($0)" })
+}
+
+/// Assistant lines that are all the same size: fixed-width uuids `a1001`, `a1002`, …
+private func sized(_ range: ClosedRange<Int>, bytes: Int) -> [String] {
+    range.map { line("a\($0 + 1000)", String(repeating: "x", count: bytes)) }
+}
+
+@Test func pagesAreSizedFromObservedBytesPerLine() async throws {
+    let src = MemorySource()
+    let lines = sized(1...100, bytes: 10_000)
+    src.set("/c/projects/-r/s1.jsonl", lines.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    #expect(src.reads.withLock { $0.last?.offset } == 71)          // last 30 lines first
+    let expected = PageSizer.targetBytes / (lines[0].utf8.count + 1)   // 25 lines of ~10 KB
+    #expect(await reader.pageLines == expected)
+    _ = try await reader.loadEarlier()
+    #expect(src.reads.withLock { $0.last?.offset } == 71 - expected)
+    #expect(src.reads.withLock { $0.last?.limit } == expected)
+}
+
+@Test func pageSizeStaysWithin5And200Lines() async throws {
+    let small = MemorySource()
+    small.set("/c/projects/-r/s1.jsonl", (1...450).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let r1 = TranscriptReader(source: small)
+    _ = try await r1.refresh(session: ref("s1"))
+    _ = try await r1.loadEarlier()
+    #expect(small.reads.withLock { $0.last?.limit } == 200)
+
+    let huge = MemorySource()
+    huge.set("/c/projects/-r/s1.jsonl", sized(1...40, bytes: 100_000).joined(separator: "\n") + "\n")
+    let r2 = TranscriptReader(source: huge)
+    _ = try await r2.refresh(session: ref("s1"))
+    _ = try await r2.loadEarlier()
+    #expect(huge.reads.withLock { $0.last?.limit } == 5)
+}
+
+@Test func backfillUnderTruncationLeavesNoGap() async throws {
+    let src = MemorySource()
+    src.set("/c/projects/-r/s1.jsonl", sized(1...120, bytes: 1_000).joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.maxBytes.withLock { $0 = 5_000 }    // pages of ~200 lines asked for, ~4 lines returned
+    var t = Transcript()
+    for _ in 0..<200 where await reader.hasEarlier { t = try await reader.loadEarlier() }
+    #expect(t.items.map(\.id) == (1...120).map { "a\($0 + 1000)#0" })
+}
+
+@Test func restoredSnapshotShowsAtOnceThenReadsOnlyNewLines() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let all = (1...450).map { line("a\($0)", "m\($0)") }
+    src.set(path, all.joined(separator: "\n") + "\n")
+    let first = TranscriptReader(source: src)
+    _ = try await first.refresh(session: ref("s1"))
+    while await first.needsBackfill { _ = try await first.loadEarlier() }
+    let snap = try #require(await first.snapshot())
+    #expect(snap.earliestLine == 21)
+    #expect(snap.nextLine == 451)
+    #expect(snap.fileLines == 450)
+
+    src.set(path, (all + [line("a451", "m451")]).joined(separator: "\n") + "\n")
+    src.reads.withLock { $0.removeAll() }
+    let reader = TranscriptReader(source: src)
+    let shown = try #require(await reader.restore(snap, session: ref("s1")))
+    #expect(texts(shown).count == 430)
+    #expect(src.reads.withLock { $0.isEmpty })
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t) == (21...451).map { "m\($0)" })
+    #expect(src.reads.withLock { $0.map(\.offset) } == [1, 451])   // line count, then only the new line
+    var full = t
+    while await reader.hasEarlier { full = try await reader.loadEarlier() }
+    #expect(texts(full) == (1...451).map { "m\($0)" })
+}
+
+@Test func restoredSnapshotIsDroppedWhenTheFileShrank() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...50).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let first = TranscriptReader(source: src)
+    _ = try await first.refresh(session: ref("s1"))
+    let snap = try #require(await first.snapshot())
+    src.set(path, (1...3).map { line("z\($0)", "n\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = await reader.restore(snap, session: ref("s1"))
+    #expect(texts(try await reader.refresh(session: ref("s1"))) == ["n1", "n2", "n3"])
+    #expect(await reader.snapshot()?.nextLine == 4)
+}
+
+@Test func restoredSnapshotFarBehindOpensAfresh() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let all = sized(1...200, bytes: 10_000)
+    src.set(path, all.prefix(20).joined(separator: "\n") + "\n")
+    let first = TranscriptReader(source: src)
+    _ = try await first.refresh(session: ref("s1"))
+    let snap = try #require(await first.snapshot())
+    src.set(path, all.joined(separator: "\n") + "\n")     // 180 new lines of ~10 KB: over `catchUpBytes`
+    let reader = TranscriptReader(source: src)
+    _ = await reader.restore(snap, session: ref("s1"))
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(t.items.map(\.id) == (171...200).map { "a\($0 + 1000)#0" })
+    #expect(await reader.needsBackfill)
+}
+
+@Test func restoreOnlyAppliesToAFreshReaderAndTheSameSession() async throws {
+    let src = MemorySource()
+    src.set("/c/projects/-r/s1.jsonl", (1...3).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    src.set("/c/projects/-r/s2.jsonl", line("b1", "other") + "\n")
+    let first = TranscriptReader(source: src)
+    _ = try await first.refresh(session: ref("s1"))
+    let snap = try #require(await first.snapshot())
+    #expect(await TranscriptReader(source: src).restore(snap, session: ref("s2")) == nil)
+    let opened = TranscriptReader(source: src)
+    _ = try await opened.refresh(session: ref("s2"))
+    #expect(await opened.restore(snap, session: ref("s1")) == nil)
+    #expect(texts(await opened.transcript) == ["other"])
+}
+
+@Test func snapshotHoldsOnlyTheCurrentSession() async throws {
+    let src = MemorySource()
+    src.set("/c/projects/-r/s1.jsonl", (1...3).map { line("a\($0)", "old\($0)") }.joined(separator: "\n") + "\n")
+    src.set("/c/projects/-r/s2.jsonl", (1...2).map { line("b\($0)", "new\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    #expect(await reader.snapshot() == nil)
+    _ = try await reader.refresh(session: ref("s1"))
+    _ = try await reader.refresh(session: ref("s2"))
+    let snap = try #require(await reader.snapshot())
+    #expect(snap.sessionID == "s2")
+    #expect(snap.transcript.items.map(\.id) == ["b1#0", "b2#0"])
+    #expect(snap.itemLines["b1#0"] == 1)
+    #expect(snap.itemLines["b2#0"] == 2)
 }

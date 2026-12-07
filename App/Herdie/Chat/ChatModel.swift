@@ -8,13 +8,28 @@ struct ChatDeps: Sendable {
     var send: @Sendable (String, String) async throws -> Void
     var stop: @Sendable (String) async throws -> String
     var approve: @Sendable (String, ApprovalDecision, String?, @Sendable () async throws -> String?) async throws -> Void
+    /// Saved transcripts, so a reopened chat shows at once. Nil: no cache.
+    var cache: TranscriptCache? = nil
 }
 
 @MainActor @Observable
 final class ChatModel {
+    enum Phase: Equatable {
+        /// Nothing to show yet: the first read is in flight.
+        case loading
+        /// The terminal has no Claude Code session file (or no foreground process).
+        case noSession
+        case loaded
+    }
+
     let terminalID: String
     private(set) var transcript = Transcript()
     private(set) var hasEarlier = false
+    private(set) var phase = Phase.loading
+    /// True until the first read (or the cache) has something to show.
+    var isLoadingInitial: Bool { phase == .loading }
+    /// True while a page above the loaded messages is being read.
+    private(set) var isLoadingEarlier = false
     /// Texts sent but not yet seen as a new user record in the transcript.
     var pendingSends: [String] { pending.map(\.text) }
     /// Same sends with a stable unique id each (the same text can be pending twice).
@@ -40,6 +55,13 @@ final class ChatModel {
     @ObservationIgnored private var reader: TranscriptReader
     @ObservationIgnored private var session: SessionRef?
     @ObservationIgnored private var lastPid: Int32?
+    /// When and at which turn the session was last located: a poll re-locates only when these are stale.
+    @ObservationIgnored private var locatedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var locatedTurn: UInt64?
+    @ObservationIgnored private var earlierLoad: Task<Bool, Never>?
+
+    /// A poll re-locates the session at least this often (the file moves on /clear).
+    static let relocateInterval: Duration = .seconds(10)
 
     init(terminalID: String, store: HerdrStore, deps: ChatDeps) {
         self.terminalID = terminalID; self.store = store; self.deps = deps
@@ -51,33 +73,55 @@ final class ChatModel {
     var isWorking: Bool { terminal?.status?.phase == .working }
 
     func refresh() async {
-        guard let pid = terminal?.foreground?.pid else { return }
+        guard let pid = terminal?.foreground?.pid else {
+            if transcript.items.isEmpty { phase = .noSession }
+            return
+        }
         do {
-            // Re-locate on every refresh: the session file can move (/clear).
-            let located = try await deps.locate(pid)
-            if let located {
-                session = located
-            } else if pid != lastPid {
-                // A new process with no session of its own: don't show the old process's conversation.
-                // A fresh reader too, so a later session can't bring the old conversation back.
-                session = nil
-                reader = TranscriptReader(source: deps.source)
-                transcript = Transcript()
-                hasEarlier = false
+            // Re-locate when the process or turn changed, or every `relocateInterval`: the session file can move (/clear).
+            let turn = terminal?.turn
+            let stale = locatedAt.map { ContinuousClock.now - $0 >= Self.relocateInterval } ?? true
+            if session == nil || pid != lastPid || turn != locatedTurn || stale {
+                let located = try await deps.locate(pid)
+                locatedAt = .now
+                locatedTurn = turn
+                if let located {
+                    session = located
+                } else if pid != lastPid {
+                    // A new process with no session of its own: don't show the old process's conversation.
+                    // A fresh reader too, so a later session can't bring the old conversation back.
+                    session = nil
+                    reader = TranscriptReader(source: deps.source)
+                    transcript = Transcript()
+                    hasEarlier = false
+                }
             }
             lastPid = pid
-            guard let session else { return }
+            guard let session else {
+                if transcript.items.isEmpty { phase = .noSession }
+                return
+            }
             let reader = reader
+            // First open of this session: show the cached copy while the network catches up.
+            if let cache = deps.cache, await reader.session == nil,
+               let snapshot = await cache.load(sessionID: session.sessionID, transcriptPath: session.transcriptPath),
+               let restored = await reader.restore(snapshot, session: session), reader === self.reader {
+                transcript = restored
+                hasEarlier = await reader.hasEarlier
+                phase = .loaded
+            }
             let refreshed = try await reader.refresh(session: session)
             // A pid change may have replaced the reader during the await: drop the stale result.
             guard reader === self.reader else { return }
             transcript = refreshed
             hasEarlier = await reader.hasEarlier
+            phase = .loaded
             resolvePending()
             error = nil
         } catch is CancellationError {
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't read this conversation."
+            if phase == .loading { phase = .loaded }
         }
     }
 
@@ -103,20 +147,57 @@ final class ChatModel {
         }
     }
 
-    func loadEarlier() async {
+    /// Reads one page above the loaded messages. A call while a page is loading waits for that page instead.
+    /// Returns false when the page couldn't be read.
+    @discardableResult
+    func loadEarlier() async -> Bool {
+        if let earlierLoad { return await earlierLoad.value }
+        isLoadingEarlier = true
+        let task = Task { await loadEarlierPage() }
+        earlierLoad = task
+        let ok = await task.value
+        earlierLoad = nil
+        isLoadingEarlier = false
+        return ok
+    }
+
+    /// The first row scrolled into view: page in what is above it.
+    func topReached() {
+        guard phase == .loaded, hasEarlier, !isLoadingEarlier else { return }
+        Task { await loadEarlier() }
+    }
+
+    /// After the first open: page back until about `TranscriptReader.window` lines are loaded, publishing each page.
+    func backfill() async {
+        while !Task.isCancelled, await reader.needsBackfill {
+            guard await loadEarlier() else { break }
+        }
+        await saveCache()
+    }
+
+    /// Saves the current session for the next open. Best effort.
+    func saveCache() async {
+        guard let cache = deps.cache, let snapshot = await reader.snapshot() else { return }
+        await cache.save(snapshot)
+    }
+
+    private func loadEarlierPage() async -> Bool {
         let before = Set(userRecords().map(\.id))
         do {
             let reader = reader
             let loaded = try await reader.loadEarlier()
-            guard reader === self.reader else { return }
+            guard reader === self.reader else { return true }
             transcript = loaded
             hasEarlier = await reader.hasEarlier
             // Older records revealed by paging are not new sends.
             let added = Set(userRecords().map(\.id)).subtracting(before)
             for i in pending.indices { pending[i].baseline.formUnion(added) }
+            return true
         } catch is CancellationError {
+            return false
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't load earlier messages."
+            return false
         }
     }
 
@@ -180,11 +261,15 @@ final class ChatModel {
     func run(onFirstRefresh: () -> Void = {}) async {
         await refresh()
         onFirstRefresh()
+        // Earlier pages load alongside the polling below, so new messages still arrive during the backfill.
+        async let filled: Void = backfill()
         var last = (terminal?.turn, terminal?.status?.state)
         while !Task.isCancelled {
             do { try await Task.sleep(for: isWorking ? .milliseconds(1500) : .milliseconds(500)) } catch { break }
             let now = (terminal?.turn, terminal?.status?.state)
             if isWorking || now != last { await refresh(); last = now }
         }
+        await filled
+        await saveCache()
     }
 }

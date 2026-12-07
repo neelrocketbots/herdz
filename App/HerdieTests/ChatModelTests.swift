@@ -277,3 +277,107 @@ private final class Located: @unchecked Sendable { var ref: SessionRef? }
     await model.refresh()
     #expect(model.pendingSends.isEmpty)
 }
+
+private func assistantLines(_ range: ClosedRange<Int>) -> String {
+    range.map { #"{"type":"assistant","uuid":"a\#($0)","message":{"content":[{"type":"text","text":"m\#($0)"}]}}"# + "\n" }.joined()
+}
+
+private final class LocateCount: @unchecked Sendable { var n = 0 }
+
+@MainActor @Test func firstOpenShowsNewestLinesThenBackfills() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...450))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    #expect(model.isLoadingInitial)
+    await model.refresh()
+    #expect(!model.isLoadingInitial)
+    #expect(model.transcript.items.map(\.id) == (421...450).map { "a\($0)#0" })
+    #expect(model.hasEarlier)
+    await model.backfill()
+    #expect(model.transcript.items.count == 430)
+    #expect(model.transcript.items.first?.id == "a21#0")
+    #expect(!model.isLoadingEarlier)
+}
+
+@MainActor @Test func concurrentLoadEarlierCallsShareOnePage() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...450))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    await model.refresh()
+    let readsBefore = src.reads.withLock { $0.count }
+    src.delay.withLock { $0 = .milliseconds(100) }
+    async let first = model.loadEarlier()
+    async let second = model.loadEarlier()
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(model.isLoadingEarlier)
+    model.topReached()      // a scroll to the top while loading adds nothing
+    #expect(await [first, second] == [true, true])
+    #expect(!model.isLoadingEarlier)
+    #expect(src.reads.withLock { $0.count } == readsBefore + 1)
+    #expect(model.transcript.items.count == 230)
+}
+
+@MainActor @Test func cachedTranscriptShowsBeforeTheNetworkAnswers() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...100))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    var d = deps(src, path: path)
+    d.cache = TranscriptCache(storage: MemoryCacheStorage())
+    let first = ChatModel(terminalID: "t1", store: store, deps: d)
+    await first.refresh()
+    await first.backfill()          // saves the cache when done
+    #expect(first.transcript.items.count == 100)
+
+    src.set(path, assistantLines(1...101))
+    src.delay.withLock { $0 = .milliseconds(200) }
+    let second = ChatModel(terminalID: "t1", store: store, deps: d)
+    let opening = Task { await second.refresh() }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!second.isLoadingInitial)
+    #expect(second.transcript.items.count == 100)       // from the cache, while the read is in flight
+    await opening.value
+    #expect(second.transcript.items.count == 101)
+    #expect(second.transcript.items.last?.id == "a101#0")
+}
+
+@MainActor @Test func missingSessionIsReportedNotBlank() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    var d = deps(MemorySource(), path: "/x.jsonl")
+    d.locate = { _ in nil }
+    let model = ChatModel(terminalID: "t1", store: store, deps: d)
+    #expect(model.phase == .loading)
+    await model.refresh()
+    #expect(model.phase == .noSession)
+    #expect(!model.isLoadingInitial)
+}
+
+@MainActor @Test func sessionIsLocatedOncePerTurn() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, userLine("u1", "hi"))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let count = LocateCount()
+    var d = deps(src, path: path)
+    d.locate = { _ in
+        count.n += 1
+        return SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil)
+    }
+    let model = ChatModel(terminalID: "t1", store: store, deps: d)
+    await model.refresh()
+    await model.refresh()
+    await model.refresh()
+    #expect(count.n == 1)
+    store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: t1JSON.replacingOccurrences(of: #""turn":1"#, with: #""turn":2"#))])
+    await model.refresh()
+    #expect(count.n == 2)
+}
