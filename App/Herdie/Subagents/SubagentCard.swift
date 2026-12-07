@@ -15,12 +15,19 @@ enum SubagentLabels {
 
 extension SubagentLabels {
     /// The card's one VoiceOver label.
-    static func card(description: String, type: String?, model: String?, phase: SubagentPhase?) -> String {
+    static func card(description: String, type: String?, model: String?, phase: SubagentPhase?, lastLine: String? = nil) -> String {
         var parts = ["Subagent: \(description)"]
         if let type { parts.append("type \(type)") }
         if let model { parts.append("model \(model)") }
         if let phase { parts.append(Self.phase(phase)) }
+        if let lastLine { parts.append(lastLine) }
         return parts.joined(separator: ", ")
+    }
+
+    /// The approve sheet's label for a subagent's ask; no trailing space without a description.
+    static func asked(description: String?) -> String {
+        guard let description, !description.isEmpty else { return "Asked by a subagent" }
+        return "Asked by subagent \(description)"
     }
 }
 
@@ -68,11 +75,7 @@ struct SubagentCard: View {
                     if let phase { SubagentPhaseBadge(phase: phase) }
                     if agent != nil { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true) }
                 }
-                HStack(spacing: 10) {
-                    if let type { Label(type, systemImage: "tag").accessibilityLabel("Type \(type)") }
-                    if let model { Label(ModelContext.displayName(model), systemImage: "cpu").accessibilityLabel("Model \(ModelContext.displayName(model))") }
-                }
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                SubagentTypeModel(type: type, model: model)
                 if let line = agent?.lastLine {
                     Text(line).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                 }
@@ -83,7 +86,27 @@ struct SubagentCard: View {
         .disabled(agent == nil)
         .padding(10).card()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(SubagentLabels.card(description: description, type: type, model: model.map(ModelContext.displayName), phase: phase))
+        .accessibilityLabel(SubagentLabels.card(description: description, type: type, model: model.map(ModelContext.displayName), phase: phase,
+                                              lastLine: agent?.lastLine))
         .accessibilityHint(agent == nil ? "" : "Opens its conversation")
+    }
+}
+
+/// Type and model as two labelled icons: side by side, or stacked when they don't fit (large text).
+struct SubagentTypeModel: View {
+    let type: String?
+    let model: String?
+    var body: some View {
+        if type != nil || model != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { items }
+                VStack(alignment: .leading, spacing: 4) { items }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    @ViewBuilder private var items: some View {
+        if let type { Label(type, systemImage: "tag").lineLimit(1).accessibilityLabel("Type \(type)") }
+        if let model { Label(ModelContext.displayName(model), systemImage: "cpu").lineLimit(1).accessibilityLabel("Model \(ModelContext.displayName(model))") }
     }
 }

@@ -11,9 +11,12 @@ final class StatusRunner: CommandRunner, Sendable {
     let lines = Mutex<[String]>([])
     /// Test knob: the subagent listing fails (the link dropped).
     let failListing = Mutex(false)
+    /// Test knob: the repo read fails.
+    let failRepo = Mutex(false)
     func run(_ line: String, timeout: Int) async throws -> ExecResult {
         lines.withLock { $0.append(line) }
         if !line.hasPrefix("git -C"), failListing.withLock({ $0 }) { throw ActionError.offline }
+        if line.hasPrefix("git -C"), failRepo.withLock({ $0 }) { throw ActionError.offline }
         let out = line.hasPrefix("git -C") ? repo.withLock { $0 } : listing.withLock { $0 }
         return ExecResult(code: 0, stdout: Data(out.utf8))
     }
@@ -445,4 +448,84 @@ private func liveModel(_ live: PromptStamp,
         #expect(label == "Subagent: Clean, type general-purpose, model Haiku, Running")
         #expect(SubagentLabels.card(description: "Clean", type: nil, model: nil, phase: nil) == "Subagent: Clean")
     }
+}
+
+private func mainBash(_ uuid: String, _ id: String, command: String) -> String {
+    #"{"type":"assistant","isSidechain":false,"uuid":"\#(uuid)","message":{"content":[{"type":"tool_use","id":"\#(id)","name":"Bash","input":{"command":"\#(command)"}}]}}"# + "\n"
+}
+
+/// Main has an open Bash call (`ls`) and subagent a1 an open one (`rm -rf .build`); blocked with `msg`.
+@MainActor
+private func askedWhileBothOpen(msg: String?) async throws -> ChatModel {
+    let src = MemorySource()
+    let runner = StatusRunner()
+    src.set(path, mainBash("m1", "toolu_main", command: "ls"))
+    src.set(dir + "/agent-a1.jsonl", toolUse("s1", [("toolu_sub", "Bash")], sidechain: true))
+    src.set(dir + "/agent-a1.meta.json", meta("toolu_other"))
+    runner.listing.withLock { $0 = "2000\n1999 agent-a1.jsonl\n" }
+    let (m, store) = try model(src, runner: runner)
+    if let msg {
+        let json = terminalJSON(state: "blocked").replacingOccurrences(of: #""app":"claude-code""#, with: #""app":"claude-code","msg":"\#(msg)""#)
+        store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: json)])
+    }
+    await m.refresh()
+    await m.refreshSubagents(tails: .unfinished)
+    return m
+}
+
+@MainActor @Test func subagentAskDoesNotMarkTheMainRowWaiting() async throws {
+    let m = try await askedWhileBothOpen(msg: "approve Bash: rm -rf .build")
+    #expect(m.pendingApproval?.call.id == "toolu_sub")
+    #expect(m.awaitingToolID == nil)
+}
+
+@MainActor @Test func mainAskMarksTheMainRowWaiting() async throws {
+    let m = try await askedWhileBothOpen(msg: "approve Bash: ls")
+    #expect(m.awaitingToolID == "toolu_main")
+}
+
+@MainActor @Test func unresolvedAskWithLiveSubagentsMarksNoRow() async throws {
+    let m = try await askedWhileBothOpen(msg: nil)
+    #expect(m.pendingApproval == nil)
+    #expect(m.awaitingToolID == nil)
+}
+
+@MainActor @Test func repoReadFailureKeepsBranchAndRetries() async throws {
+    let src = MemorySource()
+    let runner = StatusRunner()
+    src.set(path, toolUse("m1", [("toolu_1", "Bash")]))
+    let (m, store) = try model(src, runner: runner, state: "idle")
+    await m.refresh()
+    await m.refreshRepo()
+    let before = try #require(m.repo)
+    runner.failRepo.withLock { $0 = true }
+    store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: terminalJSON(state: "idle", turn: 2))])
+    await m.refreshRepo()
+    #expect(m.repo == before)
+    runner.failRepo.withLock { $0 = false }
+    await m.refreshRepo()                       // same turn: retried because the failed read cleared repoTurn
+    #expect(runner.repoCalls == 3)
+    #expect(m.repo == before)
+}
+
+@MainActor @Test func doneSubagentChatStopsPollingAfterItsFinalRead() async throws {
+    let src = MemorySource()
+    let subPath = dir + "/agent-a1.jsonl"
+    src.set(subPath, toolUse("s1", [("toolu_sub", "Bash")], sidechain: true))
+    let ref = SessionRef(configDir: "/c", sessionID: "a1", cwd: "/r", transcriptPath: subPath, updatedAt: nil)
+    let done = SubagentState(id: "a1", meta: nil, modified: 1999, phase: .done, transcript: nil)
+    let chat = SubagentChatModel(agentID: "a1", session: ref, source: src) { done }
+    var finished = false
+    let task = Task { await chat.run(); finished = true }
+    try await Task.sleep(for: .milliseconds(600))
+    task.cancel()
+    #expect(finished)                       // returned on its own, not by cancellation after waiting 10 s
+    #expect(chat.isLoaded)
+    #expect(!chat.transcript.items.isEmpty) // the one final read happened
+}
+
+@Test func askedLabelHasNoTrailingSpace() {
+    #expect(SubagentLabels.asked(description: nil) == "Asked by a subagent")
+    #expect(SubagentLabels.asked(description: "Clean up") == "Asked by subagent Clean up")
+    #expect(SubagentLabels.card(description: "Clean", type: nil, model: nil, phase: .running, lastLine: "Bash · ls") == "Subagent: Clean, Running, Bash · ls")
 }

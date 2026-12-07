@@ -96,6 +96,8 @@ final class ChatModel {
     @ObservationIgnored private(set) var activeRuns = 0
     @ObservationIgnored private lazy var tracker: SubagentTracker? = deps.runner.map { SubagentTracker(source: deps.source, runner: $0) }
     /// The turn the branch and PR were read at: they are read again once per turn.
+    @ObservationIgnored private var statusTask: Task<Void, Never>?
+    @ObservationIgnored private var statusAgain = false
     @ObservationIgnored private var repoTurn: UInt64?
     @ObservationIgnored private var repoCwd: String?
     @ObservationIgnored private var subagentsRefreshedAt: ContinuousClock.Instant?
@@ -128,7 +130,13 @@ final class ChatModel {
     var isBlocked: Bool { agent.isBlocked }
     var isWorking: Bool { agent.isWorking }
     /// The tool call the blocked agent is asking about, if it is in the transcript.
-    var awaitingToolID: String? { isBlocked ? transcript.pendingToolUse?.id : nil }
+    /// Only a call the approval target names as the main agent's. With no target, the main agent's single open
+    /// call counts only when no unfinished subagent could be the one asking.
+    var awaitingToolID: String? {
+        guard isBlocked else { return nil }
+        if let target = pendingApproval { return target.source == .main ? target.call.id : nil }
+        return subagents.agents.contains { $0.phase != .done } ? nil : transcript.pendingToolUse?.id
+    }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
 
     var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
@@ -152,9 +160,12 @@ final class ChatModel {
         guard let session else { return nil }
         let path = SubagentPaths.transcript(directory: SubagentPaths.directory(transcriptPath: session.transcriptPath), id: id)
         let ref = SessionRef(configDir: session.configDir, sessionID: id, cwd: session.cwd, transcriptPath: path, updatedAt: nil)
-        let chat = SubagentChatModel(agentID: id, session: ref, source: deps.source) { [weak self] in
+        let chat = SubagentChatModel(agentID: id, session: ref, source: deps.source, state: { [weak self] in
             self?.subagents.agent(id: id)
-        }
+        }, awaiting: { [weak self] in
+            guard let target = self?.pendingApproval, case .subagent(let asker, _) = target.source, asker == id else { return nil }
+            return target.call.id
+        })
         subagentChats[id] = chat
         return chat
     }
@@ -186,7 +197,14 @@ final class ChatModel {
         guard turn != repoTurn || cwd != repoCwd else { return }
         repoTurn = turn
         repoCwd = cwd
-        let status = try? await RepoStatusProbe.fetch(cwd: cwd, runner: runner)
+        let status: RepoStatus?
+        do {
+            status = try await RepoStatusProbe.fetch(cwd: cwd, runner: runner)
+        } catch {
+            // A failed read says nothing about the branch: keep what is shown and retry on the next refresh.
+            if cwd == repoCwd { repoTurn = nil }
+            return
+        }
         // The folder changed during the read: that read's answer is for the old one.
         guard cwd == repoCwd else { return }
         if status != repo { repo = status }
@@ -537,6 +555,9 @@ final class ChatModel {
         }
         // Leave before waiting, so the cancelled backfill can't see this run as active and start another.
         activeRuns -= 1
+        statusTask?.cancel()
+        statusTask = nil
+        statusAgain = false
         let filling = backfillTask
         filling?.cancel()
         await filling?.value
@@ -582,8 +603,22 @@ final class ChatModel {
             if newPrompt { blockedPrompt = watched.prompt }
             if state.needsRefresh(since: old) || (newPrompt && watched.prompt != nil) {
                 await refresh()
-                await refreshStatus(force: true)
+                requestStatusRefresh()
             }
+        }
+    }
+
+    /// The forced status read (repo with `gh`, subagent tails) runs on its own task so event handling isn't
+    /// held up by it. One in flight; requests that arrive meanwhile coalesce into one more read after it.
+    private func requestStatusRefresh() {
+        guard statusTask == nil else { statusAgain = true; return }
+        statusTask = Task { [weak self] in
+            repeat {
+                guard let self else { return }
+                statusAgain = false
+                await refreshStatus(force: true)
+            } while self?.statusAgain == true && !Task.isCancelled
+            if !Task.isCancelled { self?.statusTask = nil }
         }
     }
 

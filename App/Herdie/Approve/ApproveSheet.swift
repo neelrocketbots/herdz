@@ -145,6 +145,6 @@ struct SubagentAskLabel: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
             .lineLimit(2)
-            .accessibilityLabel("Asked by subagent \(description ?? "")")
+            .accessibilityLabel(SubagentLabels.asked(description: description))
     }
 }

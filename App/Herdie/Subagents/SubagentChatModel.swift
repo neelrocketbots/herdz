@@ -21,17 +21,23 @@ final class SubagentChatModel {
     static let runningInterval: Duration = .milliseconds(1500)
     static let idleInterval: Duration = .seconds(10)
 
-    init(agentID: String, session: SessionRef, source: any TranscriptSource, state: @escaping @MainActor () -> SubagentState?) {
-        self.agentID = agentID; self.session = session; self.state = state
+    /// The call id the parent's approval is waiting on when it is this subagent's, else nil.
+    @ObservationIgnored private let awaiting: @MainActor () -> String?
+
+    init(agentID: String, session: SessionRef, source: any TranscriptSource, state: @escaping @MainActor () -> SubagentState?,
+         awaiting: @escaping @MainActor () -> String? = { nil }) {
+        self.agentID = agentID; self.session = session; self.state = state; self.awaiting = awaiting
         reader = TranscriptReader(source: source, includeSidechain: true)
     }
 
     var agent: SubagentState? { state() }
+    var awaitingToolID: String? { awaiting() }
     var title: String { agent?.meta?.description ?? "Subagent" }
 
     func refresh() async {
         do {
-            transcript = try await reader.refresh(session: session)
+            let fresh = try await reader.refresh(session: session)
+            if fresh != transcript { transcript = fresh }
             hasEarlier = await reader.hasEarlier
             error = nil
         } catch is CancellationError {
@@ -54,9 +60,12 @@ final class SubagentChatModel {
     func run() async {
         await refresh()
         while !Task.isCancelled {
+            // Done: the read above (or the last pass) was the final one; the file no longer grows.
+            if agent?.phase == .done { break }
             let running = agent?.phase == .running
             do { try await Task.sleep(for: running ? Self.runningInterval : Self.idleInterval) } catch { break }
             await refresh()
+            // One read after the phase turned done catches its last lines, then the loop ends above.
         }
     }
 }
