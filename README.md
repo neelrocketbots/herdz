@@ -1,4 +1,4 @@
-# Herdle (working name)
+# Herdie (working name)
 
 A chat-first phone app for Herdr. It shows agents as conversations, never as terminals.
 
@@ -25,12 +25,12 @@ A chat-first phone app for Herdr. It shows agents as conversations, never as ter
 - **Settings** match what the official Herdr phone app offers (machines from SSH config and Tailscale,
   banners, dictation, swipe actions), plus alerts when the app is closed, status line and background.
 - **Agents:** Claude Code only in v1; the transcript reader is a protocol so Codex can follow.
-- **Codebase:** native Swift / SwiftUI, iPhone only. Non-UI code lives in a `HerdleCore` package so Android stays possible.
+- **Codebase:** native Swift / SwiftUI, iPhone only. Non-UI code lives in a `HerdieCore` package so Android stays possible.
 - **Changes** gets write actions in v1: discard, commit, open PR.
 - **No alerts when the app is closed** in v1; banners while it is open.
 - **Nothing installed on the Mac.** Terminals are linked to Claude sessions through `~/.claude*/sessions/<pid>.json`. An optional status line hook adds limits and cost.
 
-Spec: `docs/specs/2026-12-07-herdle-v1-design.md`.
+Spec: `docs/specs/2026-12-07-herdie-v1-design.md`.
 
 ## Open questions
 

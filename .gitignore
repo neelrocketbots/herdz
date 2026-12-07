@@ -1,12 +1,13 @@
 .DS_Store
 .superpowers/
 .worktrees/
-HerdleCore/.build/
-HerdleCore/.swiftpm/
-App/Herdle.xcodeproj/
+HerdieCore/.build/
+HerdieCore/.swiftpm/
+App/Herdie.xcodeproj/
 DerivedData/
 *.xcuserstate
 xcuserdata/
+.build/
 
 # Site (Astro)
 node_modules/

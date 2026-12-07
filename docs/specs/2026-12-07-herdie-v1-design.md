@@ -1,4 +1,4 @@
-# Herdle v1 design
+# Herdie v1 design
 
 Date: 2026-12-07. Targets hc 0.1.23, herdr-app 0.1.20, Claude Code 2.1.x.
 API reference: `research/hc-api-schema.json`. Visual reference: `mockup/Glass*.dc.html`.
@@ -15,7 +15,7 @@ A chat-first iPhone app for Herdr. From the phone you can follow every agent, ap
 
 In v1:
 
-- iPhone only, iOS 26, native Swift and SwiftUI with Liquid Glass.
+- iPhone only, iOS 26, native Swift and SwiftUI with Liquid Glass. Default background is pitch black.
 - Claude Code agents only.
 - Onboarding, Agents inbox, Chat, Approve, Compose, status line strip, Spaces, shell pane cards, Files (read-only), Changes (read, discard, commit, open PR), Settings.
 - In-app banners while the app is open.
@@ -28,14 +28,14 @@ Not in v1:
 - Android (the core package is kept UI-free so it can be ported to Rust or Skip).
 - Creating, renaming or closing spaces and tabs.
 - Port-forward preview of dev servers.
-- CarPlay screens (needs an Apple category entitlement Herdle does not fit) and spoken announcements of new prompts (need closed-app pushes).
+- CarPlay screens (needs an Apple category entitlement Herdie does not fit) and spoken announcements of new prompts (need closed-app pushes).
 - A terminal view, ever.
 
 ## Architecture
 
 One Xcode project with two parts. Nothing is installed on the Mac.
 
-### `HerdleCore` (Swift package, no UI imports)
+### `HerdieCore` (Swift package, no UI imports)
 
 | Unit | Does | Depends on |
 |---|---|---|
@@ -46,7 +46,7 @@ One Xcode project with two parts. Nothing is installed on the Mac.
 | `TranscriptReader` | Incremental `file.read` from a saved line offset, parsing Claude Code JSONL into chat items. Behind `TranscriptSource`. | `HCClient` |
 | `Actions` | Reply, approve / deny, stop, photo upload, shell pane restart / stop, git read and write. | `HCClient`, `HerdrStore` |
 
-### `Herdle` (SwiftUI app)
+### `Herdie` (SwiftUI app)
 
 Screens follow the Glass mockups: Onboarding, Agents, Chat, Approve, Compose, Spaces, Space, Files, Changes, Settings. Views read `HerdrStore` models and call `Actions`. They never touch SSH or `HCClient` directly.
 
@@ -58,19 +58,19 @@ Events → `HerdrStore` → views. User action → `Actions` → `hc` → result
 
 ### Onboarding
 
-Welcome → Find your Mac → Let Herdle in → Checking → Agents.
+Welcome → Find your Mac → Let Herdie in → Checking → Agents.
 
 - **Welcome** lists the prerequisites: Herdr running, Remote Login on, Tailscale on both devices.
 - **Find your Mac**: Macs advertising SSH on the local network (Bonjour `_ssh._tcp`), or a typed address (Tailscale MagicDNS name or IP) and Mac username.
-- **Let Herdle in**:
+- **Let Herdie in**:
   - Default key: P-256 in the Secure Enclave, never exportable, usable after first unlock (so Siri can connect while the phone is locked).
   - Or import an existing ed25519 / RSA key from Files or the clipboard, stored in the Keychain with this-device-only access.
-  - Add the public key either with the Mac password once (Herdle logs in and appends to `~/.ssh/authorized_keys` if missing; the password is never stored) or by copying / AirDropping a one-line command to run on the Mac.
+  - Add the public key either with the Mac password once (Herdie logs in and appends to `~/.ssh/authorized_keys` if missing; the password is never stored) or by copying / AirDropping a one-line command to run on the Mac.
 - **Checking** runs each step for real and maps failures to a fix (see Errors). Offers the optional status line hook.
 
 ### Host trust
 
-The host key fingerprint is shown and pinned on first connect. A changed key is a hard stop showing both fingerprints; Herdle connects again only after the user accepts the new key.
+The host key fingerprint is shown and pinned on first connect. A changed key is a hard stop showing both fingerprints; Herdie connects again only after the user accepts the new key.
 
 ### Starting `hc`
 
@@ -157,7 +157,7 @@ If spike 2 shows the session id is not updated on `/clear` or resume: fall back 
 
 Without any hook:
 
-- Model and context use from the latest assistant record's `model` and `usage` (input + cache tokens) in the session file, against a per-model context size table in `HerdleCore`.
+- Model and context use from the latest assistant record's `model` and `usage` (input + cache tokens) in the session file, against a per-model context size table in `HerdieCore`.
 - Branch and PR via `machine.exec` (`git branch --show-current`, `gh pr view --json number,state,url`), refreshed on each turn.
 
 Optional status line hook, offered in Checking and Settings:
@@ -211,24 +211,24 @@ App Intents, so Siri works on the phone and through CarPlay's voice interface. N
 
 | Intent | Example phrase | Does |
 |---|---|---|
-| `WaitingAgentsIntent` | "What's waiting in Herdle?" | Speaks the blocked agents and their requests, then finished ones. |
-| `ApproveIntent(agent)` | "Approve upglance in Herdle" | Reads the pending request aloud, asks for confirmation, presses Yes. |
-| `DenyIntent(agent)` | "Deny upglance in Herdle" | Presses `esc` after confirmation. |
-| `ReplyIntent(agent, text)` | "Tell upglance in Herdle to run the tests" | `terminal.send` after confirmation. |
+| `WaitingAgentsIntent` | "What's waiting in Herdie?" | Speaks the blocked agents and their requests, then finished ones. |
+| `ApproveIntent(agent)` | "Approve upglance in Herdie" | Reads the pending request aloud, asks for confirmation, presses Yes. |
+| `DenyIntent(agent)` | "Deny upglance in Herdie" | Presses `esc` after confirmation. |
+| `ReplyIntent(agent, text)` | "Tell upglance in Herdie to run the tests" | `terminal.send` after confirmation. |
 
 - `AgentEntity`: agents by space / tab name, from the list cached on the phone at the last connection.
-- Each intent connects on demand with `HerdleCore` (SSH → `hc connect` → one or two calls → close). No background connection.
+- Each intent connects on demand with `HerdieCore` (SSH → `hc connect` → one or two calls → close). No background connection.
 - Approve uses the same checks as the Approve sheet (still blocked, same `tool_use` id). If anything changed, Siri says so and does nothing.
 - Setting "Siri actions while locked", default on: reading is always allowed; approve, deny and reply always need the spoken confirmation.
 - If the Mac cannot be reached in time, Siri says "Couldn't reach your Mac" and does nothing.
 
 ## Settings
 
-As the official Herdr phone app (machines, banners, dictation, swipe actions), plus: status line style and hook, background (Aurora, Ocean, Ember, Plain), keys and host fingerprints per Mac.
+As the official Herdr phone app (machines, banners, dictation, swipe actions), plus: status line style and hook, background (Black — the default, pure #000 — Aurora, Ocean, Ember, Plain), keys and host fingerprints per Mac.
 
 ## Testing
 
-- `HerdleCore` unit tests with `swift test` on the Mac:
+- `HerdieCore` unit tests with `swift test` on the Mac:
   - transcript parser against trimmed real session files as fixtures, including unknown record types
   - `SessionLocator` against sample `sessions/<pid>.json` files
   - `HCClient` against a fake transport replaying a recorded `hc connect` session
