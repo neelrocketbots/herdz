@@ -1,7 +1,7 @@
 import SwiftUI
 import HerdieSSH
 
-/// The hard stop for a changed host key: both SHA256 fingerprints. Used on the Checking and Agents screens.
+/// The hard stop for a changed host key: both SHA256 fingerprints. Used on the Checking and Inbox screens.
 struct HostKeyChangedView: View {
     let expected: String
     let received: String

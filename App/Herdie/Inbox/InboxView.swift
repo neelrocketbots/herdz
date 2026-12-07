@@ -14,8 +14,7 @@ struct InboxView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if case .connecting = model.connectionState {
-                    Text("Connecting to \(model.configs.current?.name ?? "your Mac")…")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 6)
+                    ProgressView().accessibilityLabel("Connecting").frame(maxWidth: .infinity)
                 }
                 failureCard
                 section("Needs you", .orange, sections.needsYou)
@@ -68,16 +67,19 @@ struct InboxView: View {
     }
 }
 
-/// Tile · **space / N** session title · spinner · age · chevron, on one line.
+/// Tile · **space / N** over the session title · spinner · age · chevron.
 struct InboxRowView: View {
     let row: InboxRow
 
     var body: some View {
         HStack(spacing: 12) {
             LetterTile(name: row.spaceName, colorKey: row.spaceKey)
-            Text("\(Text(heading).fontWeight(.semibold))\(Text(row.title.isEmpty ? "" : "  " + row.title).foregroundStyle(.secondary))")
-                .font(.subheadline)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(heading).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if !row.title.isEmpty {
+                    Text(row.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
             Spacer(minLength: 8)
             if row.isWorking { ProgressView().controlSize(.small).accessibilityLabel("Working") }
             if let ms = row.statusMs {
