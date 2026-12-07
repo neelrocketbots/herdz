@@ -161,13 +161,14 @@ enum ChatPreviewData {
             deps.composer = ComposerDeps(keys: { _, _ in }, status: { _ in LiveStatus(state: "working", statusMs: 1) })
         }
         if suggestion {
-            // Empty first, then the ghost text, as the Mac shows it after a turn.
-            let reads = Mutex(0)
+            // Empty first, then the ghost text, as the Mac shows it after a turn. By time, not by read count:
+            // the status strip's footer reads the same screen, and would use up the empty read.
+            let start = ContinuousClock.now
             deps.screen = { _ in
-                let n = reads.withLock { $0 += 1; return $0 }
-                return n == 1 ? PreviewDialogScreen.input : PreviewDialogScreen.input.replacingOccurrences(of: "❯\u{a0}", with: "❯\u{a0}run the tests again")
+                ContinuousClock.now - start < .seconds(1.8) ? PreviewDialogScreen.input
+                    : PreviewDialogScreen.input.replacingOccurrences(of: "❯\u{a0}", with: "❯\u{a0}run the tests again")
             }
-            deps.composer = ComposerDeps(keys: { _, _ in }, pause: { _ in })
+            deps.composer = ComposerDeps(keys: { _, _ in })
         }
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
         // Seeded through the real read (ruling 19), once the rows are up.
