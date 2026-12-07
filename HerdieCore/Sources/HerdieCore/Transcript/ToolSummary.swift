@@ -41,6 +41,15 @@ public struct ToolSummary: Equatable, Sendable {
         }
     }
 
+    /// The file a file tool worked on, for the preview: Read (at its `offset`), Write, Edit, MultiEdit, NotebookEdit.
+    public static func fileRef(_ call: ToolCall) -> FileRef? {
+        guard ["Read", "Write", "Edit", "MultiEdit", "NotebookEdit"].contains(call.name),
+              let path = call.input["file_path"]?.stringValue ?? call.input["notebook_path"]?.stringValue,
+              !path.isEmpty else { return nil }
+        let offset = call.input["offset"]?.int64Value.map(Int.init)
+        return FileRef(path: path, line: call.name == "Read" ? offset.flatMap { $0 > 0 ? $0 : nil } : nil)
+    }
+
     /// Line diff with shared leading/trailing lines as context. Enough for edit previews; not a full LCS.
     static func diff(old: String, new: String) -> [DiffLine] {
         let a = lines(old), b = lines(new)

@@ -57,6 +57,7 @@ struct NoticeRow: View {
 struct ToolRow: View {
     let call: ToolCall
     @State private var open = false
+    @Environment(\.openFile) private var openFile
     var body: some View {
         let s = ToolSummary(call)
         DisclosureGroup(isExpanded: $open) {
@@ -71,7 +72,15 @@ struct ToolRow: View {
                 Image(systemName: icon).foregroundStyle(call.result?.isError == true ? .red : .secondary)
                 VStack(alignment: .leading) {
                     Text(s.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                    if let target = s.target { Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1) }
+                    if let ref = ToolSummary.fileRef(call), let target = s.target {
+                        Button { openFile(ref) } label: {
+                            Text(target).font(.caption.monospaced()).foregroundStyle(Color(rgb: 0x5AA2FF)).lineLimit(1).truncationMode(.head)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityHint("Opens the file")
+                    } else if let target = s.target {
+                        Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 Spacer()
                 if call.result == nil { ProgressView().controlSize(.mini) }

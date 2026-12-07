@@ -10,6 +10,8 @@ struct ChatDeps: Sendable {
     var approve: @Sendable (String, ApprovalDecision, String?, @Sendable () async throws -> String?) async throws -> Void
     /// Saved transcripts, so a reopened chat shows at once. Nil: no cache.
     var cache: TranscriptCache? = nil
+    /// File preview access; nil where previews aren't available.
+    var files: FilePreviewDeps? = nil
 }
 
 @MainActor @Observable
@@ -74,6 +76,13 @@ final class ChatModel {
     var terminal: Terminal? { store.terminal(terminalID) }
     var isBlocked: Bool { terminal?.status?.phase == .blocked }
     var isWorking: Bool { terminal?.status?.phase == .working }
+
+    /// A preview for a file mentioned in this chat: relative paths start at the session's cwd, `~` at the
+    /// Mac user's home. Nil until the session is known or when previews aren't available.
+    func previewModel(for ref: FileRef) -> FilePreviewModel? {
+        guard let files = deps.files, let session else { return nil }
+        return FilePreviewModel(ref: ref, cwd: session.cwd, home: FilePaths.home(configDir: session.configDir), deps: files)
+    }
 
     func refresh() async {
         // No terminal or foreground process yet (still connecting): stay in the current phase, loading on a first open.

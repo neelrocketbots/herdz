@@ -136,7 +136,11 @@ final class AppModel {
             approve: { [weak self] t, d, id, pending in
                 try await Self.actions(self).approve(terminal: t, decision: d, expectedToolUseID: id, currentPending: pending)
             },
-            cache: transcriptCache
+            cache: transcriptCache,
+            files: FilePreviewDeps(
+                source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
+                runner: LiveCommandRunner { [weak self] in await self?.connection?.requests }
+            )
         )
     }
 

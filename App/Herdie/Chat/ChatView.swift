@@ -4,6 +4,7 @@ import HerdieCore
 struct ChatView: View {
     @Bindable var model: ChatModel
     @State private var showApprove = false
+    @State private var openFile: FileRef?
     /// The top-most visible row. Tracking it makes the scroll view keep that row in place when
     /// earlier rows are inserted above it, so paging back doesn't jump.
     @State private var topRowID: String?
@@ -37,6 +38,8 @@ struct ChatView: View {
             .onChange(of: model.transcript.items.last?.id) { proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: model.pendingItems.count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
+        .environment(\.openFile, OpenFileAction { openFile = $0 })
+        .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 if model.isBlocked {
@@ -52,7 +55,15 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked { showApprove = true } } }
-        .onChange(of: model.isBlocked) { _, blocked in showApprove = blocked }
+        .onChange(of: model.isBlocked) { _, blocked in
+            // An approval outranks a file preview: close the preview first, then present the sheet.
+            if blocked, openFile != nil {
+                openFile = nil
+                Task { try? await Task.sleep(for: .milliseconds(600)); showApprove = model.isBlocked }
+            } else {
+                showApprove = blocked
+            }
+        }
         .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
     }
 }

@@ -121,3 +121,18 @@ import Testing
     t.append([.command(uuid: "c#h0", text: "/review PR 1")])
     #expect(t.contains(userText: "/review PR 1"))
 }
+
+@Test func fileToolsGiveAFileRef() {
+    let read = ToolCall(id: "1", name: "Read", input: .object(["file_path": .string("/r/a.swift"), "offset": .int(120), "limit": .int(40)]), result: nil)
+    #expect(ToolSummary.fileRef(read) == FileRef(path: "/r/a.swift", line: 120))
+    let readTop = ToolCall(id: "2", name: "Read", input: .object(["file_path": .string("/r/a.swift")]), result: nil)
+    #expect(ToolSummary.fileRef(readTop) == FileRef(path: "/r/a.swift"))
+    let edit = ToolCall(id: "3", name: "Edit", input: .object(["file_path": .string("/r/b.ts"), "old_string": .string("a"), "new_string": .string("b")]), result: nil)
+    #expect(ToolSummary.fileRef(edit) == FileRef(path: "/r/b.ts"))
+    let nb = ToolCall(id: "4", name: "NotebookEdit", input: .object(["notebook_path": .string("/r/n.ipynb")]), result: nil)
+    #expect(ToolSummary.fileRef(nb) == FileRef(path: "/r/n.ipynb"))
+    let bash = ToolCall(id: "5", name: "Bash", input: .object(["command": .string("cat a.swift")]), result: nil)
+    #expect(ToolSummary.fileRef(bash) == nil)
+    let grep = ToolCall(id: "6", name: "Grep", input: .object(["pattern": .string("x"), "path": .string("/r")]), result: nil)
+    #expect(ToolSummary.fileRef(grep) == nil)
+}

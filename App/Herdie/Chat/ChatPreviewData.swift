@@ -55,7 +55,8 @@ enum ChatPreviewData {
             source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1)) : PreviewTranscriptSource(),
             send: { _, _ in },
             stop: { _ in "" },
-            approve: { _, _, _, _ in }
+            approve: { _, _, _, _ in },
+            files: FilePreviewData.deps
         )
         return ChatModel(terminalID: "t1", store: store, deps: deps)
     }
