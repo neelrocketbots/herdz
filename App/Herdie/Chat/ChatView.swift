@@ -172,7 +172,7 @@ struct ChatView: View {
                 if let note = model.answerNote {
                     Label(note, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         .padding(.vertical, 4)
-                        .task(id: note) { try? await Task.sleep(for: .seconds(4)); model.clearAnswerNote() }
+                        .task(id: note) { try? await Task.sleep(for: .seconds(4)); guard !Task.isCancelled else { return }; model.clearAnswerNote() }
                 }
                 if model.isBlocked {
                     Button { showApprove = true } label: {

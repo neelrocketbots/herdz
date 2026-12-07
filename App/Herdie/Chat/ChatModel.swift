@@ -332,6 +332,7 @@ final class ChatModel {
                 await self?.refresh()
                 return await self?.transcript.pendingToolUse?.id
             }
+            blockedSince = nil
             answerNote = decision == .yes ? "Allowed · waiting for Claude" : "Denied"
             return true
         } catch ActionError.promptChanged {
