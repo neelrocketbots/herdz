@@ -1,13 +1,21 @@
 import SwiftUI
 import HerdieCore
 
-/// A destructive pane action waiting for confirmation.
+/// A pane action waiting for confirmation. Every one confirms, with words.
 enum PaneConfirm: Identifiable {
+    case stop(Terminal)
     case close(Terminal)
     case restart(Terminal)
 
+    var terminal: Terminal {
+        switch self {
+        case .stop(let t), .close(let t), .restart(let t): t
+        }
+    }
+
     var id: String {
         switch self {
+        case .stop(let t): "stop-\(t.address)"
         case .close(let t): "close-\(t.address)"
         case .restart(let t): "restart-\(t.address)"
         }
@@ -15,6 +23,7 @@ enum PaneConfirm: Identifiable {
 
     var title: String {
         switch self {
+        case .stop(let t): "Stop \(t.paneTitle)?"
         case .close(let t): "Close \(t.paneTitle)?"
         case .restart(let t): "Restart \(t.paneTitle)?"
         }
@@ -22,17 +31,41 @@ enum PaneConfirm: Identifiable {
 
     var action: String {
         switch self {
+        case .stop: "Stop"
         case .close: "Close"
         case .restart: "Restart"
         }
     }
 
+    /// Tells same-titled panes apart: the folder's last part, else the address.
+    var place: String {
+        let last = (terminal.cwd as NSString).lastPathComponent
+        return last.isEmpty || last == "/" ? terminal.address : last
+    }
+
     var message: String {
         switch self {
+        case .stop:
+            "Sends Ctrl-C to \(terminal.address) in \(place)."
         case .close:
-            "This ends what runs in it and closes the pane on your Mac."
+            "Ends what runs in \(terminal.address) in \(place) and closes the pane on your Mac."
         case .restart(let t):
-            "This ends what runs in it, then runs \(t.argv.isEmpty ? "your shell" : t.argv.joined(separator: " ")) again in \(t.cwd)."
+            "Ends what runs in \(t.address) in \(place), then runs \(t.argv.isEmpty ? "your shell" : t.argv.joined(separator: " ")) again in \(t.cwd)."
+        }
+    }
+
+    /// Does it. Returns a notice to show on the card, or nil.
+    func run(_ deps: TerminalDeps) async throws -> String? {
+        switch self {
+        case .stop(let t):
+            let outcome = try await deps.interrupt(t.address)
+            return outcome == "still_working" ? "Still running." : nil
+        case .close(let t):
+            try await deps.close(t.address)
+            return nil
+        case .restart(let t):
+            try await deps.restart(t)
+            return nil
         }
     }
 }
@@ -43,7 +76,9 @@ struct SpaceView: View {
     let spaceID: String
     @State private var selectedTab: String?
     @State private var confirm: PaneConfirm?
-    @State private var notice: String?
+    @State private var notices: [String: String] = [:]
+    /// Addresses with an action running; a second action on one is ignored.
+    @State private var busy: Set<String> = []
 
     init(spaceID: String) { self.spaceID = spaceID }
 
@@ -54,19 +89,31 @@ struct SpaceView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(space.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                     tabChips(space)
-                    if let notice {
-                        Text(notice).font(.footnote).foregroundStyle(.orange)
-                    }
                     if let i = currentIndex(space) {
                         let tab = space.tabs[i]
-                        LazyVStack(spacing: 12) {
-                            ForEach(tab.terminals(in: model.store.terminals)) { terminal in
-                                PaneCard(
-                                    terminal: terminal,
-                                    screen: model.terminalDeps.screen,
-                                    onStop: { stop(terminal) },
-                                    onClose: { confirm = .close(terminal) }
-                                )
+                        let panes = tab.terminals(in: model.store.terminals)
+                        if panes.isEmpty {
+                            VStack(spacing: 8) {
+                                Image(systemName: "rectangle.dashed").font(.largeTitle)
+                                Text("No panes").font(.subheadline)
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 60)
+                            .accessibilityElement(children: .combine)
+                        } else {
+                            LazyVStack(spacing: 12) {
+                                ForEach(panes) { terminal in
+                                    PaneCard(
+                                        terminal: terminal,
+                                        screen: model.terminalDeps.screen,
+                                        onStop: { confirm = .stop(terminal) },
+                                        onClose: { confirm = .close(terminal) },
+                                        busy: busy.contains(terminal.address),
+                                        notice: notices[terminal.address],
+                                        spaceName: SpaceNames.name(of: space, terminals: model.store.terminals)
+                                    )
+                                }
                             }
                         }
                     }
@@ -113,30 +160,18 @@ struct SpaceView: View {
     }
 
     private func perform(_ c: PaneConfirm) {
+        let address = c.terminal.address
+        guard !busy.contains(address) else { return }
+        busy.insert(address)
+        notices[address] = nil
         let deps = model.terminalDeps
         Task {
+            defer { busy.remove(address) }
             do {
-                switch c {
-                case .close(let t): try await deps.close(t.address)
-                case .restart(let t): try await deps.restart(t)
-                }
-                notice = nil
+                notices[address] = try await c.run(deps)
             } catch is CancellationError {
             } catch {
-                notice = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
-            }
-        }
-    }
-
-    private func stop(_ t: Terminal) {
-        let deps = model.terminalDeps
-        Task {
-            do {
-                let outcome = try await deps.interrupt(t.address)
-                notice = outcome == "still_working" ? "\(t.paneTitle) is still running." : nil
-            } catch is CancellationError {
-            } catch {
-                notice = TerminalScreenModel.message(error, fallback: "Couldn't stop it.")
+                notices[address] = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
             }
         }
     }

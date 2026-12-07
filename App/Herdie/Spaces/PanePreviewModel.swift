@@ -15,17 +15,26 @@ final class PanePreviewModel {
     }
 
     /// Screen only (no history). A failed read keeps the last preview, so a hiccup doesn't blank the card.
-    func refresh() async {
-        guard let text = try? await screen(terminalID, 0) else { return }
+    /// Returns whether the read worked.
+    @discardableResult
+    func refresh() async -> Bool {
+        guard let text = try? await screen(terminalID, 0) else { return false }
         lines = ScreenText.preview(text)
+        return true
+    }
+
+    /// The wait before the next read: `base`, doubling per consecutive failure, at most 5x base (2 s, 4 s, 8 s, 10 s).
+    nonisolated static func delay(base: Duration, failures: Int) -> Duration {
+        min(base * (1 << min(max(failures, 0), 3)), base * 5)
     }
 
     /// While the card is visible: read now, then every `interval`. The card restarts this when the
     /// terminal's turn or status changes, so those show at once.
     func run(every interval: Duration = .seconds(2)) async {
+        var failures = 0
         while !Task.isCancelled {
-            await refresh()
-            do { try await Task.sleep(for: interval) } catch { break }
+            failures = await refresh() ? 0 : failures + 1
+            do { try await Task.sleep(for: Self.delay(base: interval, failures: failures)) } catch { break }
         }
     }
 }
