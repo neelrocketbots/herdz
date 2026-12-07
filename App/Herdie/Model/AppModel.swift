@@ -199,10 +199,7 @@ final class AppModel {
             close: { [weak self] t in try await Self.terminalActions(self).close(t) },
             restart: { [weak self] t in
                 do { _ = try await Self.layoutActions(self).restart(t, recipe: LayoutCapabilities.newTerminal) }
-                catch let RestartError.partial(newAddress, underlying) {
-                    // The new terminal is running; name it so the user can find it.
-                    throw ActionError.other("Started \(newAddress), but: \(underlying.terminalMessage)")
-                }
+                catch let error as RestartError { throw error.surfaced }
             },
             newTerminal: { [weak self] request in
                 _ = try await Self.layoutActions(self).newTerminal(request, recipe: LayoutCapabilities.newTerminal)

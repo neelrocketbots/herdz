@@ -31,3 +31,12 @@ extension TerminalDeps {
         folderExists: { _ in true }
     )
 }
+
+extension RestartError {
+    /// The new terminal is running; the words name it so the user can find it.
+    var surfaced: ActionError {
+        switch self {
+        case .partial(let newAddress, let underlying): .other("Started \(newAddress), but: \(underlying.terminalMessage)")
+        }
+    }
+}

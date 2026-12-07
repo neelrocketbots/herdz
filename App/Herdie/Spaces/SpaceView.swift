@@ -82,6 +82,7 @@ struct SpaceView: View {
     /// The space's own message (a new tab or terminal failed).
     @State private var notice: String?
     @State private var isAddingTab = false
+    @State private var isAddingTerminal = false
 
     init(spaceID: String) { self.spaceID = spaceID }
 
@@ -96,6 +97,7 @@ struct SpaceView: View {
                     if let i = currentIndex(space) {
                         let tab = space.tabs[i]
                         let panes = tab.terminals(in: model.store.terminals)
+                        let canPlace = LayoutCapabilities.newTerminal != .unsupported
                         if panes.isEmpty {
                             VStack(spacing: 8) {
                                 Image(systemName: "rectangle.dashed").font(.largeTitle)
@@ -103,21 +105,24 @@ struct SpaceView: View {
                             }
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
+                            .padding(.vertical, canPlace ? 30 : 60)
                             .accessibilityElement(children: .combine)
-                        } else {
-                            LazyVStack(spacing: 12) {
-                                ForEach(panes) { terminal in
-                                    PaneCard(
-                                        terminal: terminal,
-                                        screen: model.terminalDeps.screen,
-                                        onStop: { confirm = .stop(terminal) },
-                                        onClose: { confirm = .close(terminal) },
-                                        busy: busy.contains(terminal.address),
-                                        notice: notices[terminal.address],
-                                        spaceName: SpaceNames.name(of: space, terminals: model.store.terminals)
-                                    )
-                                }
+                        }
+                        LazyVStack(spacing: 12) {
+                            ForEach(panes) { terminal in
+                                PaneCard(
+                                    terminal: terminal,
+                                    screen: model.terminalDeps.screen,
+                                    onStop: { confirm = .stop(terminal) },
+                                    onClose: { confirm = .close(terminal) },
+                                    onRestart: canPlace ? { confirm = .restart(terminal) } : nil,
+                                    busy: busy.contains(terminal.address),
+                                    notice: notices[terminal.address],
+                                    spaceName: SpaceNames.name(of: space, terminals: model.store.terminals)
+                                )
+                            }
+                            if canPlace {
+                                NewTerminalCard(isWorking: isAddingTerminal) { addTerminal(space, tab) }
                             }
                         }
                     }
@@ -179,6 +184,24 @@ struct SpaceView: View {
         }
     }
 
+    /// A new shell in the space's folder, in this tab.
+    private func addTerminal(_ space: Space, _ tab: HerdrTab) {
+        guard !isAddingTerminal else { return }
+        let deps = model.terminalDeps
+        let request = NewTerminal(cwd: space.folder, spaceID: space.id, tabID: tab.id)
+        isAddingTerminal = true
+        notice = nil
+        Task {
+            defer { isAddingTerminal = false }
+            do {
+                try await deps.newTerminal(request)
+            } catch is CancellationError {
+            } catch {
+                notice = TerminalScreenModel.message(error, fallback: "Couldn't open a terminal.")
+            }
+        }
+    }
+
     /// The chosen tab, else the first. A chosen tab that disappears falls back to the first.
     private func currentIndex(_ space: Space) -> Int? {
         space.tabs.firstIndex { $0.id == selectedTab } ?? (space.tabs.isEmpty ? nil : 0)
@@ -200,7 +223,10 @@ struct SpaceView: View {
                 notices[address] = try await c.run(deps)
             } catch is CancellationError {
             } catch {
-                notices[address] = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
+                let message = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
+                // A restart may have replaced this card already; say it above the cards too.
+                if case .restart = c { notice = message }
+                notices[address] = message
             }
         }
     }

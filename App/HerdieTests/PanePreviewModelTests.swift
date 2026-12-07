@@ -147,3 +147,22 @@ private final class Calls: @unchecked Sendable {
     deps.interrupt = { _ in "still_working" }
     #expect(try await PaneConfirm.stop(try pane("t7")).run(deps) == "Still running.")
 }
+
+@MainActor @Test func restartCallsWithTheTerminal() async throws {
+    let calls = Calls()
+    var deps = TerminalDeps.noop
+    deps.restart = { calls.add("restart:\($0.address)") }
+    #expect(try await PaneConfirm.restart(try pane("t7")).run(deps) == nil)
+    #expect(calls.all == ["restart:t7"])
+}
+
+@MainActor @Test func partialRestartNamesTheNewTerminal() async throws {
+    var deps = TerminalDeps.noop
+    deps.restart = { _ in throw RestartError.partial(newAddress: "t12", underlying: .notFound).surfaced }
+    do {
+        _ = try await PaneConfirm.restart(try pane("t7")).run(deps)
+        Issue.record("expected a throw")
+    } catch {
+        #expect(TerminalScreenModel.message(error, fallback: "x") == "Started t12, but: This terminal is gone.")
+    }
+}
