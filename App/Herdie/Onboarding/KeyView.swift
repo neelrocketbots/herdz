@@ -15,33 +15,38 @@ struct KeyView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Password") {
-                    SecureField("Mac login password", text: $password)
-                        .textContentType(.password)
-                        .multilineTextAlignment(.trailing)
-                }
-                Button {
-                    Task { await install() }
-                } label: {
-                    if working { ProgressView() } else { Text("Add key with password") }
-                }
-                .disabled(password.isEmpty || working || publicKey.isEmpty)
-            } header: {
-                Text("Let Herdie in")
-            } footer: {
-                Text("Herdie made a key on this phone. Your password is used once to add it to your Mac, and never saved.")
-            }
-
-            Section("Or run this on your Mac") {
                 Text(KeyInstaller.command(for: publicKey))
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
+                    .lineLimit(6)
                 HStack {
                     Button("Copy") { UIPasteboard.general.string = KeyInstaller.command(for: publicKey) }
                     Spacer()
                     ShareLink(item: KeyInstaller.command(for: publicKey)) { Text("AirDrop") }
                 }
-                Button("I ran it", action: next)
+                Button("I ran it", action: next).bold()
+            } header: {
+                Text("Run this in Terminal on your Mac")
+            } footer: {
+                Text("It adds the key Herdie made on this phone to ~/.ssh/authorized_keys, usable only over Tailscale. Running it twice adds nothing.")
+            }
+
+            Section {
+                DisclosureGroup("Use my Mac password instead") {
+                    LabeledContent("Password") {
+                        SecureField("Mac login password", text: $password)
+                            .textContentType(.password)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    Button {
+                        Task { await install() }
+                    } label: {
+                        if working { ProgressView() } else { Text("Add key with password") }
+                    }
+                    .disabled(password.isEmpty || working || publicKey.isEmpty)
+                }
+            } footer: {
+                Text("Only works if your Mac allows password logins over SSH. The password is used once and never saved.")
             }
 
             if let error {
