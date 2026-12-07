@@ -2,24 +2,22 @@ import SwiftUI
 import HerdieCore
 
 /// The dialog open in the terminal (`/model`, `/config`, …), read from the screen, with the keys to drive it.
-/// The footer sheet's layout plus the key bar. Re-read while open; closes itself once the input box is back.
+/// The footer sheet's layout with the key bar below the text. Re-read while open; closes itself once the input box is back.
 struct DialogSheet: View {
     let model: ChatModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            ScrollView([.vertical, .horizontal]) {
-                if let lines = model.dialog {
-                    Text(lines.joined(separator: "\n"))
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                        .fixedSize()
-                        .padding()
-                        .accessibilityLabel(lines.filter { !$0.allSatisfy(\.isWhitespace) }.joined(separator: ". "))
+            VStack(spacing: 0) {
+                if let lines = model.dialog { DialogText(lines: lines) } else { Spacer() }
+                VStack(spacing: 6) {
+                    if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
+                    KeyBar(keys: KeyBar.dialogKeys, escapeSymbol: true) { key in Task { await model.pressDialogKey(key) } }
+                        .disabled(model.isPressingDialogKey)
                 }
+                .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            .defaultScrollAnchor(.topLeading)
             .navigationTitle("Dialog")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -30,14 +28,6 @@ struct DialogSheet: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 6) {
-                    if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
-                    KeyBar(keys: KeyBar.dialogKeys, escapeSymbol: true) { key in Task { await model.pressDialogKey(key) } }
-                        .disabled(model.isPressingDialogKey)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-            }
             .task {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: TerminalFooter.refreshInterval)
@@ -45,8 +35,49 @@ struct DialogSheet: View {
                 }
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .presentationDetents([.medium, .large])
         .onChange(of: model.dialog == nil) { _, gone in if gone { dismiss() } }
+    }
+}
+
+/// The dialog's lines, monospaced, shrunk as one (down to 0.6) so the widest line fits; the columns stay
+/// lined up. Wider still: it scrolls sideways.
+private struct DialogText: View {
+    let lines: [String]
+    @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 13
+    @State private var natural: CGFloat = 0
+    @State private var available: CGFloat = 0
+    private static let padding: CGFloat = 16
+    private static let minimumScale: CGFloat = 0.6
+
+    private var scale: CGFloat {
+        guard natural > 0, available > 0 else { return 1 }
+        return min(1, max(Self.minimumScale, available / natural))
+    }
+
+    var body: some View {
+        let widest = lines.max { $0.count < $1.count } ?? ""
+        ScrollView([.vertical, .horizontal]) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line.isEmpty ? " " : line).lineLimit(1)
+                }
+            }
+            .font(.system(size: size * scale, design: .monospaced))
+            .textSelection(.enabled)
+            .fixedSize()
+            .padding(Self.padding)
+            .background(alignment: .topLeading) {
+                // The widest line at full size, measured.
+                Text(widest).font(.system(size: size, design: .monospaced)).lineLimit(1).fixedSize().hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { natural = $0 }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(lines.filter { !$0.allSatisfy(\.isWhitespace) }.joined(separator: ". "))
+        }
+        .defaultScrollAnchor(.topLeading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 - 2 * Self.padding }
     }
 }
 

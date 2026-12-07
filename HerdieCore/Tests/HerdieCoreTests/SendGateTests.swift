@@ -7,6 +7,21 @@ import Testing
     #expect(!SendGate.shouldCheck(working: false, blocked: true, dialogKnown: false))     // hc refuses blocked sends itself
     #expect(!SendGate.shouldCheck(working: false, blocked: true, dialogKnown: true))
     #expect(SendGate.shouldCheck(working: true, blocked: false, dialogKnown: true))
+    // A `/` sent lately may have opened a dialog the status doesn't show.
+    #expect(SendGate.shouldCheck(working: true, blocked: false, dialogKnown: false, recentSlash: true))
+    #expect(!SendGate.shouldCheck(working: false, blocked: true, dialogKnown: false, recentSlash: true))
+}
+
+@Test func failsClosedOnlyWhenADialogIsLikely() {
+    #expect(!SendGate.failsClosed(dialogKnown: false, recentSlash: false))
+    #expect(SendGate.failsClosed(dialogKnown: true, recentSlash: false))
+    #expect(SendGate.failsClosed(dialogKnown: false, recentSlash: true))
+    #expect(SendGate.slashWindow == .seconds(60))
+}
+
+@Test func keyChangeWaitIsAboutFourSeconds() {
+    #expect(SendGate.changePoll * SendGate.changeChecks >= .seconds(4))
+    #expect(SendGate.changePoll * SendGate.changeChecks < .seconds(5))
 }
 
 @Test func verdictSendsUnlessADialogIsOnScreen() {

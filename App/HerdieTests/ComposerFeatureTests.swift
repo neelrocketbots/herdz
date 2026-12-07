@@ -206,6 +206,9 @@ private final class ModelBox: @unchecked Sendable { var model: ChatModel? }
 
 // MARK: Dialogs (Task 6)
 
+/// The same dialog with a different line, so a read after a key differs from the one before it.
+private func dialogScreen(_ n: Int) -> String { dialogScreen() + "\n  step \(n)" }
+
 private func modelDialogScreen() -> String {
     ["", " Select model", " ❯ 1. Default (recommended)", "   2. Sonnet", "", " Enter to confirm · Esc to exit"].joined(separator: "\n")
 }
@@ -332,8 +335,8 @@ private func modelDialogScreen() -> String {
 }
 
 @MainActor @Test func escapeIsPressedAgainWhileTheDialogStays() async throws {
-    // Config: the first Esc only leaves the search field.
-    let mac = FakeMac([dialogScreen(), dialogScreen(), dialogScreen(), claudeScreen("")])
+    // Config: the first Esc only leaves the search field (the screen changes, the dialog stays).
+    let mac = FakeMac([dialogScreen(), dialogScreen(), dialogScreen(1), dialogScreen(1), claudeScreen("")])
     let model = try composerModel(mac: mac)
     await model.checkForDialog()
     await model.pressDialogKey(.esc)
@@ -342,7 +345,8 @@ private func modelDialogScreen() -> String {
 }
 
 @MainActor @Test func escapeGivesUpAfterFourPresses() async throws {
-    let mac = FakeMac([dialogScreen()])
+    let mac = FakeMac([dialogScreen(0), dialogScreen(0), dialogScreen(1), dialogScreen(1), dialogScreen(2), dialogScreen(2),
+                       dialogScreen(3), dialogScreen(3), dialogScreen(4)])
     let model = try composerModel(mac: mac)
     await model.checkForDialog()
     await model.pressDialogKey(.esc)
@@ -394,4 +398,105 @@ private func modelDialogScreen() -> String {
 
 @MainActor @Test func dialogKeysAreTheKeyBarsWithoutCtrlCOrShiftTab() {
     #expect(KeyBar.dialogKeys == [.esc, .tab, .left, .up, .down, .right, .enter])
+}
+
+@MainActor @Test func escapeWaitsForTheScreenToChangeBeforeDecidingAgain() async throws {
+    // hc presses after ~3 s of quiet: the first reads after the press still show the dialog as it was.
+    let mac = FakeMac([dialogScreen(), dialogScreen(), dialogScreen(), dialogScreen(), dialogScreen(), claudeScreen("")])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    await model.pressDialogKey(.esc)
+    #expect(mac.keys.withLock { $0 } == [["esc"]])
+    #expect(model.dialog == nil)
+}
+
+@MainActor @Test func escapeStopsWhenTheScreenNeverChanges() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    await model.pressDialogKey(.esc)
+    #expect(mac.keys.withLock { $0 } == [["esc"]])        // not pressed again into an unknown state
+    #expect(model.dialog != nil)
+    #expect(model.dialogShown == 1)                        // shown, for the user to decide
+}
+
+@MainActor @Test func failedReadWithAKnownDialogRefusesTheSend() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let sent = Mutex(0)
+    let model = try composerModel(mac: mac, send: { _, _ in sent.withLock { $0 += 1 } })
+    await model.checkForDialog()
+    mac.screenError.withLock { $0 = ActionError.unavailable }
+    let a = ComposerAttachment(id: UUID(), data: Data([1]), format: .png, thumbnail: Data())
+    model.attach(a)
+    model.draft = "hi"
+    await model.send()
+    #expect(sent.withLock { $0 } == 0)
+    #expect(model.draft == "hi")
+    #expect(model.attachments == [a])
+    #expect(model.error == "Couldn't check the Mac.")
+    #expect(model.dialogShown == 0)
+}
+
+@MainActor @Test func failedReadSoonAfterASlashRefusesTheSend() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen(""), claudeScreen("")])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    model.draft = "/context"
+    await model.send()
+    await model.slashFollowUp?.value                       // no dialog seen (the follow-up doesn't end the window)
+    mac.screenError.withLock { $0 = ActionError.unavailable }
+    model.draft = "hi"
+    await model.send()
+    #expect(sent.withLock { $0 } == ["/context"])
+    #expect(model.draft == "hi")
+    #expect(model.error == "Couldn't check the Mac.")
+}
+
+@MainActor @Test func inputBoxReadEndsTheSlashWindow() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    model.draft = "/context"
+    await model.send()
+    await model.slashFollowUp?.value
+    model.draft = "a"
+    await model.send()                                     // the gate reads the input box: the window ends
+    mac.screenError.withLock { $0 = ActionError.unavailable }
+    model.draft = "b"
+    await model.send()                                     // fails open again
+    #expect(sent.withLock { $0 } == ["/context", "a", "b"])
+}
+
+@MainActor @Test func sendRightAfterASlashWaitsForItsFollowUp() async throws {
+    // "/model" then "hello" within a second: the picker opens while the follow-up waits.
+    let opened = Mutex(false)
+    let sent = Mutex<[String]>([])
+    var composer = FakeMac().deps()
+    composer.pause = { _ in try await Task.sleep(for: .milliseconds(50)); opened.withLock { $0 = true } }
+    let model = try composerModel(composer: composer, screen: { _ in opened.withLock { $0 } ? dialogScreen() : claudeScreen("") },
+                                  send: { _, t in sent.withLock { $0.append(t) } })
+    model.draft = "/model"
+    await model.send()
+    model.draft = "hello"
+    await model.send()                                     // no await on the follow-up here: the gate does it
+    #expect(sent.withLock { $0 } == ["/model"])
+    #expect(model.draft == "hello")
+    #expect(model.dialog != nil)
+}
+
+@MainActor @Test func recentSlashKeepsTheDialogAndTheGateWhileWorking() async throws {
+    let mac = FakeMac([claudeScreen(""), dialogScreen()])
+    let sent = Mutex<[String]>([])
+    let (model, store) = try composerModelWithStore(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    model.draft = "/cost"
+    await model.send()
+    await model.slashFollowUp?.value
+    #expect(model.dialog != nil)
+    setStatus(store, "working")
+    model.syncAgent()
+    #expect(model.dialog != nil)                           // not cleared until a read says so
+    model.draft = "next"
+    await model.send()                                     // working, but the gate still reads: the dialog is up
+    #expect(sent.withLock { $0 } == ["/cost"])
+    #expect(model.draft == "next")
 }
