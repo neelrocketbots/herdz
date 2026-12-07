@@ -234,6 +234,9 @@ final class AppModel {
             approve: { t, d, expected, pending in
                 try await AgentActions(client: Self.require(client)).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
             },
+            answer: { t, run, pending in
+                try await AgentActions(client: Self.require(client)).answer(terminal: t, run: run, currentPending: pending)
+            },
             markSeen: { t in try await TerminalActions(client: Self.require(client)).markSeen(t) },
             cache: transcriptCache,
             files: FilePreviewDeps(source: LiveTranscriptSource(client: client), runner: LiveCommandRunner(client: client)),

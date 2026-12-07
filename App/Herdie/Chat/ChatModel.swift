@@ -24,6 +24,11 @@ struct ChatDeps: Sendable {
     /// Terminal, decision, what the sheet showed, and the re-check: given the live prompt from `terminal.get`,
     /// the call it is for now (see `AgentActions.approve`).
     var approve: @Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void
+    /// Runs a prompt card's keys (notes, plans, questions, the fallback's Esc), bound like `approve`: terminal, the run,
+    /// and the same re-check (see `AgentActions.answer`).
+    var answer: @Sendable (String, PromptRun, @Sendable (PromptStamp) async throws -> String?) async throws -> Void = { _, _, _ in
+        throw ActionError.unavailable
+    }
     /// Sets Herdr's shared `herdr.seen` to the terminal's turn (best effort).
     var markSeen: @Sendable (Terminal) async throws -> Void = { _ in }
     /// Saved transcripts, so a reopened chat shows at once. Nil: no cache.
@@ -117,6 +122,9 @@ final class ChatModel {
     /// when it changes), so views asking for the pending call don't re-render on every Herdr event.
     /// It can lag the Mac: an answer is bound to it, and `AgentActions` refuses if the live prompt differs.
     private(set) var blockedPrompt: PromptStamp?
+    /// hc's `status.kind` for the blocked prompt (`permission`, `question`, …); nil while not blocked or when hc
+    /// doesn't say. Kept like `blockedPrompt` (replaced only when it changes).
+    private(set) var blockedKind: String?
     var draft = ""
     /// Claude Code's ghost-text suggestion for the next prompt. Shown as the placeholder; only an explicit
     /// send with an empty draft (or the insert button) uses it.
@@ -210,6 +218,7 @@ final class ChatModel {
         reader = TranscriptReader(source: deps.source)
         agent = ChatAgentState(store.terminal(terminalID))
         blockedPrompt = PromptStamp(blocked: store.terminal(terminalID))
+        blockedKind = Self.kind(blocked: store.terminal(terminalID))
         updateSpaceID()
         if let runner = deps.files?.runner {
             pastedImages = PastedImageLoader { [weak self] uuid in
@@ -413,8 +422,9 @@ final class ChatModel {
 
     // MARK: Dialogs
 
-    /// One screen read, capped at `SendGate.readTimeout`. Nil when it failed or took too long.
-    private func readScreen() async -> String? {
+    /// One screen read, capped at `SendGate.readTimeout`. Nil when it failed or took too long. The prompt cards
+    /// read through it too.
+    func readScreen() async -> String? {
         guard let screen = deps.screen else { return nil }
         let id = terminalID
         return await withTaskGroup(of: String?.self) { group in
@@ -466,7 +476,7 @@ final class ChatModel {
     /// about 4 s. Esc is pressed again (up to `SendGate.maxEscapes`) while the dialog stays: Config's first Esc
     /// only goes back. A screen that never changed gets no second press: the sheet shows it instead.
     func pressDialogKey(_ key: TerminalKey) async {
-        guard let composer = deps.composer, !isPressingDialogKey, !isPressingKey else { return }
+        guard let composer = deps.composer, !isPressingDialogKey, !isPressingKey, !isRunningPromptCard else { return }
         isPressingDialogKey = true
         defer { isPressingDialogKey = false }
         let presses = key == .esc ? SendGate.maxEscapes : 1
@@ -530,8 +540,16 @@ final class ChatModel {
     }
 
     private func syncBlockedPrompt() {
-        let prompt = PromptStamp(blocked: terminal)
+        let t = terminal
+        let prompt = PromptStamp(blocked: t)
         if prompt != blockedPrompt { blockedPrompt = prompt }
+        let kind = Self.kind(blocked: t)
+        if kind != blockedKind { blockedKind = kind }
+    }
+
+    /// hc's `status.kind` of a blocked terminal; nil while it isn't blocked.
+    nonisolated static func kind(blocked t: Terminal?) -> String? {
+        PromptStamp(blocked: t) != nil ? t?.status?.kind : nil
     }
 
     /// A preview for a file mentioned in this chat: relative paths start at the session's cwd (or, with no
@@ -780,8 +798,8 @@ final class ChatModel {
 
     /// One order for every composer feature: resolve the text, guard, gate, snapshot, capture, upload, send, follow up.
     func send() async {
-        // Not while Edit, Send now or a Retry works the Mac's input: hc would wait on (or merge into) what is there.
-        guard !isGating, !isQueueActionBusy, !isPressingKey, !isRetrying else { return }
+        // Not while Edit, Send now, a Retry or a prompt card works the Mac's input: hc would wait on (or merge into) what is there.
+        guard !isGating, !isQueueActionBusy, !isPressingKey, !isRetrying, !isRunningPromptCard else { return }
         if suggestion != nil, suggestionIsStale { suggestion = nil }
         // 1. Text: the trimmed draft; an empty one sends the visible suggestion.
         func resolve() -> String {
@@ -912,6 +930,7 @@ final class ChatModel {
     /// A key may go now: nothing else is working the Mac's input (a key press, a send, a queue action, a dialog key).
     var canPressKey: Bool {
         deps.composer != nil && !isPressingKey && !isQueueActionBusy && !isGating && !isSending && !isPressingDialogKey && !isRetrying
+            && !isRunningPromptCard
     }
 
     /// A key-row tap: a modifier arms; a key goes out with whatever is armed.
@@ -989,7 +1008,7 @@ final class ChatModel {
 
     /// Whether the stale buttons may act: not while a send, key, queue action or any retry is under way
     /// (one retry at a time).
-    func canActOnStale(_ id: UUID) -> Bool { !isSending && !isPressingKey && !isQueueActionBusy && !isRetrying }
+    func canActOnStale(_ id: UUID) -> Bool { !isSending && !isPressingKey && !isQueueActionBusy && !isRetrying && !isRunningPromptCard }
     private(set) var retrying: Set<UUID> = []
     /// A Retry runs from its first read to its send: keys, sends, queue actions and other retries wait for it.
     var isRetrying: Bool { !retrying.isEmpty }
@@ -999,7 +1018,7 @@ final class ChatModel {
     /// time; a failed read sends nothing, and a failed send keeps the stale bubble.
     func retryPending(_ id: UUID) async {
         guard let entry = pending.first(where: { $0.token == id && $0.stale }),
-              !isGating, !isQueueActionBusy, !isPressingKey, !isRetrying else { return }
+              !isGating, !isQueueActionBusy, !isPressingKey, !isRetrying, !isRunningPromptCard else { return }
         retrying.insert(id)
         defer { retrying.remove(id) }
         /// true: no longer to send (it arrived or the bubble is gone). nil: the transcript couldn't be read.
@@ -1147,7 +1166,7 @@ final class ChatModel {
 
     /// Pulls the queued messages back into the draft (ahead of what is typed), leaving the Mac's input empty.
     func editQueued() async {
-        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey, !isRetrying else { return }
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey, !isRetrying, !isRunningPromptCard else { return }
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
@@ -1166,7 +1185,7 @@ final class ChatModel {
     /// Withdraws the queued messages (as Edit), interrupts the turn the way Stop does, then sends them as a new
     /// message through the usual gate. No ctrl+enter: on an approval picker it would approve. The view confirms first.
     func sendQueuedNow() async {
-        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey, !isRetrying else { return }
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey, !isRetrying, !isRunningPromptCard else { return }
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
@@ -1259,7 +1278,8 @@ final class ChatModel {
     /// Returns false when the prompt changed (the sheet should refresh instead of closing).
     @discardableResult
     func approve(_ decision: ApprovalDecision) async -> Bool {
-        guard !isAnswering else { return false }
+        // One in-flight gate: never alongside a prompt card's keys on the same prompt.
+        guard !isAnswering, !isRunningPromptCard else { return false }
         isAnswering = true
         approveError = nil
         defer { isAnswering = false }
@@ -1300,6 +1320,48 @@ final class ChatModel {
 
     /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.
     func clearApproveError() { approveError = nil }
+
+    // MARK: Prompt cards (plan 5)
+
+    @ObservationIgnored private var promptCards: PromptCardModel?
+    /// The plan, question, note and fallback cards' state; one per chat.
+    var prompts: PromptCardModel {
+        if let promptCards { return promptCards }
+        let m = PromptCardModel(chat: self)
+        promptCards = m
+        return m
+    }
+
+    /// The prompt on show, as the store has it; nil while not blocked.
+    var shownPrompt: PromptStamp? { isBlocked ? blockedPrompt : nil }
+
+    /// True from a card run's claim to its end: plain Allow/Deny, sends, keys, queue actions and retries wait for it.
+    private(set) var isRunningPromptCard = false
+
+    /// Claims the one in-flight gate for a card run. False while an approve, another card run, or anything else
+    /// working the Mac's input (a send, a key, a queue action, a retry, a dialog key) is under way.
+    func claimPromptRun() -> Bool {
+        guard !isAnswering, !isRunningPromptCard, !isSending, !isGating, !isPressingKey, !isQueueActionBusy,
+              !isRetrying, !isPressingDialogKey else { return false }
+        isRunningPromptCard = true
+        return true
+    }
+
+    func releasePromptRun() { isRunningPromptCard = false }
+
+    /// A prompt card answered: the "reading" clock stops and the chat shows `note`.
+    func didAnswer(note: String) {
+        blockedSince = nil
+        answerNote = (UUID(), note)
+    }
+
+    /// Runs a card's keys with `approve`'s re-check: both transcripts again, then the call the live prompt is for.
+    func sendPromptRun(_ run: PromptRun) async throws {
+        try await deps.answer(terminalID, run) { [weak self] live in
+            guard let self else { throw CancellationError() }
+            return try await self.recheckPending(live: live)
+        }
+    }
 
     /// An open chat means the user has seen this turn: tell Herdr, so the Mac and the Inbox agree.
     /// No call when `herdr.seen` already says this turn; a failed write is retried at the next turn.
@@ -1361,18 +1423,20 @@ final class ChatModel {
     private struct Watched: Equatable, Sendable {
         var agent: ChatAgentState
         var prompt: PromptStamp?
+        var kind: String?
     }
 
     /// Herdr's events drive refreshes: a new turn, status or process reads the transcript at once.
     private func followChanges() async {
         // The blocked prompt too: a new prompt can replace the last without a state change.
-        for await watched in store.watch(terminalID, { Watched(agent: ChatAgentState($0), prompt: PromptStamp(blocked: $0)) }) {
+        for await watched in store.watch(terminalID, { Watched(agent: ChatAgentState($0), prompt: PromptStamp(blocked: $0), kind: ChatModel.kind(blocked: $0)) }) {
             updateSpaceID()
             let state = watched.agent
             let old = agent
             setAgent(state)
             let newPrompt = watched.prompt != blockedPrompt
             if newPrompt { blockedPrompt = watched.prompt }
+            if watched.kind != blockedKind { blockedKind = watched.kind }
             if state.needsRefresh(since: old) || (newPrompt && watched.prompt != nil) {
                 await refresh()
                 requestStatusRefresh()

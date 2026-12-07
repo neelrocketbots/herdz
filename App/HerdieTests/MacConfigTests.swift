@@ -403,6 +403,28 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     await app.stopConnection()
 }
 
+/// A prompt card's keys are bound to the Mac the deps were built for, like `approve`.
+@MainActor @Test func anAnswerBuiltForOneMacNeverReachesAnother() async throws {
+    let (defaults, configs, _, b) = try twoMacs()
+    let macA = RecordingOpener(), macB = RecordingOpener()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { target, _, _, _ in target.host == "a" ? macA : macB })
+    app.startConnection()
+    try await waitConnected(app)
+    let chat = app.chatDeps()
+    let run = PromptRun(statusKind: "permission",
+                        expected: ApprovalExpectation(toolUseID: nil, prompt: PromptStamp(statusMs: 1, msg: "approve plan")),
+                        steps: PromptSteps.escape)
+    _ = try? await chat.answer("t1", run) { _ in nil }   // still Mac A: its check goes there
+    #expect(macA.actions.contains("terminal.get"))
+    await app.switchMac(to: b.id)
+    try await waitConnected(app)
+    await #expect(throws: ActionError.offline) { try await chat.answer("t1", run) { _ in nil } }
+    #expect(macB.actions.isEmpty)
+    await app.stopConnection()
+}
+
 @MainActor @Test func aMacChangeBumpsTheGeneration() async throws {
     let (defaults, configs, _, b) = try twoMacs()
     let app = AppModel(configs: configs, defaults: defaults,
