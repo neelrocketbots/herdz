@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Screens the DEBUG launch arguments open, so the simulator can screenshot them (`-herdiePreviewTerminal`, …).
 enum PreviewKind: String, CaseIterable {
-    case space, terminal
+    case spaces, space, terminal
 
     static var fromLaunchArguments: PreviewKind? {
         let args = ProcessInfo.processInfo.arguments
@@ -19,6 +19,7 @@ struct PreviewScreen: View {
     var body: some View {
         Group {
             switch kind {
+            case .spaces: NavigationStack { SpacesView() }
             case .space: NavigationStack { SpaceView(spaceID: "spWeb") }
             case .terminal: NavigationStack { TerminalView(model: model.terminalScreenModel(for: "t2")) }
             }

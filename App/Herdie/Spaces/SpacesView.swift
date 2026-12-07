@@ -1,0 +1,83 @@
+import SwiftUI
+import HerdieCore
+
+/// The Mac's spaces: tile, name, one thumbnail per tab, a spinner while anything works.
+struct SpacesView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let rows = SpacesList.rows(layout: model.store.layout, terminals: model.store.terminals)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(model.configs.current?.name ?? "Mac").font(.headline)
+                    Spacer()
+                }
+                .padding(.horizontal, 6)
+                if !rows.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(rows) { row in
+                            NavigationLink(value: Route.space(row.id)) { SpaceRowView(row: row) }
+                                .buttonStyle(.plain)
+                            if row.id != rows.last?.id { Divider().opacity(0.3) }
+                        }
+                    }
+                    .card()
+                } else if model.connectionState == .connected {
+                    Text("No spaces in Herdr yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .background(AppBackground())
+        .navigationTitle("Spaces")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsButton() } }
+    }
+}
+
+struct SpaceRowView: View {
+    let row: SpaceRow
+    static let maxThumbnails = 4
+
+    var body: some View {
+        HStack(spacing: 12) {
+            LetterTile(name: row.name, colorKey: row.id)
+            Text(row.name).font(.body.weight(.semibold)).lineLimit(1)
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                ForEach(row.tabs.prefix(Self.maxThumbnails)) { TabThumbnailView(thumbnail: $0, tint: .space(row.id)) }
+                if row.tabs.count > Self.maxThumbnails {
+                    Text("+\(row.tabs.count - Self.maxThumbnails)").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            if row.isWorking { ProgressView().controlSize(.small) }
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(row.name), \(row.tabs.count) tab\(row.tabs.count == 1 ? "" : "s")\(row.isWorking ? ", working" : "")")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A tab drawn as its pane split; tinted in the space colour while an agent in it works.
+struct TabThumbnailView: View {
+    let thumbnail: TabThumbnail
+    let tint: Color
+
+    var body: some View {
+        Canvas { context, size in
+            for r in thumbnail.rects {
+                let rect = CGRect(x: r.x * size.width, y: r.y * size.height, width: r.width * size.width, height: r.height * size.height)
+                    .insetBy(dx: 0.75, dy: 0.75)
+                context.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(thumbnail.isWorking ? tint : .white.opacity(0.28)))
+            }
+        }
+        .frame(width: 30, height: 21)
+        .padding(2.5)
+        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
