@@ -215,6 +215,12 @@ struct ChatView: View {
                 .accessibilityValue(model.agent.statusText ?? "")
             }
             .sharedBackgroundVisibility(.hidden)
+            if let spaceID = model.spaceID {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: Route.space(spaceID)) { Image(systemName: "square.grid.2x2") }
+                        .accessibilityLabel("Open space")
+                }
+            }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }

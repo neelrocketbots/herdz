@@ -94,6 +94,8 @@ final class ChatModel {
     var terminal: Terminal? { store.terminal(terminalID) }
     var isBlocked: Bool { agent.isBlocked }
     var isWorking: Bool { agent.isWorking }
+    /// The space this agent sits in, for the chat header's link.
+    var spaceID: String? { terminal.flatMap { store.layout.location(of: $0)?.spaceID } }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
 
     /// Takes the store's current view of the terminal, if it changed.

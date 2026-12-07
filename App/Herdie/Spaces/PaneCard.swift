@@ -38,7 +38,7 @@ struct PaneCard: View {
     }
 
     var body: some View {
-        NavigationLink(value: terminal.isClaudeAgent ? Route.chat(terminal.address) : Route.terminal(terminal.address)) {
+        NavigationLink(value: Route.pane(terminal)) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(1)

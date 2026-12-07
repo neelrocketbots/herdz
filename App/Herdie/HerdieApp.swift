@@ -11,8 +11,6 @@ struct HerdieApp: App {
                 #if DEBUG
                 if let kind = PreviewKind.fromLaunchArguments {
                     PreviewScreen(kind: kind)
-                } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewAgents") {
-                    AgentsView().environment(AgentsPreviewData.model())
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewWelcome") {
                     OnboardingFlow()
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewChat") {
@@ -20,13 +18,13 @@ struct HerdieApp: App {
                 } else if let mode = UserDefaults.standard.string(forKey: "herdiePreviewFile") {
                     FilePreviewDebugScreen(mode: mode)
                 } else if model.isOnboarded {
-                    AgentsView()
+                    RootView()
                 } else {
                     OnboardingFlow()
                 }
                 #else
                 if model.isOnboarded {
-                    AgentsView()
+                    RootView()
                 } else {
                     OnboardingFlow()
                 }

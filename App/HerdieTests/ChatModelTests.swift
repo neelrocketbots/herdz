@@ -805,3 +805,18 @@ private final class SeenLog: @unchecked Sendable {
     try await runBriefly(ChatModel(terminalID: "t1", store: store, deps: d))
     #expect(seen.all.isEmpty)
 }
+
+@MainActor @Test func chatKnowsItsSpace() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    store.setLayout(try HerdrLayout(doc: JSONValue(parsing: #"{"spaces":[{"id":"spA","name":"","folder":"/r","tabs":[{"id":"tb1","name":"","root":{"id":"tb1","type":"row","children":[{"id":"p1","type":"block","content":{"terminal":"t1"}}]}}]}]}"#)))
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(model.spaceID == "spA")
+}
+
+@MainActor @Test func chatOutsideAnySpaceHasNoSpaceLink() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(model.spaceID == nil)
+}
