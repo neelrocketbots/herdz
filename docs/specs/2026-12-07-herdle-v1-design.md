@@ -15,7 +15,7 @@ A chat-first iPhone app for Herdr. From the phone you can follow every agent, ap
 
 In v1:
 
-- iPhone only, iOS 26, native Swift and SwiftUI with Liquid Glass.
+- iPhone only, iOS 26, native Swift and SwiftUI with Liquid Glass. Default background is pitch black.
 - Claude Code agents only.
 - Onboarding, Agents inbox, Chat, Approve, Compose, status line strip, Spaces, shell pane cards, Files (read-only), Changes (read, discard, commit, open PR), Settings.
 - In-app banners while the app is open.
@@ -224,7 +224,7 @@ App Intents, so Siri works on the phone and through CarPlay's voice interface. N
 
 ## Settings
 
-As the official Herdr phone app (machines, banners, dictation, swipe actions), plus: status line style and hook, background (Aurora, Ocean, Ember, Plain), keys and host fingerprints per Mac.
+As the official Herdr phone app (machines, banners, dictation, swipe actions), plus: status line style and hook, background (Black — the default, pure #000 — Aurora, Ocean, Ember, Plain), keys and host fingerprints per Mac.
 
 ## Testing
 
