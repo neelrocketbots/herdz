@@ -170,6 +170,11 @@ struct ChatView: View {
             }
         }
         .environment(\.openFile, OpenFileAction { openFile = $0 })
+        .environment(\.subagents, model.subagents)
+        .environment(\.openSubagent, OpenSubagentAction { openSubagentID = $0 })
+        .navigationDestination(item: $openSubagentID) { id in
+            if let sub = model.subagentChatModel(for: id) { SubagentChatView(model: sub) }
+        }
         .safeAreaInset(edge: .top) {
             StatusStrip(meter: model.contextMeter, repo: model.repo, openFooter: model.canReadFooter ? { showFooter = true } : nil)
         }
@@ -229,6 +234,14 @@ struct ChatView: View {
                 .accessibilityValue(model.agent.statusText ?? "")
             }
             .sharedBackgroundVisibility(.hidden)
+            if model.subagents.runningCount > 0 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Label("\(model.subagents.runningCount)", systemImage: "person.2.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.footnote.monospacedDigit())
+                        .accessibilityLabel(SubagentLabels.running(model.subagents.runningCount))
+                }
+            }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }

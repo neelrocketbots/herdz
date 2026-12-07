@@ -51,6 +51,8 @@ struct ChatItemRow: View {
             .font(.footnote).foregroundStyle(.secondary)
         case .compactSummary(_, let text):
             DisclosureGroup("Conversation compacted", isExpanded: expansion.binding(item.id)) { Text(text).font(.footnote) }.font(.footnote)
+        case .tool(let call) where Transcript.subagentTools.contains(call.name):
+            SubagentCard(call: call)
         case .tool(let call):
             ToolRow(call: call, expanded: expansion.binding(item.id))
         case .newSession:
@@ -62,8 +64,8 @@ struct ChatItemRow: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("You")
-        case .notice(_, let title, let detail, _):
-            NoticeRow(title: title, detail: detail, expanded: expansion.binding(item.id))
+        case .notice(_, let title, let detail, let taskID):
+            NoticeRow(title: title, detail: detail, taskID: taskID, expanded: expansion.binding(item.id))
         }
     }
 }
@@ -72,8 +74,23 @@ struct ChatItemRow: View {
 struct NoticeRow: View {
     let title: String
     let detail: String?
+    var taskID: String? = nil
     @Binding var expanded: Bool
+    @Environment(\.subagents) private var subagents
+    @Environment(\.openSubagent) private var openSubagent
     var body: some View {
+        if let taskID, subagents.agent(id: taskID) != nil {
+            HStack(alignment: .firstTextBaseline) {
+                notice
+                Button { openSubagent(taskID) } label: { Image(systemName: "person.2.fill") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Open subagent")
+            }
+        } else {
+            notice
+        }
+    }
+    @ViewBuilder private var notice: some View {
         if let detail {
             DisclosureGroup(isExpanded: $expanded) {
                 LinkedText(text: detail).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)

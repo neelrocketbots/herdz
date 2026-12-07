@@ -392,3 +392,15 @@ private func liveModel(_ live: PromptStamp,
     #expect(StatusStrip.prSymbol("CLOSED") == "xmark.circle")
     #expect(StatusStrip.prSymbol("OPEN") == "arrow.triangle.pull")
 }
+
+@Suite struct SubagentLabelTests {
+    @Test func runningCountLabel() {
+        #expect(SubagentLabels.running(1) == "1 subagent running")
+        #expect(SubagentLabels.running(3) == "3 subagents running")
+    }
+    @Test func phaseLabels() {
+        #expect(SubagentLabels.phase(.running) == "Running")
+        #expect(SubagentLabels.phase(.quiet) == "No recent activity")
+        #expect(SubagentLabels.phase(.done) == "Done")
+    }
+}

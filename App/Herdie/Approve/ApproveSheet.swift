@@ -32,10 +32,7 @@ struct ApproveSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     if case .subagent(_, let description) = key.target?.source {
-                        // Whose request: a subagent's, not the main agent's.
-                        Label(description ?? "Subagent", systemImage: "person.2")
-                            .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                            .accessibilityLabel("Subagent: \(description ?? "unnamed")")
+                        SubagentAskLabel(description: description)
                     }
                     switch prompt.status {
                     case .ready:
@@ -137,5 +134,17 @@ struct ApprovalRequestCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+}
+
+/// Says that a subagent, not the main agent, is asking.
+struct SubagentAskLabel: View {
+    let description: String?
+    var body: some View {
+        Label(description ?? "Subagent", systemImage: "person.2.fill")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .accessibilityLabel("Asked by subagent \(description ?? "")")
     }
 }
