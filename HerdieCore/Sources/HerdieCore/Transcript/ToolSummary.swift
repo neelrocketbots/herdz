@@ -74,12 +74,34 @@ public struct ToolSummary: Equatable, Sendable {
     }
 }
 
+/// Where a tool call stands, as a row shows it.
+public enum ToolState: Equatable, Sendable {
+    case running, waitingForYou, noResult, failed, done
+
+    /// A call with no result is running while the agent works, waiting while it is the request the blocked
+    /// agent asks about (`awaitingApproval`), and otherwise was interrupted or denied.
+    public init(_ call: ToolCall, agentWorking: Bool, awaitingApproval: Bool = false) {
+        if let result = call.result { self = result.isError ? .failed : .done }
+        else if awaitingApproval { self = .waitingForYou }
+        else { self = agentWorking ? .running : .noResult }
+    }
+
+    /// The state in words, for VoiceOver.
+    public var spoken: String {
+        switch self {
+        case .running: "Running"
+        case .waitingForYou: "Waiting for you"
+        case .noResult: "No result"
+        case .failed: "Failed"
+        case .done: "Done"
+        }
+    }
+}
+
 extension ToolSummary {
-    /// "Done", "Failed", "Running" or "No result": a tool call's state in words, for VoiceOver.
-    /// A call with no result in an agent that isn't working was interrupted or denied, not running.
-    public static func spokenState(_ call: ToolCall, agentWorking: Bool) -> String {
-        guard let result = call.result else { return agentWorking ? "Running" : "No result" }
-        return result.isError ? "Failed" : "Done"
+    /// "Done", "Failed", "Running", "Waiting for you" or "No result": a tool call's state in words, for VoiceOver.
+    public static func spokenState(_ call: ToolCall, agentWorking: Bool, awaitingApproval: Bool = false) -> String {
+        ToolState(call, agentWorking: agentWorking, awaitingApproval: awaitingApproval).spoken
     }
 
     /// "Diff, 1 line removed, 18 added", read instead of one element per line.

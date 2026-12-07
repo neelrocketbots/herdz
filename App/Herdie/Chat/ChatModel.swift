@@ -102,6 +102,8 @@ final class ChatModel {
     var terminal: Terminal? { store.terminal(terminalID) }
     var isBlocked: Bool { agent.isBlocked }
     var isWorking: Bool { agent.isWorking }
+    /// The tool call the blocked agent is asking about, if it is in the transcript.
+    var awaitingToolID: String? { isBlocked ? transcript.pendingToolUse?.id : nil }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
 
     /// Takes the store's current view of the terminal, if it changed.

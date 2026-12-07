@@ -4,6 +4,8 @@ import HerdieCore
 extension EnvironmentValues {
     /// Whether the chat's agent is working: an open tool call then spins; otherwise it has no result.
     @Entry var agentWorking = false
+    /// The tool call the blocked agent is asking about; its row waits for you rather than looking interrupted.
+    @Entry var awaitingToolID: String? = nil
 }
 
 /// Which disclosure rows are open, by item id, so a recycled row keeps its state. `set` also tells the list
@@ -94,6 +96,8 @@ struct ToolRow: View {
     @Binding var expanded: Bool
     @Environment(\.openFile) private var openFile
     @Environment(\.agentWorking) private var agentWorking
+    @Environment(\.awaitingToolID) private var awaitingToolID
+    private var state: ToolState { ToolState(call, agentWorking: agentWorking, awaitingApproval: call.id == awaitingToolID) }
     var body: some View {
         // The collapsed row needs no diff; a Write's diff splits the whole file, so build it only when open.
         let s = ToolSummary(call, includeDiff: false)
@@ -107,7 +111,7 @@ struct ToolRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(call.result?.isError == true ? .red : .secondary)
+                Image(systemName: Self.icon(state)).foregroundStyle(call.result?.isError == true ? .red : .secondary)
                 VStack(alignment: .leading) {
                     Text(s.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                     if let ref = ToolSummary.fileRef(call), let target = s.target {
@@ -127,11 +131,16 @@ struct ToolRow: View {
         }
         .tint(.secondary)
         .padding(10).card()
-        .accessibilityValue(ToolSummary.spokenState(call, agentWorking: agentWorking))
+        .accessibilityValue(state.spoken)
     }
-    private var icon: String {
-        guard let result = call.result else { return agentWorking ? "hourglass" : "minus.circle" }
-        return result.isError ? "xmark.circle" : "checkmark.circle"
+    static func icon(_ state: ToolState) -> String {
+        switch state {
+        case .running: "hourglass"
+        case .waitingForYou: "hand.raised"
+        case .noResult: "minus.circle"
+        case .failed: "xmark.circle"
+        case .done: "checkmark.circle"
+        }
     }
 }
 
