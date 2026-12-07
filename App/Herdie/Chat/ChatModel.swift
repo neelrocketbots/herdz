@@ -882,7 +882,7 @@ final class ChatModel {
     /// True while a key-row press runs; the row waits for it.
     private(set) var isPressingKey = false
     /// A key may go now: nothing else is working the Mac's input (a key press, a send, a queue action, a dialog key).
-    var canPressKey: Bool { deps.composer != nil && !isPressingKey && !isQueueActionBusy && !isGating && !isPressingDialogKey }
+    var canPressKey: Bool { deps.composer != nil && !isPressingKey && !isQueueActionBusy && !isGating && !isSending && !isPressingDialogKey }
 
     /// A key-row tap: a modifier arms; a key goes out with whatever is armed.
     func tapKeyBarItem(_ item: KeyBarItem) async {
