@@ -72,6 +72,12 @@ public struct ApprovalPrompt: Equatable, Sendable {
     /// "3 lines added, 1 removed", for VoiceOver; nil without a diff.
     public var spokenDiffStats: String? {
         guard added + removed > 0 else { return nil }
-        return "\(added) line\(added == 1 ? "" : "s") added, \(removed) removed"
+        return (isTruncated ? "At least " : "") + "\(added) line\(added == 1 ? "" : "s") added, \(removed) removed"
+    }
+
+    /// "+N −M", with a trailing "+" when the request was cut (the counts are of its start only).
+    public var diffStats: String? {
+        guard added + removed > 0 else { return nil }
+        return "+\(added) −\(removed)" + (isTruncated ? "+" : "")
     }
 }

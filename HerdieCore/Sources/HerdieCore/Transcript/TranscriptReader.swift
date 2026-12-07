@@ -128,13 +128,20 @@ public actor TranscriptReader {
     /// dropped lines back. Items of earlier sessions go too. For a chat that left the screen: on screen, the
     /// user may be reading old pages. No-op when the items' lines aren't known (just restored or rewritten).
     /// Like a snapshot, only calls just before the cut keep their result (it may sit on a kept line).
+    /// When the current session itself needs no cut, the earlier sessions' items still go.
     public func trim(toItems maxItems: Int) async {
         await acquire()
         defer { release() }
         let items = transcript.items
-        guard restoredLines == nil, items.count > maxItems else { return }
-        let from = max(items.count - maxItems, transcript.currentSessionStart)
-        guard let line = items[from...].lazy.compactMap({ self.itemLines[$0.id] }).first, line > earliestLine else { return }
+        guard items.count > maxItems else { return }
+        let sessionStart = transcript.currentSessionStart
+        let from = max(items.count - maxItems, sessionStart)
+        guard restoredLines == nil, let line = items[from...].lazy.compactMap({ self.itemLines[$0.id] }).first,
+              line > earliestLine else {
+            // Earlier sessions are never paged back in, and own no lines: `earliestLine` and `hasEarlier` stand.
+            if sessionStart > 0 { transcript = transcript.suffix(from: sessionStart, keepingResults: false) }
+            return
+        }
         let start = items.firstIndex { (itemLines[$0.id] ?? 0) >= line } ?? from
         let lines = itemLines
         transcript = transcript.suffix(from: start) { (lines[$0.id] ?? 0) >= line - TranscriptSnapshot.resultLineWindow }

@@ -90,9 +90,14 @@ struct ApprovalRequestCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let tool = prompt.tool { Text(tool).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
-                if let stats = prompt.spokenDiffStats {
-                    Text("+\(prompt.added) −\(prompt.removed)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        .accessibilityLabel(stats)
+                if let stats = prompt.diffStats, let spoken = prompt.spokenDiffStats {
+                    Text(stats).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityLabel(spoken)
+                }
+                if prompt.isTruncated {
+                    Label("Cut short", systemImage: "scissors")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .accessibilityLabel("Cut short. Check it on your Mac.")
                 }
                 Spacer()
                 if let target = prompt.target {
@@ -109,10 +114,6 @@ struct ApprovalRequestCard: View {
                 Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if !prompt.diff.isEmpty { DiffView(lines: prompt.diff) }
-            if prompt.isTruncated {
-                Label("Cut short. Check on your Mac.", systemImage: "scissors")
-                    .font(.caption).foregroundStyle(.orange)
-            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

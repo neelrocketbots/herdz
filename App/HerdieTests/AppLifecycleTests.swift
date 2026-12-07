@@ -102,9 +102,10 @@ struct ForegroundReturnTests {
     #expect(model.chatModel(for: "t0") === first)                     // used again: now the most recent
     _ = model.chatModel(for: "t9")                                    // pushes out t1, the least recent
     #expect(model.chatModel(for: "t1") !== second)
-    model.trimChatModels()
     let kept = model.chatModel(for: "t1")
+    model.trimChatModels()                                            // keeps only t1, the most recent
     #expect(model.chatModel(for: "t1") === kept)
+    #expect(model.chatModel(for: "t0") !== first)                     // dropped: a new instance
 }
 
 @MainActor

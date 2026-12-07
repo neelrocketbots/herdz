@@ -65,6 +65,44 @@ private func assistant(_ n: Int) -> String {
     #expect(await !reader.hasEarlier)
 }
 
+/// After `/clear`: the new session is short, so no line cut, but the old session's items still go.
+@Test func trimDropsEarlierSessions() async throws {
+    let src = MemorySource()
+    src.set("/c/projects/-r/s1.jsonl", (1...50).map(assistant).joined(separator: "\n") + "\n")
+    src.set("/c/projects/-r/s2.jsonl", (101...105).map(assistant).joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    func ref(_ id: String) -> SessionRef {
+        SessionRef(configDir: "/c", sessionID: id, cwd: "/r", transcriptPath: "/c/projects/-r/\(id).jsonl", updatedAt: nil)
+    }
+    _ = try await reader.refresh(session: ref("s1"))
+    while await reader.needsBackfill { _ = try await reader.loadEarlier() }
+    _ = try await reader.refresh(session: ref("s2"))
+    #expect(await reader.transcript.items.count == 50 + 1 + 5)
+    await reader.trim(toItems: 10)
+    #expect(await reader.transcript.items.map(\.id) == (101...105).map { "a\($0)#0" })
+    #expect(await !reader.hasEarlier)
+}
+
+/// The cut falls inside a line with several items: the whole line is kept, and paging reads back the rest.
+@Test func trimKeepsAWholeLine() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let lines = (1...20).map { n in
+        #"{"type":"assistant","uuid":"a\#(n)","message":{"content":[{"type":"text","text":"x"},{"type":"text","text":"y"},{"type":"text","text":"z"}]}}"#
+    }
+    src.set(path, lines.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil))
+    while await reader.needsBackfill { _ = try await reader.loadEarlier() }
+    let all = await reader.transcript.items.map(\.id)
+    #expect(all.count == 60)
+    await reader.trim(toItems: 10)               // item 50 is line 17's third: all of line 17 stays
+    #expect(await reader.transcript.items.map(\.id) == Array(all[48...]))
+    var t = await reader.transcript
+    while await reader.hasEarlier { t = try await reader.loadEarlier() }
+    #expect(t.items.map(\.id) == all)
+}
+
 /// Orphan results are bounded like snapshots: only calls just before the cut keep theirs.
 @Test func trimKeepsOnlyResultsNearTheCut() async throws {
     let src = MemorySource()
@@ -91,4 +129,14 @@ private func assistant(_ n: Int) -> String {
     let capped = TranscriptParser.cappedInput(.object(["file_path": .string("/r/a"), "content": .string(String(repeating: "z", count: 20_000))]))
     #expect(ApprovalPrompt(pending: ToolCall(id: "t", name: "Write", input: capped, result: nil)).isTruncated)
     #expect(!ApprovalPrompt(pending: ToolCall(id: "t", name: "Bash", input: .object(["command": .string("ls")]), result: nil)).isTruncated)
+}
+
+@Test func cutRequestCountsArePartial() {
+    let edit: [String: JSONValue] = ["file_path": .string("/r/a"), "old_string": .string("a"), "new_string": .string("b")]
+    let whole = ApprovalPrompt(pending: ToolCall(id: "t", name: "Edit", input: .object(edit), result: nil))
+    #expect(whole.diffStats == "+1 −1")
+    var cut = edit; cut[TranscriptParser.truncatedKey] = .bool(true)
+    let partial = ApprovalPrompt(pending: ToolCall(id: "t", name: "Edit", input: .object(cut), result: nil))
+    #expect(partial.diffStats == "+1 −1+")
+    #expect(partial.spokenDiffStats == "At least 1 line added, 1 removed")
 }
