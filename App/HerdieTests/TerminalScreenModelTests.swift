@@ -85,12 +85,12 @@ private final class Log: @unchecked Sendable {
 }
 
 @MainActor @Test func keyBarOrderSymbolsAndSpokenNames() {
-    #expect(TerminalKey.allCases == [.esc, .ctrlC, .tab, .shiftTab, .left, .up, .down, .right, .enter])
-    #expect(TerminalKey.allCases.map(\.symbol) == [nil, nil, "arrow.right.to.line", nil, "arrow.left", "arrow.up", "arrow.down", "arrow.right", "return"])
-    #expect(TerminalKey.allCases.map(\.spokenName) == [
+    #expect(TerminalKey.classic == [.esc, .ctrlC, .tab, .shiftTab, .left, .up, .down, .right, .enter])
+    #expect(TerminalKey.classic.map(\.symbol) == [nil, nil, "arrow.right.to.line", nil, "arrow.left", "arrow.up", "arrow.down", "arrow.right", "return"])
+    #expect(TerminalKey.classic.map(\.spokenName) == [
         "Escape", "Control C", "Tab", "Shift Tab", "Left arrow", "Up arrow", "Down arrow", "Right arrow", "Return",
     ])
-    #expect(TerminalKey.allCases.filter { $0.symbol == nil }.map(\.label) == ["esc", "^C", "⇧tab"])
+    #expect(TerminalKey.classic.filter { $0.symbol == nil }.map(\.label) == ["esc", "^C", "⇧tab"])
 }
 
 @MainActor @Test func keyFailureShowsTerminalCopy() async {

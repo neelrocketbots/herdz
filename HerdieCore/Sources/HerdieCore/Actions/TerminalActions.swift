@@ -7,17 +7,38 @@ public struct RPCCall: Equatable, Sendable {
     public init(_ method: String, _ params: [String: JSONValue]) { self.method = method; self.params = params }
 }
 
-/// The Terminal screen's key bar.
+/// Keys the key bars can press. `classic` is the Terminal screen's original nine.
 public enum TerminalKey: String, CaseIterable, Sendable {
     case esc, ctrlC, tab, shiftTab, left, up, down, right, enter
-    /// hc's key names. Verified live: shift+tab sends ESC[Z, left ESC[D, right ESC[C.
+    case home, end, pageUp, pageDown, backspace
+    case ctrlR, ctrlO, ctrlT, ctrlU, ctrlD, ctrlL, ctrlZ
+    case one, two, three
+
+    public static let classic: [TerminalKey] = [.esc, .ctrlC, .tab, .shiftTab, .left, .up, .down, .right, .enter]
+
+    /// hc's key names. Verified live: shift+tab sends ESC[Z, left ESC[D, right ESC[C. The rest: Task 0 of plan 4.
     public var hcName: String {
         switch self {
         case .ctrlC: "ctrl+c"
         case .shiftTab: "shift+tab"
+        case .pageUp: "pageup"
+        case .pageDown: "pagedown"
+        case .ctrlR: "ctrl+r"
+        case .ctrlO: "ctrl+o"
+        case .ctrlT: "ctrl+t"
+        case .ctrlU: "ctrl+u"
+        case .ctrlD: "ctrl+d"
+        case .ctrlL: "ctrl+l"
+        case .ctrlZ: "ctrl+z"
+        case .one: "1"
+        case .two: "2"
+        case .three: "3"
         default: rawValue
         }
     }
+
+    /// Picks an option in a picker or dialog: never pressed blind (the dialog sheet takes it).
+    public var selects: Bool { self == .enter || self == .one || self == .two || self == .three }
 }
 
 /// A new shell (the Mac's own shell) in `cwd`, labelled into a space and tab.

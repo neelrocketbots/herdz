@@ -85,13 +85,13 @@ struct TerminalView: View {
 
 /// esc, ctrl-c, tab, shift-tab, arrows, enter: sent with `terminal.keys`. Scrolls sideways when it overflows.
 struct KeyBar: View {
-    var keys: [TerminalKey] = TerminalKey.allCases
+    var keys: [TerminalKey] = TerminalKey.classic
     /// Esc as the `escape` symbol instead of "esc" (the dialog sheet).
     var escapeSymbol = false
     let press: (TerminalKey) -> Void
 
     /// A Claude Code dialog's keys: no ctrl-c (twice quits Claude) and no shift-tab (the input's mode switch).
-    static let dialogKeys = TerminalKey.allCases.filter { $0 != .ctrlC && $0 != .shiftTab }
+    static let dialogKeys: [TerminalKey] = [.esc, .tab, .left, .up, .down, .right, .enter]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -111,45 +111,6 @@ struct KeyBar: View {
             Image(systemName: symbol).frame(minWidth: 22)
         } else {
             Text(key.label).font(.system(.footnote, design: .monospaced).weight(.semibold))
-        }
-    }
-}
-
-extension TerminalKey {
-    /// Text for keys with no good symbol.
-    var label: String {
-        switch self {
-        case .esc: "esc"
-        case .ctrlC: "^C"
-        case .shiftTab: "⇧tab"
-        default: spokenName
-        }
-    }
-
-    /// SF Symbol, where one reads clearly.
-    var symbol: String? {
-        switch self {
-        case .tab: "arrow.right.to.line"
-        case .left: "arrow.left"
-        case .up: "arrow.up"
-        case .down: "arrow.down"
-        case .right: "arrow.right"
-        case .enter: "return"
-        case .esc, .ctrlC, .shiftTab: nil
-        }
-    }
-
-    var spokenName: String {
-        switch self {
-        case .esc: "Escape"
-        case .ctrlC: "Control C"
-        case .tab: "Tab"
-        case .shiftTab: "Shift Tab"
-        case .left: "Left arrow"
-        case .up: "Up arrow"
-        case .down: "Down arrow"
-        case .right: "Right arrow"
-        case .enter: "Return"
         }
     }
 }
