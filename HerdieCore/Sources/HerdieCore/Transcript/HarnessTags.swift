@@ -19,7 +19,7 @@ public enum HarnessTags {
     public static func classify(_ raw: String) -> [HarnessContent] {
         let text = clean(raw)
         if text.isEmpty || text.hasPrefix("<local-command-stdout>") { return [] }
-        if text.hasPrefix("<command-"), let name = body(of: "command-name", in: text) {
+        if text.hasPrefix("<command-"), let name = body(of: "command-name", in: text), onlyCommandBlocks(text) {
             return [.command(commandLine(name: name, args: body(of: "command-args", in: text)))]
         }
         if text.hasPrefix("<bash-input>"), let input = body(of: "bash-input", in: text) {
@@ -47,7 +47,23 @@ public enum HarnessTags {
         var body: String
     }
 
+    /// True when `text` is nothing but `command-*` blocks (and whitespace between them).
+    static func onlyCommandBlocks(_ text: String) -> Bool {
+        var rest = text[...]
+        while true {
+            rest = rest.drop(while: \.isWhitespace)
+            if rest.isEmpty { return true }
+            guard rest.hasPrefix("<command-"), let nameEnd = rest.firstIndex(of: ">") else { return false }
+            let name = String(rest[rest.index(after: rest.startIndex)..<nameEnd])
+            guard !name.contains(where: \.isWhitespace),
+                  let close = rest[rest.index(after: nameEnd)...].range(of: "</" + name + ">") else { return false }
+            rest = rest[close.upperBound...]
+        }
+    }
+
     /// Every well-formed `<name …>body</name>` in `text`, in order. Unclosed tags are skipped.
+    /// An unclosed opening tag ends the scan (nothing later can close it either). Attribute values
+    /// containing `>` are not supported: the tag is then read as ending early and the record falls back to text.
     static func blocks(_ name: String, in text: String) -> [Block] {
         var out: [Block] = []
         var rest = text[...]
@@ -56,7 +72,11 @@ public enum HarnessTags {
             guard after < rest.endIndex, rest[after] == ">" || rest[after].isWhitespace,
                   let tagEnd = rest[after...].firstIndex(of: ">"),
                   let close = rest[rest.index(after: tagEnd)...].range(of: "</" + name + ">")
-            else { rest = rest[after...]; continue }
+            else {
+                // Unclosed (or not a tag): stop if no closing tag exists anywhere after it, to avoid a quadratic rescan.
+                if rest[after...].range(of: "</" + name + ">") == nil { break }
+                rest = rest[after...]; continue
+            }
             out.append(Block(
                 attributes: attributes(rest[after..<tagEnd]),
                 body: String(rest[rest.index(after: tagEnd)..<close.lowerBound])

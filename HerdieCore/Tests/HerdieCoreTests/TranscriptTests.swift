@@ -115,3 +115,9 @@ import Testing
     t.prepend([.assistantText(uuid: "b1", text: "earlier")])
     #expect(t.items.map(\.id) == ["a1", "session:s2", "b1", "b2"])
 }
+
+@Test func containsUserTextMatchesCommands() {
+    var t = Transcript()
+    t.append([.command(uuid: "c#h0", text: "/review PR 1")])
+    #expect(t.contains(userText: "/review PR 1"))
+}

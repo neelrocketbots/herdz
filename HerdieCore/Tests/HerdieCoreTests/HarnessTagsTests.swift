@@ -71,3 +71,17 @@ import Testing
     guard case .text(let t) = parts.first else { Issue.record("not text"); return }
     #expect(!t.contains("system-reminder"))
 }
+
+@Test func commandOnlyWhenWholeTextIsCommandBlocks() {
+    let typed = "<command-name>/review</command-name> is what I typed, then more prose"
+    #expect(HarnessTags.classify(typed) == [.text(typed)])
+}
+
+@Test func manyUnclosedOpensScanQuickly() {
+    let text = String(repeating: "<teammate-message teammate_id=\"a\" ", count: 2_000) + String(repeating: "x", count: 200_000)
+    let clock = ContinuousClock()
+    var parts: [HarnessContent] = []
+    let elapsed = clock.measure { parts = HarnessTags.classify(text) }
+    #expect(elapsed < .seconds(1))
+    #expect(parts == [.text(text.trimmingCharacters(in: .whitespacesAndNewlines))])
+}

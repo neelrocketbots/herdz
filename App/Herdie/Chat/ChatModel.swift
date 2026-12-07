@@ -94,7 +94,13 @@ final class ChatModel {
     }
 
     private func userRecords() -> [(id: String, text: String)] {
-        transcript.items.compactMap { if case .user(let id, let text, _) = $0 { (id, text) } else { nil } }
+        // A phone send is usually wrapped by hc (plain user text), but a bare `/cmd args` lands as a command record.
+        transcript.items.compactMap {
+            switch $0 {
+            case .user(let id, let text, _), .command(let id, let text): (id, text)
+            default: nil
+            }
+        }
     }
 
     func loadEarlier() async {

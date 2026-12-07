@@ -263,3 +263,17 @@ private final class Located: @unchecked Sendable { var ref: SessionRef? }
     #expect(count.n == 1)
     #expect(!model.isStopping)
 }
+
+@MainActor @Test func pendingSlashCommandClearsOnCommandRecord() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, "")
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    model.draft = "/review PR 1"; await model.send()
+    #expect(model.pendingSends == ["/review PR 1"])
+    src.set(path, userLine("c1", #"<command-name>/review</command-name>\n<command-args>PR 1</command-args>"#))
+    await model.refresh()
+    #expect(model.pendingSends.isEmpty)
+}

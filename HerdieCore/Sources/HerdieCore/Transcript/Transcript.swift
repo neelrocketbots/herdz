@@ -82,7 +82,12 @@ public struct Transcript: Equatable, Sendable {
     }
 
     public func contains(userText: String) -> Bool {
-        items.contains { if case .user(_, let text, _) = $0 { text == userText } else { false } }
+        items.contains {
+            switch $0 {
+            case .user(_, let text, _), .command(_, let text): text == userText
+            default: false
+            }
+        }
     }
 
     /// Returns true when an item was inserted at `index`.
