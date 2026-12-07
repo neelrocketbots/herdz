@@ -4,6 +4,7 @@ import HerdieCore
 /// The Mac's spaces: tile, name, one thumbnail per tab, a spinner while anything works.
 struct SpacesView: View {
     @Environment(AppModel.self) private var model
+    @State private var showNewSpace = false
 
     var body: some View {
         let rows = SpacesList.rows(layout: model.store.layout, terminals: model.store.terminals)
@@ -12,6 +13,11 @@ struct SpacesView: View {
                 HStack {
                     Text(model.configs.current?.name ?? "Mac").font(.headline)
                     Spacer()
+                    if LayoutCapabilities.newSpace != .unsupported {
+                        Button { showNewSpace = true } label: { Image(systemName: "plus") }
+                            .buttonStyle(.glass)
+                            .accessibilityLabel("New space on \(model.configs.current?.name ?? "this Mac")")
+                    }
                 }
                 .padding(.horizontal, 6)
                 if !rows.isEmpty {
@@ -31,7 +37,19 @@ struct SpacesView: View {
         }
         .background(AppBackground())
         .navigationTitle("Spaces")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsButton() } }
+        .toolbar {
+            if LayoutCapabilities.newSpace != .unsupported {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNewSpace = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New space")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { SettingsButton() }
+        }
+        .sheet(isPresented: $showNewSpace) {
+            NewSpaceSheet(suggested: NewSpaceFolder.suggestion(for: model.store.layout.spaces))
+                .presentationDetents([.medium])
+        }
     }
 }
 
