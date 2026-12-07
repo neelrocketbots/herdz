@@ -3,6 +3,11 @@ import Foundation
 /// A reader's state for one session, saved so the chat can open instantly next time.
 /// Lines `earliestLine..<nextLine` of the file are folded into `transcript` (the current session only).
 public struct TranscriptSnapshot: Codable, Equatable, Sendable {
+    /// Bumped when the saved format changes; the cache drops entries of another version.
+    public static let currentVersion = 1
+    public var version = TranscriptSnapshot.currentVersion
+    /// How many lines before a cut a tool call keeps its result (the result line follows its call closely).
+    static let resultLineWindow = 2
     public var sessionID: String
     public var transcriptPath: String
     public var transcript: Transcript
@@ -22,27 +27,34 @@ public struct TranscriptSnapshot: Codable, Equatable, Sendable {
     }
 
     /// The newest items that fit in about `maxBytes` of JSON, cut where a line starts so paging back
-    /// re-reads exactly the dropped lines. Nil when not even the newest line's items fit.
+    /// re-reads exactly the dropped lines. Results kept for dropped tool calls count toward `maxBytes` too.
+    /// Nil when not even the newest line's items fit.
     public func trimmed(toBytes maxBytes: Int) -> TranscriptSnapshot? {
         let items = transcript.items
         guard !items.isEmpty else { return nil }
         let encoder = JSONEncoder()
+        let sizes = items.map { (try? encoder.encode($0).count) ?? 0 }
         var total = 0
         var cut = items.count
         for i in items.indices.reversed() {
-            let size = (try? encoder.encode(items[i]).count) ?? 0
-            if total + size > maxBytes { break }
-            total += size
+            if total + sizes[i] > maxBytes { break }
+            total += sizes[i]
             cut = i
         }
-        if cut == 0 { return self }
-        guard cut < items.count, let line = itemLines[items[cut].id] else { return nil }
-        // Keep every item from `line` on, including ones before `cut` that came from the same line.
-        let start = items.firstIndex { (itemLines[$0.id] ?? 0) >= line } ?? cut
-        var out = self
-        out.transcript = transcript.suffix(from: start, keepingResults: true)
-        out.itemLines = itemLines.filter { $0.value >= line }
-        out.earliestLine = line
-        return out
+        while true {
+            if cut == 0 { return self }
+            guard cut < items.count, let line = itemLines[items[cut].id] else { return nil }
+            // Keep every item from `line` on, including ones before `cut` that came from the same line.
+            let start = items.firstIndex { (itemLines[$0.id] ?? 0) >= line } ?? cut
+            var out = self
+            // A result sits on a line just after its call: only calls near the cut can have it on a kept line.
+            out.transcript = transcript.suffix(from: start) { (itemLines[$0.id] ?? 0) >= line - Self.resultLineWindow }
+            out.itemLines = itemLines.filter { $0.value >= line }
+            out.earliestLine = line
+            let kept = sizes[start...].reduce(0, +)
+            let extra = out.transcript.orphanBytes - transcript.orphanBytes
+            if extra <= 0 || kept + out.transcript.orphanBytes <= maxBytes { return out }
+            cut = max(cut, start) + 1     // the kept results are too big: drop one more item
+        }
     }
 }

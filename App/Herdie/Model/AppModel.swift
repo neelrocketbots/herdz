@@ -112,6 +112,8 @@ final class AppModel {
         // Another Mac's terminals are not this Mac's: start over when the target changes.
         if chatModelsMacID != configs.currentID {
             chatModels.removeAll()
+            // Saved transcripts belong to the previous Mac. (Not on the first call: nothing to forget yet.)
+            if chatModelsMacID != nil { let cache = transcriptCache; Task { await cache.clear() } }
             chatModelsMacID = configs.currentID
         }
         if let m = chatModels[terminalID] { return m }

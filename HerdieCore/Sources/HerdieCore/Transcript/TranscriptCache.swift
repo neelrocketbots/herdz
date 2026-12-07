@@ -21,7 +21,7 @@ public struct DirectoryCacheStorage: CacheStorage {
 
     public func write(_ data: Data, named name: String) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: url(name), options: .atomic)
+        try? data.write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     public func remove(named name: String) { try? FileManager.default.removeItem(at: url(name)) }
@@ -51,6 +51,7 @@ public actor TranscriptCache {
         let name = Self.fileName(for: sessionID)
         guard let data = storage.data(named: name) else { return nil }
         guard let snapshot = try? JSONDecoder().decode(TranscriptSnapshot.self, from: data),
+              snapshot.version == TranscriptSnapshot.currentVersion,
               snapshot.sessionID == sessionID, snapshot.transcriptPath == transcriptPath else {
             remove(sessionID: sessionID)
             return nil
@@ -74,6 +75,12 @@ public actor TranscriptCache {
         var ids = loadOrder()
         ids.removeAll { $0 == sessionID }
         saveOrder(ids)
+    }
+
+    /// Drops every saved snapshot (the Mac changed: its sessions are not this Mac's).
+    public func clear() {
+        for id in loadOrder() { storage.remove(named: Self.fileName(for: id)) }
+        saveOrder([])
     }
 
     /// Session ids may hold any characters; the file name is a stable hash.

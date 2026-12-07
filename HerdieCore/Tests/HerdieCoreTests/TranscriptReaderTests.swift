@@ -400,3 +400,31 @@ private func sized(_ range: ClosedRange<Int>, bytes: Int) -> [String] {
     #expect(snap.itemLines["b1#0"] == 1)
     #expect(snap.itemLines["b2#0"] == 2)
 }
+
+@Test func nothingNeedsBackfillWhileASnapshotAwaitsItsFirstRefresh() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...100).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let first = TranscriptReader(source: src)
+    _ = try await first.refresh(session: ref("s1"))
+    let snap = try #require(await first.snapshot())
+    let reader = TranscriptReader(source: src)
+    _ = await reader.restore(snap, session: ref("s1"))
+    #expect(await reader.hasEarlier)
+    #expect(!(await reader.needsBackfill))
+    _ = try await reader.refresh(session: ref("s1"))
+    #expect(await reader.needsBackfill)
+}
+
+@Test func loadEarlierPageReportsOnlyItemsItInserted() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...100).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.set(path, (1...101).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    _ = try await reader.refresh(session: ref("s1"))     // a tail item arrives
+    let page = try await reader.loadEarlierPage()
+    #expect(page.inserted == Set((1...70).map { "a\($0)#0" }))
+    #expect(!page.inserted.contains("a101#0"))
+}

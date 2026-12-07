@@ -59,6 +59,9 @@ final class ChatModel {
     @ObservationIgnored private var locatedAt: ContinuousClock.Instant?
     @ObservationIgnored private var locatedTurn: UInt64?
     @ObservationIgnored private var earlierLoad: Task<Bool, Never>?
+    /// The single background backfill, started by `refresh` while `run` is active.
+    @ObservationIgnored private var backfillTask: Task<Void, Never>?
+    @ObservationIgnored private var isRunning = false
 
     /// A poll re-locates the session at least this often (the file moves on /clear).
     static let relocateInterval: Duration = .seconds(10)
@@ -73,10 +76,8 @@ final class ChatModel {
     var isWorking: Bool { terminal?.status?.phase == .working }
 
     func refresh() async {
-        guard let pid = terminal?.foreground?.pid else {
-            if transcript.items.isEmpty { phase = .noSession }
-            return
-        }
+        // No terminal or foreground process yet (still connecting): stay in the current phase, loading on a first open.
+        guard let pid = terminal?.foreground?.pid else { return }
         do {
             // Re-locate when the process or turn changed, or every `relocateInterval`: the session file can move (/clear).
             let turn = terminal?.turn
@@ -118,10 +119,21 @@ final class ChatModel {
             phase = .loaded
             resolvePending()
             error = nil
+            await startBackfillIfNeeded()
         } catch is CancellationError {
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't read this conversation."
             if phase == .loading { phase = .loaded }
+        }
+    }
+
+    /// While `run` is active: page back whenever the current reader still needs it (a late session, Retry,
+    /// or a new reader after a pid change). One backfill at a time.
+    private func startBackfillIfNeeded() async {
+        guard isRunning, backfillTask == nil, await reader.needsBackfill else { return }
+        backfillTask = Task { [weak self] in
+            await self?.backfill()
+            self?.backfillTask = nil
         }
     }
 
@@ -182,15 +194,15 @@ final class ChatModel {
     }
 
     private func loadEarlierPage() async -> Bool {
-        let before = Set(userRecords().map(\.id))
         do {
             let reader = reader
-            let loaded = try await reader.loadEarlier()
+            let page = try await reader.loadEarlierPage()
             guard reader === self.reader else { return true }
-            transcript = loaded
+            transcript = page.transcript
             hasEarlier = await reader.hasEarlier
-            // Older records revealed by paging are not new sends.
-            let added = Set(userRecords().map(\.id)).subtracting(before)
+            // Older records revealed by paging are not new sends. Only the items this page inserted count:
+            // a new tail record that arrived meanwhile must still match its pending send.
+            let added = Set(userRecords().map(\.id)).intersection(page.inserted)
             for i in pending.indices { pending[i].baseline.formUnion(added) }
             return true
         } catch is CancellationError {
@@ -259,17 +271,20 @@ final class ChatModel {
 
     /// While on screen: refresh when the terminal's turn/status changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {
+        isRunning = true
+        defer { isRunning = false }
+        // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()
-        // Earlier pages load alongside the polling below, so new messages still arrive during the backfill.
-        async let filled: Void = backfill()
         var last = (terminal?.turn, terminal?.status?.state)
         while !Task.isCancelled {
             do { try await Task.sleep(for: isWorking ? .milliseconds(1500) : .milliseconds(500)) } catch { break }
             let now = (terminal?.turn, terminal?.status?.state)
             if isWorking || now != last { await refresh(); last = now }
         }
-        await filled
+        let filling = backfillTask
+        filling?.cancel()
+        await filling?.value
         await saveCache()
     }
 }

@@ -381,3 +381,57 @@ private final class LocateCount: @unchecked Sendable { var n = 0 }
     await model.refresh()
     #expect(count.n == 2)
 }
+
+private final class Flag: @unchecked Sendable { var on = false }
+
+@MainActor @Test func pendingSendClearsWhenAPageLandsWhileItsTailRecordArrives() async throws {
+    // The interleaving is up to the scheduler, so try several rounds.
+    for round in 0..<25 {
+        let src = MemorySource()
+        let path = "/c/projects/-r/s1.jsonl"
+        let base = assistantLines(1...100)
+        src.set(path, base)
+        let store = HerdrStore()
+        store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+        let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+        await model.refresh()
+        model.draft = "ship it"
+        await model.send()
+        src.set(path, base + userLine("u1", "ship it"))
+        async let refreshed: Void = model.refresh()
+        async let paged = model.loadEarlier()
+        _ = await (refreshed, paged)
+        await model.refresh()
+        #expect(model.transcript.items.contains { $0.id == "u1" }, "round \(round)")
+        #expect(model.pendingSends.isEmpty, "round \(round)")
+    }
+}
+
+@MainActor @Test func backfillStartsAfterALateSessionAppears() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...450))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let found = Flag()
+    var d = deps(src, path: path)
+    let real = d.locate
+    d.locate = { pid in found.on ? try await real(pid) : nil }
+    let model = ChatModel(terminalID: "t1", store: store, deps: d)
+    let running = Task { await model.run() }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(model.phase == .noSession)
+    found.on = true
+    await model.refresh()           // Retry
+    for _ in 0..<40 where model.transcript.items.count < 430 { try await Task.sleep(for: .milliseconds(50)) }
+    running.cancel()
+    await running.value
+    #expect(model.transcript.items.count == 430)
+}
+
+@MainActor @Test func staysLoadingUntilTheTerminalHasAForegroundProcess() async throws {
+    let store = HerdrStore()
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    await model.refresh()
+    #expect(model.phase == .loading)
+}

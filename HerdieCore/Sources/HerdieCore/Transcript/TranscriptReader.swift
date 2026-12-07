@@ -58,7 +58,8 @@ public actor TranscriptReader {
     }
 
     /// True while a first open has fewer than `window` lines and there are earlier ones to page in.
-    public var needsBackfill: Bool { hasEarlier && nextLine - earliestLine < Self.window }
+    /// False while a restored snapshot waits for its first refresh: paging then would race the snapshot check.
+    public var needsBackfill: Bool { hasEarlier && restoredLines == nil && nextLine - earliestLine < Self.window }
 
     /// Lines the next `loadEarlier` page asks for.
     public var pageLines: Int { sizer.pageLines }
@@ -117,10 +118,16 @@ public actor TranscriptReader {
     /// One page before what is loaded, sized by `PageSizer` (about 256 KB).
     @discardableResult
     public func loadEarlier() async throws -> Transcript {
+        try await loadEarlierPage().transcript
+    }
+
+    /// Like `loadEarlier`, also returning the ids of the items this page inserted (not tail items a refresh added).
+    public func loadEarlierPage() async throws -> (transcript: Transcript, inserted: Set<String>) {
         await acquire()
         defer { release() }
-        guard restoredLines == nil else { return transcript }   // the next refresh decides whether the snapshot stands
-        guard let path = session?.transcriptPath, earliestLine > 1 else { hasEarlier = false; return transcript }
+        guard restoredLines == nil else { return (transcript, []) }   // the next refresh decides whether the snapshot stands
+        guard let path = session?.transcriptPath, earliestLine > 1 else { hasEarlier = false; return (transcript, []) }
+        let before = Set(transcript.items.map(\.id))
         // Pages end exactly at `earliestLine`. When the host truncates a page (size cap), retry with a
         // smaller page so no lines go missing between the page and what is already loaded.
         var count = min(sizer.pageLines, earliestLine - 1)
@@ -140,7 +147,7 @@ public actor TranscriptReader {
             count = max(1, count / 2)
         }
         hasEarlier = earliestLine > 1
-        return transcript
+        return (transcript, Set(transcript.items.map(\.id)).subtracting(before))
     }
 
     private func readTail() async throws {

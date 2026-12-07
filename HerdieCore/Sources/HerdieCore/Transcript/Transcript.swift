@@ -64,15 +64,24 @@ public struct Transcript: Equatable, Sendable, Codable {
     /// The items from `index` on. With `keepingResults`, a dropped tool call's result stays as an orphan,
     /// so reading that call's line again (paging) brings the result back.
     public func suffix(from index: Int, keepingResults: Bool) -> Transcript {
+        suffix(from: index, keepingResultsWhere: { _ in keepingResults })
+    }
+
+    /// Like `suffix(from:keepingResults:)`, keeping the result only of the dropped calls `keep` accepts.
+    func suffix(from index: Int, keepingResultsWhere keep: (ToolCall) -> Bool) -> Transcript {
         var out = Transcript()
         out.items = Array(items[min(index, items.count)...])
         out.orphanResults = orphanResults
-        if keepingResults {
-            for case .tool(let call) in items[..<min(index, items.count)] {
-                if let result = call.result { out.orphanResults[call.id] = result }
-            }
+        for case .tool(let call) in items[..<min(index, items.count)] {
+            if let result = call.result, keep(call) { out.orphanResults[call.id] = result }
         }
         return out
+    }
+
+    /// Encoded size of the orphan results (kept for tool calls cut from a snapshot).
+    var orphanBytes: Int {
+        let encoder = JSONEncoder()
+        return orphanResults.values.reduce(0) { $0 + ((try? encoder.encode($1).count) ?? 0) }
     }
 
     public mutating func startNewSession(id: String) {

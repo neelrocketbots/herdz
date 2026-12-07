@@ -89,18 +89,19 @@ private func snapshot(_ id: String, path: String = "/p.jsonl", texts: [String]) 
 
 @Test func trimmedToolCallGetsItsResultBackWhenPagedIn() throws {
     var t = Transcript()
-    t.append([.toolUse(id: "t1", name: "Bash", input: .object([:]))])
-    t.append([.toolResult(toolUseID: "t1", text: String(repeating: "r", count: 3_000), isError: false)])
+    let input: JSONValue = .object(["command": .string(String(repeating: "c", count: 3_000))])
+    t.append([.toolUse(id: "t1", name: "Bash", input: input)])
+    t.append([.toolResult(toolUseID: "t1", text: String(repeating: "r", count: 300), isError: false)])
     t.append([.assistantText(uuid: "a3#0", text: "done")])
     let snap = TranscriptSnapshot(sessionID: "s1", transcriptPath: "/p.jsonl", transcript: t, itemLines: ["t1": 1, "a3#0": 3],
                                   earliestLine: 1, nextLine: 4, fileLines: 3, sizer: PageSizer())
-    let trimmed = try #require(snap.trimmed(toBytes: 500))
+    let trimmed = try #require(snap.trimmed(toBytes: 1_000))
     #expect(trimmed.transcript.items.map(\.id) == ["a3#0"])
     #expect(trimmed.earliestLine == 3)
     var paged = trimmed.transcript
-    paged.prepend([.toolUse(id: "t1", name: "Bash", input: .object([:]))])     // what loadEarlier reads back
+    paged.prepend([.toolUse(id: "t1", name: "Bash", input: input)])     // what loadEarlier reads back
     guard case .tool(let call) = paged.items.first else { Issue.record("not a tool"); return }
-    #expect(call.result?.text.count == 3_000)
+    #expect(call.result?.text.count == 300)
 }
 
 @Test func snapshotWhoseNewestItemIsTooBigIsNotSaved() async {
@@ -121,4 +122,57 @@ private func snapshot(_ id: String, path: String = "/p.jsonl", texts: [String]) 
     #expect(storage.data(named: "a.json") == Data("hi".utf8))
     storage.remove(named: "a.json")
     #expect(storage.data(named: "a.json") == nil)
+}
+
+@Test func keptToolResultsCountTowardTheLimit() throws {
+    // Five tool calls with small inputs and 3,000-byte results, then a short message.
+    var t = Transcript()
+    var lines: [String: Int] = [:]
+    for n in 1...5 {
+        t.append([.toolUse(id: "t\(n)", name: "Bash", input: .object([:]))])
+        t.append([.toolResult(toolUseID: "t\(n)", text: String(repeating: "r", count: 3_000), isError: false)])
+        lines["t\(n)"] = n
+    }
+    t.append([.assistantText(uuid: "z#0", text: "done")])
+    lines["z#0"] = 6
+    let snap = TranscriptSnapshot(sessionID: "s1", transcriptPath: "/p.jsonl", transcript: t, itemLines: lines,
+                                  earliestLine: 1, nextLine: 7, fileLines: 6, sizer: PageSizer())
+    // The calls (with results) are ~3,100 bytes each; only the message fits, but a dropped call's result
+    // would be kept as an orphan: 3,000 bytes each, so nothing may be dropped that way beyond the limit.
+    let limit = 6_500
+    let trimmed = try #require(snap.trimmed(toBytes: limit))
+    let size = try JSONEncoder().encode(trimmed.transcript).count
+    #expect(size <= limit)
+    #expect(trimmed.earliestLine > 1)
+}
+
+@Test func snapshotOfOnlyHugeKeptResultsIsNotSaved() {
+    var t = Transcript()
+    t.append([.toolUse(id: "t1", name: "Bash", input: .object([:]))])
+    t.append([.toolResult(toolUseID: "t1", text: String(repeating: "r", count: 5_000), isError: false)])
+    t.append([.assistantText(uuid: "z#0", text: "done")])
+    let snap = TranscriptSnapshot(sessionID: "s1", transcriptPath: "/p.jsonl", transcript: t, itemLines: ["t1": 1, "z#0": 3],
+                                  earliestLine: 1, nextLine: 4, fileLines: 3, sizer: PageSizer())
+    // Keeping only "z" would keep t1's 5,000-byte result as an orphan: over the limit.
+    #expect(snap.trimmed(toBytes: 1_000) == nil)
+}
+
+@Test func entryOfAnotherVersionIsDropped() async throws {
+    let storage = MemoryCacheStorage()
+    let cache = TranscriptCache(storage: storage)
+    var snap = snapshot("s1", texts: ["one"])
+    snap.version = TranscriptSnapshot.currentVersion + 1
+    storage.write(try JSONEncoder().encode(snap), named: TranscriptCache.fileName(for: "s1"))
+    #expect(await cache.load(sessionID: "s1", transcriptPath: "/p.jsonl") == nil)
+}
+
+@Test func clearDropsEverySnapshot() async {
+    let storage = MemoryCacheStorage()
+    let cache = TranscriptCache(storage: storage)
+    await cache.save(snapshot("a", texts: ["1"]))
+    await cache.save(snapshot("b", texts: ["2"]))
+    await cache.clear()
+    #expect(await cache.load(sessionID: "a", transcriptPath: "/p.jsonl") == nil)
+    #expect(await cache.load(sessionID: "b", transcriptPath: "/p.jsonl") == nil)
+    #expect(storage.blobs.withLock { $0.keys.filter { $0.hasPrefix("s-") }.isEmpty })
 }
