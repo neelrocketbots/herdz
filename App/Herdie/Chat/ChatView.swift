@@ -152,7 +152,7 @@ struct ChatView: View {
                 }
                 .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.25), value: showJump)
             }
-            .overlay { ChatPlaceholder(model: model) }
+            .overlay { ChatPlaceholder(model: model, showThinking: prefs.showThinking) }
             .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = ChatRowFilter.visible(model.transcript.items, showThinking: prefs.showThinking); showRows = true } }
             .onChange(of: repinTick) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: prefs.showThinking) { _, _ in if showRows, !isScrolling { show(model.transcript.items, proxy: proxy) } }
@@ -445,9 +445,10 @@ struct JumpToLatestButton: View {
 /// What the chat shows instead of an empty screen: loading, no session, a failed first read, or no messages.
 struct ChatPlaceholder: View {
     let model: ChatModel
+    var showThinking = true
 
     var body: some View {
-        if model.transcript.items.isEmpty && model.pendingItems.isEmpty {
+        if ChatRowFilter.visible(model.transcript.items, showThinking: showThinking).isEmpty && model.pendingItems.isEmpty {
             switch model.phase {
             case .loading:
                 DelayedProgress().accessibilityLabel("Loading conversation")

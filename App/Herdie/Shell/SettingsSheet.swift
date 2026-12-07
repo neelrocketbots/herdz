@@ -18,6 +18,7 @@ struct SettingsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(Preferences.self) private var prefs
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var prefs = prefs
@@ -27,9 +28,9 @@ struct SettingsSheet: View {
                 // Look (Tasks 9 and 10)
                 // Input (Task 11)
                 Section("Chat") {
-                    Toggle(isOn: $prefs.haptics) { Label("Haptics", systemImage: "iphone.radiowaves.left.and.right") }
-                    Toggle(isOn: $prefs.autoOpenApprove) { Label("Open Approve", systemImage: "hand.raised") }
-                    Toggle(isOn: $prefs.showThinking) { Label("Thinking", systemImage: "brain") }
+                    toggle("Haptics", "iphone.radiowaves.left.and.right", $prefs.haptics)
+                    toggle("Open Approve", "hand.raised", $prefs.autoOpenApprove)
+                    toggle("Thinking", "brain", $prefs.showThinking)
                 }
                 Section("More") {
                     NavigationLink { PhoneKeyView() } label: { Label("This iPhone", systemImage: "key") }
@@ -51,6 +52,16 @@ struct SettingsSheet: View {
                 }
             }
         }
+    }
+}
+
+extension SettingsSheet {
+    /// At accessibility sizes the icon goes, so the label wraps at word boundaries.
+    func toggle(_ title: LocalizedStringKey, _ icon: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            if typeSize.isAccessibilitySize { Text(title) } else { Label(title, systemImage: icon) }
+        }
+        .accessibilityLabel(Text(title))
     }
 }
 
