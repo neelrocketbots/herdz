@@ -38,6 +38,10 @@ final class AppModel {
     @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
     /// Keeps iOS from suspending the app before `pendingStop` runs.
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var pathTask: Task<Void, Never>?
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPath: NetworkPath?
+    @ObservationIgnored private var lastPathRestart: ContinuousClock.Instant?
 
     /// How long a backgrounded app keeps its connection (quick app switches keep the session).
     nonisolated static let backgroundGrace: Duration = .seconds(5)
@@ -322,6 +326,7 @@ final class AppModel {
         chatModels.removeAll()
         recentChats.removeAll()
         chatModelsMacID = nil
+        lastPathRestart = nil
         banners.reset()
         await transcriptCache.clear()
     }
@@ -375,6 +380,41 @@ final class AppModel {
         defaults.set(false, forKey: "herdie.onboardingComplete")
     }
 
+    /// While in the foreground: a Wi-Fi to cellular switch (or a return from no network) reconnects at once.
+    func startWatchingNetwork(_ paths: () -> AsyncStream<NetworkPath> = NetworkWatcher.paths) {
+        guard pathTask == nil else { return }
+        let stream = paths()
+        pathTask = Task { [weak self] in for await path in stream { self?.pathChanged(path) } }
+    }
+
+    func stopWatchingNetwork() {
+        pathTask?.cancel(); pathTask = nil
+        settleTask?.cancel(); settleTask = nil
+        lastPath = nil
+    }
+
+    /// Acts once the path has held for `PathReconnect.settle`; a newer path restarts the wait.
+    func pathChanged(_ path: NetworkPath) {
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: PathReconnect.settle)
+            guard !Task.isCancelled else { return }
+            await self?.pathSettled(path, now: .now)
+        }
+    }
+
+    /// Only the current connection is ever replaced; with none (switched away, forgotten, stopped) a path
+    /// change just records the path.
+    func pathSettled(_ path: NetworkPath, now: ContinuousClock.Instant) async {
+        let previous = lastPath
+        lastPath = path
+        guard isOnboarded, let current = connection,
+              PathReconnect.shouldReconnect(from: previous, to: path, state: current.state, sinceLast: lastPathRestart.map { now - $0 })
+        else { return }
+        lastPathRestart = now
+        await restartConnection()
+    }
+
     /// On return to the foreground, whether to replace the connection rather than keep it:
     /// after `backgroundGrace` the stop has run or iOS froze the app mid-session (the link is likely dead),
     /// and a connection that isn't `.connected` deserves a fresh attempt instead of its backoff.
@@ -393,6 +433,7 @@ final class AppModel {
             pendingStop?.cancel()
             pendingStop = nil
             endBackgroundTask()
+            startWatchingNetwork()
             guard isOnboarded else { return }
             if Self.shouldRestart(backgroundedAt: away, now: .now, state: connection?.state) {
                 Task { await restartConnection() }
@@ -400,6 +441,7 @@ final class AppModel {
                 startConnection()
             }
         case .background:
+            stopWatchingNetwork()
             backgroundedAt = .now
             scheduleBackgroundStop()
         default:
