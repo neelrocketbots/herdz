@@ -1,0 +1,77 @@
+import Testing
+@testable import HerdieCore
+
+@Test func pairsToolUseWithResult() {
+    var t = Transcript()
+    t.append([.toolUse(id: "a", name: "Bash", input: .object(["command": .string("ls")]))])
+    #expect(t.pendingToolUse?.id == "a")
+    t.append([.toolResult(toolUseID: "a", text: "ok", isError: false)])
+    #expect(t.pendingToolUse == nil)
+    guard case .tool(let call) = t.items.last else { Issue.record("not a tool"); return }
+    #expect(call.result == ToolResult(text: "ok", isError: false))
+    #expect(t.items.count == 1)
+}
+
+@Test func pendingIsTheLastUnmatchedToolUse() {
+    var t = Transcript()
+    t.append([.toolUse(id: "a", name: "Read", input: .object([:])),
+              .toolUse(id: "b", name: "Write", input: .object([:])),
+              .toolResult(toolUseID: "a", text: "", isError: false)])
+    #expect(t.pendingToolUse?.id == "b")
+}
+
+@Test func resultForUnknownToolIsIgnored() {
+    var t = Transcript()
+    t.append([.toolResult(toolUseID: "zzz", text: "x", isError: false)])
+    #expect(t.items.isEmpty)
+}
+
+@Test func prependKeepsOrderAndPairsAcrossPages() {
+    var t = Transcript()
+    t.append([.toolResult(toolUseID: "a", text: "done", isError: false), .assistantText(uuid: "z", text: "after")])
+    t.prepend([.user(uuid: "u", text: "hi", imageCount: 0), .toolUse(id: "a", name: "Bash", input: .object([:]))])
+    #expect(t.items.map(\.id) == ["u", "a", "z"])
+    guard case .tool(let call) = t.items[1] else { Issue.record("not a tool"); return }
+    #expect(call.result?.text == "done")
+    #expect(t.pendingToolUse == nil)
+}
+
+@Test func newSessionDividerAndDuplicateRecordsIgnored() {
+    var t = Transcript()
+    t.append([.assistantText(uuid: "x#0", text: "one")])
+    t.append([.assistantText(uuid: "x#0", text: "one")])
+    t.startNewSession(id: "s2")
+    #expect(t.items.map(\.id) == ["x#0", "session:s2"])
+    #expect(t.lastAssistantText == "one")
+}
+
+@Test func containsUserText() {
+    var t = Transcript()
+    t.append([.user(uuid: "u", text: "ship it", imageCount: 0)])
+    #expect(t.contains(userText: "ship it"))
+    #expect(!t.contains(userText: "nope"))
+}
+
+@Test func editSummaryHasDiff() {
+    let call = ToolCall(id: "e", name: "Edit", input: .object([
+        "file_path": .string("/r/App.swift"), "old_string": .string("let a = 1\nlet b = 2"), "new_string": .string("let a = 1\nlet b = 3"),
+    ]), result: nil)
+    let s = ToolSummary(call)
+    #expect(s.title == "Edit App.swift")
+    #expect(s.target == "/r/App.swift")
+    #expect(s.diff == [
+        DiffLine(kind: .context, text: "let a = 1"),
+        DiffLine(kind: .removed, text: "let b = 2"),
+        DiffLine(kind: .added, text: "let b = 3"),
+    ])
+}
+
+@Test func bashAndWriteSummaries() {
+    #expect(ToolSummary(ToolCall(id: "b", name: "Bash", input: .object(["command": .string("npm test")]), result: nil)).target == "npm test")
+    let w = ToolSummary(ToolCall(id: "w", name: "Write", input: .object(["file_path": .string("/r/a.txt"), "content": .string("x\ny")]), result: nil))
+    #expect(w.title == "Write a.txt")
+    #expect(w.diff == [DiffLine(kind: .added, text: "x"), DiffLine(kind: .added, text: "y")])
+    let unknown = ToolSummary(ToolCall(id: "u", name: "mcp__thing__do", input: .object([:]), result: nil))
+    #expect(unknown.title == "mcp__thing__do")
+    #expect(unknown.target == nil)
+}
