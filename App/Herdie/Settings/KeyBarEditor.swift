@@ -11,7 +11,6 @@ struct KeyBarEditor: View {
         List {
             Section {
                 KeyBar(items: prefs.keyBar) { _ in }
-                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
                     .listRowBackground(Color.clear)
             }
@@ -23,27 +22,20 @@ struct KeyBarEditor: View {
                 .onDelete { prefs.keyBar = KeyBarLayout.removing($0, from: prefs.keyBar) }
                 .deleteDisabled(prefs.keyBar.count <= 1)
             }
-            let more = KeyBarLayout.available(in: prefs.keyBar)
-            if !more.isEmpty {
-                Section("More") {
-                    ForEach(more, id: \.self) { item in
-                        Button { prefs.keyBar.append(item) } label: {
-                            HStack {
-                                KeyBarItemRow(item: item)
-                                Spacer()
-                                Image(systemName: "plus.circle.fill").foregroundStyle(.green)
-                            }
-                        }
-                        .accessibilityLabel("Add \(item.spokenName)")
-                        .deleteDisabled(true)
-                        .moveDisabled(true)
-                    }
-                }
-            }
         }
         .environment(\.editMode, .constant(.active))
         .navigationTitle("Key bar")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                let more = KeyBarLayout.available(in: prefs.keyBar)
+                Menu {
+                    ForEach(more, id: \.self) { item in
+                        Button { prefs.keyBar.append(item) } label: { Label(item.spokenName, systemImage: item.symbol ?? "plus") }
+                    }
+                } label: { Image(systemName: "plus") }
+                    .disabled(more.isEmpty)
+                    .accessibilityLabel("Add key")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { prefs.keyBar = KeyBarLayout.standard } label: { Image(systemName: "arrow.counterclockwise") }
                     .accessibilityLabel("Reset keys")
