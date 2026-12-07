@@ -25,7 +25,15 @@ struct SettingsSheet: View {
         NavigationStack {
             List {
                 // Machines (Task 12)
-                // Look (Tasks 9 and 10)
+                Section("Look") {
+                    Picker(selection: $prefs.appearance) {
+                        ForEach(Appearance.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                    } label: {
+                        Label("Appearance", systemImage: "circle.lefthalf.filled")
+                    }
+                    .pickerStyle(.navigationLink)
+                    // Terminal theme and Font (Task 10)
+                }
                 // Input (Task 11)
                 Section("Chat") {
                     toggle("Haptics", "iphone.radiowaves.left.and.right", $prefs.haptics)

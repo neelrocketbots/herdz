@@ -59,11 +59,11 @@ struct HerdieCodeHighlighter: CodeSyntaxHighlighter {
 }
 
 extension Theme {
-    /// Dark Glass look: light text on black, translucent code backgrounds, blue links.
+    /// Glass look: system text colours, translucent code backgrounds, blue links. Works dark and light.
     @MainActor static let herdie: Theme =
         Theme()
-            .text { ForegroundColor(Color(rgb: 0xF2F3F5)) }
-            .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(.white.opacity(0.09)) }
+            .text { ForegroundColor(.primary) }
+            .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(Color.primary.opacity(0.09)) }
             .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
             .strong { FontWeight(.semibold) }
             .heading1 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
@@ -86,19 +86,19 @@ extension Theme {
                     .accessibilityHint("Code block")
                     CodeCopyButton(code: c.content)
                 }
-                .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 12))
+                .background(Color.primary.opacity(0.06), in: .rect(cornerRadius: 12))
                 .markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .blockquote { c in
                 HStack(spacing: 0) {
-                    RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.24)).frame(width: 3)
-                    c.label.markdownTextStyle { ForegroundColor(Color(rgb: 0xA9AEB6)) }.padding(.leading, 10)
+                    RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.24)).frame(width: 3)
+                    c.label.markdownTextStyle { ForegroundColor(.secondary) }.padding(.leading, 10)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
             .table { c in
                 c.label.fixedSize(horizontal: false, vertical: true)
-                    .markdownTableBorderStyle(.init(color: .white.opacity(0.16)))
+                    .markdownTableBorderStyle(.init(color: Color.primary.opacity(0.16)))
                     .markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .tableCell { c in
@@ -106,5 +106,5 @@ extension Theme {
                     .padding(.vertical, 4).padding(.horizontal, 8)
             }
             .listItem { c in c.label.markdownMargin(top: .em(0.2)) }
-            .thematicBreak { Divider().overlay(Color.white.opacity(0.16)).markdownMargin(top: .em(0.75), bottom: .em(0.75)) }
+            .thematicBreak { Divider().overlay(Color.primary.opacity(0.16)).markdownMargin(top: .em(0.75), bottom: .em(0.75)) }
 }

@@ -86,7 +86,7 @@ struct TabThumbnailView: View {
             for r in thumbnail.rects {
                 let rect = CGRect(x: r.x * size.width, y: r.y * size.height, width: r.width * size.width, height: r.height * size.height)
                     .insetBy(dx: 0.75, dy: 0.75)
-                context.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(thumbnail.isWorking ? tint : .white.opacity(0.28)))
+                context.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(thumbnail.isWorking ? tint : Color.primary.opacity(0.28)))
             }
         }
         .frame(width: 30, height: 21)

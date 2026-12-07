@@ -72,3 +72,11 @@ import UIKit
     let app = AppModel(configs: MacConfigStore(defaults: d), defaults: d)
     #expect(!app.preferences.haptics)
 }
+
+@MainActor @Test func appearanceReachesEveryWindow() {
+    let window = UIWindow()
+    AppearanceApplier.apply(.light, to: [window])
+    #expect(window.overrideUserInterfaceStyle == .light)
+    AppearanceApplier.apply(.system, to: [window])
+    #expect(window.overrideUserInterfaceStyle == .unspecified)
+}

@@ -36,8 +36,11 @@ struct HerdieApp: App {
             }
             .environment(model)
             .environment(model.preferences)
-            .preferredColorScheme(.dark)
-            .onChange(of: scenePhase, initial: true) { _, phase in model.scenePhaseChanged(phase) }
+            .onChange(of: model.preferences.appearance, initial: true) { _, appearance in AppearanceApplier.apply(appearance) }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { AppearanceApplier.apply(model.preferences.appearance) }   // the window exists by now
+                model.scenePhaseChanged(phase)
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 model.trimChatModels()
             }
