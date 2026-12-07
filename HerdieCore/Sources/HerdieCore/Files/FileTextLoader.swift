@@ -119,6 +119,8 @@ public actor FileTextLoader {
             while start + pre.count < w.firstLine {
                 let from = start + pre.count
                 let page = try await read(from: from, count: w.firstLine - from)
+                // No progress (e.g. the file was emptied above the window): start over.
+                guard !page.lines.isEmpty else { return try await openLocked(at: nil) }
                 pre += page.lines
                 total = page.total
             }

@@ -163,3 +163,14 @@ private func numbered(_ n: Int) -> String { (1...n).map { "line \($0)\n" }.joine
     #expect(w.lines == ["line 1", "line 2", "line 3"])
     #expect(w.totalLines == 3)
 }
+
+@Test func earlierAfterFileEmptiedFallsBackWithoutHanging() async throws {
+    let src = MemorySource()
+    src.set("/r/big.txt", numbered(5_000))
+    let loader = FileTextLoader(source: src, path: "/r/big.txt")
+    _ = try await loader.open(at: 3_000)
+    src.set("/r/big.txt", "")
+    let w = try await loader.loadEarlier()
+    #expect(w.lines.isEmpty)
+    #expect(w.totalLines == 0)
+}
