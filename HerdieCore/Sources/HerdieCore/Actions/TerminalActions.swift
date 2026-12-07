@@ -48,7 +48,7 @@ public enum TerminalCalls {
     /// Sets the shared `herdr.seen` to the current turn. Nil when it already says this turn or a later one:
     /// the phone never lowers what the Mac wrote.
     public static func markSeen(_ terminal: Terminal) -> RPCCall? {
-        if let seen = terminal.seenTurn, seen >= terminal.turn { return nil }
+        if terminal.turn <= (terminal.seenTurn ?? 0) { return nil }
         return RPCCall("terminal.label", [
             "terminal": .string(terminal.address),
             "labels": .object(["herdr.seen": .string(String(terminal.turn))]),
@@ -67,14 +67,21 @@ public enum TerminalCalls {
     /// The same argv, cwd, labels and name, so it comes back in its tab (spec: Shell pane card → Restart).
     public static func restart(_ terminal: Terminal) -> RPCCall {
         var params: [String: JSONValue] = [
-            "argv": .array(terminal.argv.map(JSONValue.string)),
             "cwd": .string(terminal.cwd),
             "labels": .object(terminal.labels.filter { !derivedLabels.contains($0.key) }.mapValues(JSONValue.string)),
             "no_parent": .bool(true),
         ]
+        // No argv: hc starts the Mac's own shell.
+        if !terminal.argv.isEmpty { params["argv"] = .array(terminal.argv.map(JSONValue.string)) }
         if let name = terminal.name, !name.isEmpty { params["name"] = .string(name) }
         return RPCCall("terminal.run", params)
     }
+}
+
+/// A restart that got as far as starting the new terminal, then failed. The new terminal is running
+/// at `newAddress`; the old one may still be there too.
+public enum RestartError: Error, Equatable, Sendable {
+    case partial(newAddress: String, underlying: ActionError)
 }
 
 extension ActionError {
@@ -144,8 +151,15 @@ public struct TerminalActions: Sendable {
         do { _ = try await perform(TerminalCalls.kill(terminal.address)) } catch ActionError.finished {}
         let started = try await perform(TerminalCalls.restart(terminal))
         guard let address = started["address"]?.stringValue else { throw ActionError.other(ActionError.genericMessage) }
-        try await beforeRemovingOld(address)
-        do { _ = try await perform(TerminalCalls.remove(terminal.address)) } catch ActionError.notFound {}
+        do {
+            try await beforeRemovingOld(address)
+            do { _ = try await perform(TerminalCalls.remove(terminal.address)) } catch ActionError.notFound {}
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            let underlying = (ActionError.from(error) as? ActionError) ?? .other(ActionError.genericMessage)
+            throw RestartError.partial(newAddress: address, underlying: underlying)
+        }
         return address
     }
 }

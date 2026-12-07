@@ -85,6 +85,15 @@ struct TerminalActionsTests {
         let client = await recordingClient(log) { method, _ in method == "terminal.kill" ? .ok(finished) : .ok(.object(["removed": .string("t5")])) }
         try await TerminalActions(client: client).close("t5")
         #expect(log.methods == ["terminal.kill", "terminal.rm"])
+        #expect(log.params("terminal.kill") == [.object(["terminal": .string("t5")])])
+        #expect(log.params("terminal.rm") == [.object(["terminal": .string("t5")])])
+    }
+
+    @Test func closeWhenKillSaysFinishedAndRmSaysGone() async throws {
+        let log = CallLog()
+        let client = await recordingClient(log) { method, _ in method == "terminal.kill" ? .fail("finished") : .fail("not_found") }
+        try await TerminalActions(client: client).close("t5")
+        #expect(log.methods == ["terminal.kill", "terminal.rm"])
     }
 
     // Review Focus 2.
@@ -121,7 +130,52 @@ struct TerminalActionsTests {
         #expect(new == "t77")
         #expect(log.methods == ["terminal.kill", "terminal.run", "hook", "terminal.rm"])
         #expect(log.params("hook") == [.string("t77")])
-        #expect(log.params("terminal.rm").first?["terminal"] == .string("t5"))
+        #expect(log.params("terminal.rm") == [.object(["terminal": .string("t5")])])
+        #expect(log.params("terminal.kill") == [.object(["terminal": .string("t5")])])
+        #expect(log.params("terminal.run") == [.object(TerminalCalls.restart(t).params)])
+        // Only t5 is killed or removed, never the new t77.
+        #expect(!log.params("terminal.kill").contains(.object(["terminal": .string("t77")])))
+        #expect(!log.params("terminal.rm").contains(.object(["terminal": .string("t77")])))
+    }
+
+    @Test func restartCarriesTheNewAddressWhenTheHookThrows() async throws {
+        let log = CallLog()
+        let client = await recordingClient(log) { method, _ in
+            switch method {
+            case "terminal.kill": .ok(finished)
+            case "terminal.run": .ok(.object(["address": .string("t77")]))
+            default: .ok(.object(["removed": .string("t5")]))
+            }
+        }
+        let t = try terminal(#"{"address":"t5","argv":["/bin/zsh"],"cwd":"/x"}"#)
+        await #expect(throws: RestartError.partial(newAddress: "t77", underlying: .other("write failed"))) {
+            try await TerminalActions(client: client).restart(t) { _ in throw ActionError.other("write failed") }
+        }
+        #expect(!log.methods.contains("terminal.rm"))
+    }
+
+    @Test func restartCarriesTheNewAddressWhenRemoveFails() async throws {
+        let client = await recordingClient(CallLog()) { method, _ in
+            switch method {
+            case "terminal.kill": .ok(finished)
+            case "terminal.run": .ok(.object(["address": .string("t77")]))
+            default: .fail("unavailable")
+            }
+        }
+        let t = try terminal(#"{"address":"t5","argv":["/bin/zsh"],"cwd":"/x"}"#)
+        await #expect(throws: RestartError.partial(newAddress: "t77", underlying: .unavailable)) {
+            try await TerminalActions(client: client).restart(t)
+        }
+    }
+
+    @Test func restartWithoutArgvOmitsTheKey() throws {
+        let t = try terminal(#"{"address":"t5","cwd":"/x"}"#)
+        #expect(TerminalCalls.restart(t).params["argv"] == nil)
+        #expect(TerminalCalls.restart(t).params["cwd"] == .string("/x"))
+    }
+
+    @Test func markSeenOfTurnZeroWithNoLabelWritesNothing() throws {
+        #expect(TerminalCalls.markSeen(try terminal(#"{"address":"t1","turn":0,"labels":{}}"#)) == nil)
     }
 
     @Test func restartLeavesTheOldTerminalWhenRunFails() async throws {
