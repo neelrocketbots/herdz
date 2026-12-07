@@ -5,42 +5,140 @@ import HerdieSSH
 @testable import Herdie
 @testable import HerdieCore
 
-@MainActor @Test func pathChangeWhileReconnectingStartsAFreshConnection() async throws {
+private let wifi = NetworkPath(satisfied: true, interfaces: ["wifi"])
+private let cell = NetworkPath(satisfied: true, interfaces: ["cellular"])
+private let down = NetworkPath(satisfied: false, interfaces: [])
+
+/// An onboarded-or-not app with one pinned Mac whose connections always fail, so they sit in `.reconnecting`.
+@MainActor private func makeApp(onboarded: Bool = true) throws -> AppModel {
     let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
-    defaults.set(true, forKey: "herdie.onboardingComplete")
+    if onboarded { defaults.set(true, forKey: "herdie.onboardingComplete") }
     let configs = MacConfigStore(defaults: defaults)
     configs.add(MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA"))
-    let app = AppModel(configs: configs, defaults: defaults,
-                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
-                       connect: { _, _, _, _ in throw ConnectionError.other("down") })
-    app.startConnection()
-    let first = try #require(app.connection)
+    return AppModel(configs: configs, defaults: defaults,
+                    keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                    connect: { _, _, _, _ in throw ConnectionError.other("down") })
+}
+
+@MainActor private func waitReconnecting(_ c: ConnectionController) async throws {
     for _ in 0..<300 {
-        if case .reconnecting = first.state { break }
+        if case .reconnecting = c.state { return }
         try await Task.sleep(for: .milliseconds(10))
     }
-    await app.pathSettled(NetworkPath(satisfied: true, interfaces: ["wifi"]), now: .now)       // the first path: recorded
+    Issue.record("never reached .reconnecting: \(c.state)")
+}
+
+@MainActor private func quiet() -> AsyncStream<NetworkPath> { AsyncStream { _ in } }
+
+@MainActor @Test func pathChangeWhileReconnectingStartsAFreshConnection() async throws {
+    let app = try makeApp()
+    app.startConnection()
+    app.startWatchingNetwork(quiet)
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    await app.pathSettled(wifi, now: .now)       // the first path: recorded
     #expect(app.connection === first)
-    await app.pathSettled(NetworkPath(satisfied: true, interfaces: ["cellular"]), now: .now)
+    await app.pathSettled(cell, now: .now)
     #expect(app.connection !== first)
+    app.stopWatchingNetwork()
     await app.stopConnection()
 }
 
 @MainActor @Test func pathChangesBeforeOnboardingDoNothing() async throws {
-    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
-    let configs = MacConfigStore(defaults: defaults)
-    configs.add(MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA"))
-    let app = AppModel(configs: configs, defaults: defaults,
-                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
-                       connect: { _, _, _, _ in throw ConnectionError.other("down") })
+    let app = try makeApp(onboarded: false)
     app.startConnection()
+    app.startWatchingNetwork(quiet)
     let first = try #require(app.connection)
-    for _ in 0..<300 {
-        if case .reconnecting = first.state { break }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    await app.pathSettled(NetworkPath(satisfied: true, interfaces: ["wifi"]), now: .now)
-    await app.pathSettled(NetworkPath(satisfied: true, interfaces: ["cellular"]), now: .now)
+    try await waitReconnecting(first)
+    await app.pathSettled(wifi, now: .now)
+    await app.pathSettled(cell, now: .now)
+    #expect(app.connection === first)
+    app.stopWatchingNetwork()
+    await app.stopConnection()
+}
+
+@MainActor @Test func aChangeInsideTheGapRestartsOnceTheGapEnds() async throws {
+    let app = try makeApp()
+    app.pathMinimumGap = .milliseconds(300)
+    app.startConnection()
+    app.startWatchingNetwork(quiet)
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    let t0 = ContinuousClock.now
+    await app.pathSettled(down, now: t0)
+    await app.pathSettled(wifi, now: t0)         // back from no network: restart
+    let second = try #require(app.connection)
+    #expect(second !== first)
+    try await waitReconnecting(second)
+    await app.pathSettled(cell, now: t0 + .milliseconds(100))   // inside the gap: deferred, not dropped
+    #expect(app.connection === second)
+    for _ in 0..<300 where app.connection === second || app.connection == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let third = try #require(app.connection)
+    #expect(third !== second)
+    try await Task.sleep(for: .milliseconds(900))
+    #expect(app.connection === third)            // exactly one more
+    app.stopWatchingNetwork()
+    await app.stopConnection()
+}
+
+@MainActor @Test func theLastPathSurvivesABriefBackground() async throws {
+    let app = try makeApp()
+    app.startConnection()
+    app.startWatchingNetwork(quiet)
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    await app.pathSettled(wifi, now: .now)
+    app.stopWatchingNetwork()
+    app.startWatchingNetwork(quiet)
+    await app.pathSettled(cell, now: .now)       // compared with the pre-background wifi
+    #expect(app.connection !== first)
+    app.stopWatchingNetwork()
+    await app.stopConnection()
+}
+
+@MainActor @Test func aNewerPathWithinTheSettleCancelsThePendingOne() async throws {
+    let app = try makeApp()
+    app.pathSettleDelay = .milliseconds(150)
+    app.startConnection()
+    let (stream, paths) = AsyncStream<NetworkPath>.makeStream()
+    app.startWatchingNetwork { stream }
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    paths.yield(wifi)
+    try await Task.sleep(for: .milliseconds(400))
+    paths.yield(cell)
+    try await Task.sleep(for: .milliseconds(40))
+    paths.yield(wifi)                            // flapped back: the cellular one never settles
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(app.connection === first)
+    paths.yield(cell)
+    for _ in 0..<300 where app.connection === first || app.connection == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let second = try #require(app.connection)
+    #expect(second !== first)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(app.connection === second)
+    app.stopWatchingNetwork()
+    await app.stopConnection()
+}
+
+@MainActor @Test func startingTheWatcherTwiceKeepsTheFirstStream() async throws {
+    let app = try makeApp()
+    var asked = 0
+    app.startWatchingNetwork { asked += 1; return quiet() }
+    app.startWatchingNetwork { asked += 1; return quiet() }
+    #expect(asked == 1)
+    app.stopWatchingNetwork()
+}
+
+@MainActor @Test func aRestartInFlightDoesNotStartAfterTheWatcherStops() async throws {
+    let app = try makeApp()
+    app.startConnection()
+    app.startWatchingNetwork(quiet)
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    await app.pathSettled(wifi, now: .now)
+    app.stopWatchingNetwork()                    // backgrounded
+    await app.pathSettled(cell, now: .now)
     #expect(app.connection === first)
     await app.stopConnection()
 }

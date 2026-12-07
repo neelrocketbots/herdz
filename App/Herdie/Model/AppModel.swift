@@ -42,6 +42,10 @@ final class AppModel {
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored private var lastPath: NetworkPath?
     @ObservationIgnored private var lastPathRestart: ContinuousClock.Instant?
+    @ObservationIgnored private var pendingPathCheck: Task<Void, Never>?
+    @ObservationIgnored private var pendingBaseline: NetworkPath?
+    @ObservationIgnored var pathSettleDelay = PathReconnect.settle
+    @ObservationIgnored var pathMinimumGap = PathReconnect.minimumGap
 
     /// How long a backgrounded app keeps its connection (quick app switches keep the session).
     nonisolated static let backgroundGrace: Duration = .seconds(5)
@@ -327,6 +331,8 @@ final class AppModel {
         recentChats.removeAll()
         chatModelsMacID = nil
         lastPathRestart = nil
+        lastPath = nil
+        cancelPendingPathCheck()
         banners.reset()
         await transcriptCache.clear()
     }
@@ -387,32 +393,61 @@ final class AppModel {
         pathTask = Task { [weak self] in for await path in stream { self?.pathChanged(path) } }
     }
 
+    /// `lastPath` stays, so a brief background while the network changes is compared with the path before it.
     func stopWatchingNetwork() {
         pathTask?.cancel(); pathTask = nil
         settleTask?.cancel(); settleTask = nil
-        lastPath = nil
+        cancelPendingPathCheck()
     }
 
-    /// Acts once the path has held for `PathReconnect.settle`; a newer path restarts the wait.
+    private func cancelPendingPathCheck() {
+        pendingPathCheck?.cancel(); pendingPathCheck = nil
+        pendingBaseline = nil
+    }
+
+    /// Acts once the path has held for `pathSettleDelay`; a newer path restarts the wait.
     func pathChanged(_ path: NetworkPath) {
         settleTask?.cancel()
+        let delay = pathSettleDelay
         settleTask = Task { [weak self] in
-            try? await Task.sleep(for: PathReconnect.settle)
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             await self?.pathSettled(path, now: .now)
         }
     }
 
     /// Only the current connection is ever replaced; with none (switched away, forgotten, stopped) a path
-    /// change just records the path.
+    /// change just records the path. A change inside `pathMinimumGap` of the last restart is deferred to the
+    /// end of the gap, then judged against the path from before it.
     func pathSettled(_ path: NetworkPath, now: ContinuousClock.Instant) async {
         let previous = lastPath
         lastPath = path
-        guard isOnboarded, let current = connection,
-              PathReconnect.shouldReconnect(from: previous, to: path, state: current.state, sinceLast: lastPathRestart.map { now - $0 })
-        else { return }
+        pendingPathCheck?.cancel(); pendingPathCheck = nil
+        let baseline = pendingBaseline ?? previous
+        pendingBaseline = nil
+        guard isOnboarded, pathTask != nil else { return }
+        guard PathReconnect.shouldReconnect(from: baseline, to: path, state: connection?.state, sinceLast: nil) else { return }
+        if let last = lastPathRestart, now - last < pathMinimumGap {
+            pendingBaseline = baseline
+            let wait = pathMinimumGap - (now - last)
+            pendingPathCheck = Task { [weak self] in
+                try? await Task.sleep(for: wait)
+                guard !Task.isCancelled, let self else { return }
+                pendingPathCheck = nil      // this task is running; don't let pathSettled cancel it
+                await pathSettled(path, now: .now)
+            }
+            return
+        }
+        await restartForPath(now: now)
+    }
+
+    /// A restart that checks, after the stop, that nothing moved on meanwhile: backgrounded, forgotten, switched.
+    private func restartForPath(now: ContinuousClock.Instant) async {
+        let mac = configs.currentID
         lastPathRestart = now
-        await restartConnection()
+        await stopConnection()
+        guard !Task.isCancelled, pathTask != nil, isOnboarded, configs.currentID == mac, connection == nil else { return }
+        startConnection()
     }
 
     /// On return to the foreground, whether to replace the connection rather than keep it:
