@@ -225,7 +225,13 @@ struct SpaceView: View {
                 notices[address] = try await c.run(deps)
             } catch is CancellationError {
             } catch {
-                notices[address] = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
+                let message = TerminalScreenModel.message(error, fallback: "That didn't work. Try again.")
+                // A restart may have replaced this card already; then say it above the cards.
+                if model.store.terminals.contains(where: { $0.address == address }) {
+                    notices[address] = message
+                } else {
+                    notice = message
+                }
             }
         }
     }
