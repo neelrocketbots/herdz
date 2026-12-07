@@ -6,6 +6,11 @@ import HerdieCore
 struct DialogSheet: View {
     let model: ChatModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    /// The sheet opened or a key was pressed: re-reads run for `rereadLimit` after this.
+    @State private var activeSince = ContinuousClock.now
+    /// Re-reads stop this long after the last key (or the sheet opening); a key starts them again.
+    static let rereadLimit: Duration = .seconds(180)
 
     var body: some View {
         NavigationStack {
@@ -13,7 +18,10 @@ struct DialogSheet: View {
                 if let lines = model.dialog { DialogText(lines: lines) } else { Spacer() }
                 VStack(spacing: 6) {
                     if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
-                    KeyBar(keys: KeyBar.dialogKeys, escapeSymbol: true) { key in Task { await model.pressDialogKey(key) } }
+                    KeyBar(keys: KeyBar.dialogKeys, escapeSymbol: true) { key in
+                        activeSince = .now
+                        Task { await model.pressDialogKey(key) }
+                    }
                         .disabled(model.isPressingDialogKey)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -28,18 +36,24 @@ struct DialogSheet: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
-            .task {
-                while !Task.isCancelled {
+            // Only while the app is active, and for `rereadLimit`: a sheet left open doesn't read forever.
+            .task(id: RereadKey(active: scenePhase == .active, since: activeSince)) {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled, ContinuousClock.now - activeSince < Self.rereadLimit {
                     try? await Task.sleep(for: TerminalFooter.refreshInterval)
-                    if !model.isPressingDialogKey { await model.checkForDialog() }
+                    if !Task.isCancelled, !model.isPressingDialogKey { await model.checkForDialog() }
                 }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .presentationDetents([.medium, .large])
         .onChange(of: model.dialog == nil) { _, gone in if gone { dismiss() } }
+        // Back in the app: read again for another `rereadLimit`.
+        .onChange(of: scenePhase) { _, phase in if phase == .active { activeSince = .now } }
     }
 }
+
+private struct RereadKey: Equatable { let active: Bool; let since: ContinuousClock.Instant }
 
 /// The dialog's lines, monospaced, shrunk as one (down to 0.6) so the widest line fits; the columns stay
 /// lined up. Wider still: it scrolls sideways.

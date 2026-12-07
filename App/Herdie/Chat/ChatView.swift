@@ -76,7 +76,10 @@ struct ChatView: View {
                         ChatItemRow(item: item).id(item.id)
                             .onAppear { if userScrolled, item.id == rows.first?.id { model.topReached() } }
                     }
-                    ForEach(model.pendingItems, id: \.id) { pending in PendingBubble(pending: pending, model: model) }
+                    let pendingItems = model.pendingItems
+                    // Send now and Edit act on the whole queue: once, on the last queued bubble.
+                    let lastQueued = pendingItems.last(where: \.queued)?.id
+                    ForEach(pendingItems, id: \.id) { pending in PendingBubble(pending: pending, model: model, showsActions: pending.id == lastQueued) }
                     Color.clear.frame(height: 1).id("bottom")
                         // Checked over 32 pt reaching up into the last row, so a list a few points short of
                         // the end still counts as at the bottom.
@@ -331,10 +334,12 @@ struct ChatView: View {
 }
 
 /// A send not yet in the transcript. Same bubble as the user row it turns into, so the swap doesn't flash.
-/// A queued one has Send now and Edit in the row under it, beside the clock.
+/// The last queued one has Send now and Edit in the row under it, beside the clock.
 struct PendingBubble: View {
     let pending: ChatModel.PendingItem
     @Bindable var model: ChatModel
+    /// The last queued bubble carries Send now and Edit (they act on the whole queue).
+    var showsActions = false
 
     var body: some View {
         HStack {
@@ -344,7 +349,7 @@ struct PendingBubble: View {
                     Text(pending.text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
                 }
                 HStack(spacing: 4) {
-                    if pending.queued { QueuedActions(model: model) }
+                    if pending.queued && showsActions { QueuedActions(model: model) }
                     HStack(spacing: 4) {
                         if pending.images > 0 {
                             Image(systemName: "photo")
