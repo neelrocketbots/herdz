@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import Synchronization
 @testable import HerdieCore
@@ -336,7 +337,7 @@ private func sized(_ range: ClosedRange<Int>, bytes: Int) -> [String] {
     #expect(src.reads.withLock { $0.isEmpty })
     let t = try await reader.refresh(session: ref("s1"))
     #expect(texts(t) == (21...451).map { "m\($0)" })
-    #expect(src.reads.withLock { $0.map(\.offset) } == [1, 451])   // line count, then only the new line
+    #expect(src.reads.withLock { $0.map(\.offset) } == [1, 450])   // line count, then the anchor and the new line
     var full = t
     while await reader.hasEarlier { full = try await reader.loadEarlier() }
     #expect(texts(full) == (1...451).map { "m\($0)" })
@@ -481,10 +482,14 @@ private func sized(_ range: ClosedRange<Int>, bytes: Int) -> [String] {
     src.set(path, line("a1", "one") + "\n" + String(partial.prefix(20)))
     let reader = TranscriptReader(source: src)
     _ = try await reader.refresh(session: ref("s1"))
+    src.reads.withLock { $0.removeAll() }
     _ = try await reader.refresh(session: ref("s1"))
+    #expect(src.reads.withLock { $0.map(\.offset) } == [1])             // anchor on line 1; line 2 is half written
     src.set(path, line("a1", "one") + "\n" + partial + "\n")
+    src.reads.withLock { $0.removeAll() }
     let t = try await reader.refresh(session: ref("s1"))
     #expect(texts(t) == ["one", "two"])
+    #expect(src.reads.withLock { $0.map(\.offset) } == [1])
 }
 
 @Test func lastCompleteLineBytesCountsTheNewline() {
@@ -492,4 +497,87 @@ private func sized(_ range: ClosedRange<Int>, bytes: Int) -> [String] {
     #expect(TranscriptReader.lastCompleteLineBytes(in: "ab\ncde\npart") == 4)
     #expect(TranscriptReader.lastCompleteLineBytes(in: "abc\n") == 4)
     #expect(TranscriptReader.lastCompleteLineBytes(in: "abc") == nil)
+}
+
+private final class ScriptedSource: TranscriptSource, Sendable {
+    let results: Mutex<[FileReadResult]>
+    init(_ list: [FileReadResult]) { results = Mutex(list) }
+    let offsets = Mutex<[Int]>([])
+    func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        offsets.withLock { $0.append(offset) }
+        return results.withLock { $0.removeFirst() }
+    }
+}
+
+@Test func droppingFirstLineUnit() {
+    func r(_ first: Int, _ last: Int, _ lines: Int, _ text: String) -> FileReadResult {
+        FileReadResult(first: first, last: last, lines: lines, text: text)
+    }
+    let ok = TranscriptReader.droppingFirstLine(r(3, 4, 4, "A\nB\n"))
+    #expect(ok?.first == 4 && ok?.text == "B\n" && ok?.last == 4)
+    let cut = TranscriptReader.droppingFirstLine(r(3, 4, 5, "A\npart"))
+    #expect(cut?.first == 4 && cut?.text == "part")
+    #expect(TranscriptReader.droppingFirstLine(r(3, 3, 5, "A\n")) == nil)        // only the anchor, more exist
+    #expect(TranscriptReader.droppingFirstLine(r(3, 3, 3, "A\n"))?.text == "")   // caught up
+    #expect(TranscriptReader.droppingFirstLine(r(3, 3, 3, "A")) == nil)           // anchor incomplete
+    #expect(TranscriptReader.droppingFirstLine(r(3, 2, 2, "")) == nil)
+}
+
+@Test func anchorPlusCutPrefixOfNextLineSkipsTheOversizedLine() async throws {
+    let a = line("a1", "one") + "\n"
+    let next = line("a2", "x")
+    let src = ScriptedSource([
+        FileReadResult(first: 1, last: 0, lines: 1, text: ""),                          // line-count probe
+        FileReadResult(first: 1, last: 1, lines: 1, text: a),                          // open
+        FileReadResult(first: 1, last: 2, lines: 3, text: a + String(next.prefix(10))), // anchor + cut prefix
+    ])
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    _ = try await reader.refresh(session: ref("s1"))
+    #expect(src.offsets.withLock { $0 } == [1, 1, 1])   // probe, open, anchored poll
+    #expect(await reader.snapshot()?.nextLine == 3)
+}
+
+@Test func anchorWithChangedSizeMeansRewrite() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...10).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.set(path, (1...10).map { line("b\($0)", "nn\($0)") }.joined(separator: "\n") + "\n")   // same count, new content
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t).suffix(10) == (1...10).map { "nn\($0)" })
+    #expect(await reader.snapshot() == nil)      // restart marks the reader not cacheable
+}
+
+@Test func anchorWithoutNewlineMeansRewrite() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...10).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.set(path, (1...10).map { line("b\($0)", "nn\($0)") }.joined(separator: "\n"))          // last line has no "\n"
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t).suffix(9) == (1...9).map { "nn\($0)" })
+}
+
+@Test func restoredIdleChatPollsWithOneRead() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...10).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let first = TranscriptReader(source: src)
+    _ = try await first.refresh(session: ref("s1"))
+    let snap = try #require(await first.snapshot())
+    #expect(snap.lastLineBytes != nil)
+    let old = try JSONDecoder().decode(TranscriptSnapshot.self, from: {
+        var d = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snap)) as! [String: Any]
+        d.removeValue(forKey: "lastLineBytes")
+        return try JSONSerialization.data(withJSONObject: d)
+    }())
+    #expect(old.lastLineBytes == nil)             // older cache files still decode
+    src.reads.withLock { $0.removeAll() }
+    let reader = TranscriptReader(source: src)
+    _ = await reader.restore(snap, session: ref("s1"))
+    for _ in 0..<3 { _ = try await reader.refresh(session: ref("s1")) }
+    #expect(src.reads.withLock { $0.map(\.offset) } == [1, 10, 10])   // snapshot check (count), then one read per poll
 }

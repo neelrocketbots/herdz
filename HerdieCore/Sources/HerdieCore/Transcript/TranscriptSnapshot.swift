@@ -18,12 +18,16 @@ public struct TranscriptSnapshot: Codable, Equatable, Sendable {
     /// The file's line count at the last read. Fewer lines later means the file was rewritten.
     public var fileLines: Int
     public var sizer: PageSizer
+    /// Size of line `nextLine - 1` with its "\n", when known: lets a restored chat poll with one read.
+    /// Optional, so older cache files still decode.
+    public var lastLineBytes: Int?
 
     public init(sessionID: String, transcriptPath: String, transcript: Transcript, itemLines: [String: Int],
-                earliestLine: Int, nextLine: Int, fileLines: Int, sizer: PageSizer) {
+                earliestLine: Int, nextLine: Int, fileLines: Int, sizer: PageSizer,
+                lastLineBytes: Int? = nil) {
         self.sessionID = sessionID; self.transcriptPath = transcriptPath; self.transcript = transcript
         self.itemLines = itemLines; self.earliestLine = earliestLine; self.nextLine = nextLine
-        self.fileLines = fileLines; self.sizer = sizer
+        self.fileLines = fileLines; self.sizer = sizer; self.lastLineBytes = lastLineBytes
     }
 
     /// The newest items that fit in about `maxBytes` of JSON, cut where a line starts so paging back

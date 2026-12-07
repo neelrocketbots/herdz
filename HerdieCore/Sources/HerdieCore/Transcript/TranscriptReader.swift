@@ -88,7 +88,7 @@ public actor TranscriptReader {
         sizer = snapshot.sizer
         hasEarlier = earliestLine > 1
         restoredLines = snapshot.fileLines
-        lastLineBytes = nil
+        lastLineBytes = snapshot.lastLineBytes
         return transcript
     }
 
@@ -101,7 +101,8 @@ public actor TranscriptReader {
         guard !current.items.isEmpty, current.items.allSatisfy({ itemLines[$0.id] != nil }) else { return nil }
         return TranscriptSnapshot(sessionID: session.sessionID, transcriptPath: session.transcriptPath, transcript: current,
                                   itemLines: itemLines, earliestLine: earliestLine, nextLine: nextLine,
-                                  fileLines: fileLines, sizer: sizer)
+                                  fileLines: fileLines, sizer: sizer,
+                                  lastLineBytes: lastLineBytes)
     }
 
     @discardableResult
@@ -188,7 +189,10 @@ public actor TranscriptReader {
                     let anchored = try await source.read(path: path, offset: nextLine - 1, limit: nil)
                     // Only the anchor came back although later lines exist: the next line is over the
                     // host's size cap. Read from it directly so the cut-off rule below can skip it.
-                    if let rest = Self.droppingFirstLine(anchored) {
+                    if Self.firstLineBytes(in: anchored.text) != bytes {
+                        // The anchor changed size or isn't complete: the file was rewritten.
+                        result = try await restartAtLastWindow(path: path, lines: anchored.lines)
+                    } else if let rest = Self.droppingFirstLine(anchored) {
                         result = rest
                     } else {
                         result = try await source.read(path: path, offset: nextLine, limit: nil)
@@ -253,6 +257,13 @@ public actor TranscriptReader {
         if result.last == result.first, result.lines > result.first { return nil }
         let rest = String(decoding: utf8[utf8.index(after: newline)...], as: UTF8.self)
         return FileReadResult(first: result.first + 1, last: result.last, lines: result.lines, text: rest)
+    }
+
+    /// Byte size of the first line of `text` including its "\n"; nil if it has none.
+    static func firstLineBytes(in text: String) -> Int? {
+        let utf8 = text.utf8
+        guard let end = utf8.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+        return utf8.distance(from: utf8.startIndex, to: end) + 1
     }
 
     /// Byte size of the last line in `text` that ends in "\n" (including it); nil if none does.
