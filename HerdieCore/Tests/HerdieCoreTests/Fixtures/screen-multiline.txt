@@ -1,0 +1,12 @@
+  stretched, and the arch keeps it squeezed. With that one idea the
+  Romans spanned rivers across their empire, and some of their
+  bridges still carry traffic two thousand years later. The Pont du
+                                              ctrl+g to edit in Vim
+─────────────────────────────────────────────────────────────────────
+❯ line one
+  line two
+─────────────────────────────────────────────────────────────────────
+  _bench  ⏇ main
+  Opus 5.5 · medium   ctx ━──── 20%
+  5h ───── 2% 48m   7d ━──── 13% 26h   fbl ───── 0%
+  ⏵⏵ auto mode on · 1 shell

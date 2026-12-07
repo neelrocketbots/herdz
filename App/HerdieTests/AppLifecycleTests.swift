@@ -118,7 +118,7 @@ struct ForegroundReturnTests {
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
     let model = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+        source: src, send: { _, _ in nil }, stop: { _ in "" }, approve: { _, _, _, _ in }))
     await model.refresh()
     while model.hasEarlier { await model.loadEarlier() }
     #expect(model.transcript.items.count == 2_100)
@@ -139,7 +139,7 @@ struct ForegroundReturnTests {
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
     let model = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+        source: src, send: { _, _ in nil }, stop: { _ in "" }, approve: { _, _, _, _ in }))
     let run = Task { await model.run() }
     while model.phase != .loaded { await Task.yield() }
     while model.hasEarlier { await model.loadEarlier() }
@@ -172,7 +172,7 @@ struct ForegroundReturnTests {
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
     let model = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+        source: src, send: { _, _ in nil }, stop: { _ in "" }, approve: { _, _, _, _ in }))
     await model.refresh()
     while model.hasEarlier { await model.loadEarlier() }
     #expect(model.transcript.items.count == 2_100)

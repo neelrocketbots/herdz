@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 import HerdieCore
 
 struct Composer: View {
@@ -7,13 +9,36 @@ struct Composer: View {
     /// False while the link to the Mac is down: Send waits (the draft stays).
     var isOnline = true
     static let bashPink = Color(red: 1, green: 0.42, blue: 0.71)
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var pasteboardHasImage = UIPasteboard.general.hasImages
+    /// The photo button's icon follows Dynamic Type; its target stays at least 44 pt.
+    @ScaledMetric(relativeTo: .title2) private var photoSize: CGFloat = 22
     private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
         VStack(spacing: 6) {
-            if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange) }
+            let matches = model.slashMatches
+            if !matches.isEmpty {
+                SlashList(commands: matches) { model.pickCommand($0) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
+            if !model.attachments.isEmpty || (pasteboardHasImage && !model.isBlocked) {
+                AttachmentStrip(model: model, pasteboardHasImage: pasteboardHasImage && !model.isBlocked)
+            }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
-                    .lineLimit(1...6).padding(10).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+                let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
+                let iconSize = photoSize
+                PhotosPicker(selection: $picked, maxSelectionCount: max(1, room), matching: .images) {
+                    Image(systemName: "photo").font(.system(size: iconSize)).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+                .disabled(model.isBlocked || room == 0)
+                .accessibilityLabel("Add photo")
+                ZStack(alignment: .trailing) {
+                TextField(model.isBlocked ? "Waiting for approval" : (model.visibleSuggestion ?? "Reply"), text: $model.draft, axis: .vertical)
+                    .lineLimit(1...6).padding(10)
+                    // Room for the insert button, so the suggestion doesn't run under it.
+                    .padding(.trailing, model.visibleSuggestion != nil ? 34 : 0)
+                    .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
                     // `!` runs the rest as a shell command on the Mac (Claude Code's bash mode): pink, as in the terminal.
                     .overlay {
                         RoundedRectangle(cornerRadius: 18)
@@ -24,11 +49,33 @@ struct Composer: View {
                     .animation(.easeOut(duration: 0.15), value: isBashMode)
                     .focused(focused)
                     .accessibilityLabel(isBashMode ? "Shell command" : "Message")
+                    .accessibilityHint(model.visibleSuggestion.map { "Suggestion: \($0)" } ?? "")
                     .accessibilityAction(named: "Hide keyboard") { focused.wrappedValue = false }
                     .disabled(model.isBlocked)
+                // Beside the field's accessibility modifiers, so it keeps its own label.
+                if model.visibleSuggestion != nil {
+                    Button { model.useSuggestion() } label: {
+                        Image(systemName: "text.insert").frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .accessibilityLabel("Use suggestion")
+                }
+                }
                 SendStopButton(model: model, isOnline: isOnline)
             }
         }
+        .animation(.easeOut(duration: 0.15), value: model.slashMatches.isEmpty)
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task { for item in items { if let d = try? await item.loadTransferable(type: Data.self) { await model.addImage(d) } } }
+        }
+        .dropDestination(for: ImagePayload.self) { payloads, _ in
+            guard !model.isBlocked else { return false }
+            ImageLoading.add(payloads, to: model)
+            return !payloads.isEmpty
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in pasteboardHasImage = UIPasteboard.general.hasImages }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in pasteboardHasImage = UIPasteboard.general.hasImages }
         .padding(.horizontal, 12).padding(.vertical, 8)
         // Swipe down on the input to hide the keyboard (the list also dismisses it interactively).
         .simultaneousGesture(
@@ -58,11 +105,14 @@ struct SendStopButton: View {
 
     enum Mode: Equatable { case send, sending, stop, idle }
 
-    private var mode: Mode { Self.mode(sending: model.isSending, draft: model.draft, working: model.isWorking) }
+    private var mode: Mode {
+        Self.mode(sending: model.isSending, draft: model.draft, working: model.isWorking, hasAttachments: !model.attachments.isEmpty,
+                  hasSuggestion: model.visibleSuggestion != nil)
+    }
 
-    static func mode(sending: Bool, draft: String, working: Bool) -> Mode {
+    static func mode(sending: Bool, draft: String, working: Bool, hasAttachments: Bool = false, hasSuggestion: Bool = false) -> Mode {
         if sending { return .sending }
-        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
+        if hasAttachments || hasSuggestion || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
         if working { return .stop }
         return .idle
     }
@@ -101,7 +151,7 @@ struct SendStopButton: View {
         }
         .buttonStyle(.plain)
         .disabled(!isOnline || model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
-        .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : "Send")
+        .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : model.visibleSuggestion != nil ? "Send suggestion" : "Send")
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .onChange(of: mode) { old, new in if Self.armsTapGuard(from: old, to: new) { changedAt = .now } }
     }

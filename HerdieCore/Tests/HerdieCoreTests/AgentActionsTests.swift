@@ -18,7 +18,7 @@ private final class Stamps: @unchecked Sendable {
 }
 
 private func client(status: String, sendError: String? = nil, statusKind: String? = nil, getError: String? = nil,
-                    stamps: Stamps? = nil, record: Recorder) async -> HCClient {
+                    stamps: Stamps? = nil, started: JSONValue? = nil, record: Recorder) async -> HCClient {
     let ch = FakeChannel { req in
         let method = req["method"]?.stringValue ?? ""
         let params = req["params"] ?? .object([:])
@@ -43,7 +43,9 @@ private func client(status: String, sendError: String? = nil, statusKind: String
             return reply(req, .object(t))
         case "terminal.send":
             if let sendError { return replyError(req, kind: sendError) }
-            return reply(req, .object(["turn": .int(4)]))
+            var r: [String: JSONValue] = ["turn": .int(4)]
+            if let started { r["started"] = started }
+            return reply(req, .object(r))
         case "terminal.interrupt":
             return reply(req, .object(["key": .string("esc"), "outcome": .string("stopped")]))
         default:
@@ -105,6 +107,14 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
     let rec = Recorder()
     try await AgentActions(client: await client(status: "idle", record: rec)).reply(terminal: "t1", text: "ship it")
     #expect(rec.calls.contains { $0.hasPrefix("terminal.send") && $0.contains("ship it") && !$0.contains("force") })
+}
+
+@Test func replyReportsWhetherTheTurnStarted() async throws {
+    let rec = Recorder()
+    #expect(try await AgentActions(client: await client(status: "idle", started: .bool(false), record: rec)).reply(terminal: "t1", text: "hi") == false)
+    #expect(try await AgentActions(client: await client(status: "idle", started: .bool(true), record: rec)).reply(terminal: "t1", text: "hi") == true)
+    #expect(try await AgentActions(client: await client(status: "idle", started: .null, record: rec)).reply(terminal: "t1", text: "hi") == nil)
+    #expect(try await AgentActions(client: await client(status: "idle", record: rec)).reply(terminal: "t1", text: "hi") == nil)
 }
 
 @Test func stopReturnsOutcome() async throws {

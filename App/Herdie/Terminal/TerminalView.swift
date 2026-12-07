@@ -85,12 +85,18 @@ struct TerminalView: View {
 
 /// esc, ctrl-c, tab, shift-tab, arrows, enter: sent with `terminal.keys`. Scrolls sideways when it overflows.
 struct KeyBar: View {
+    var keys: [TerminalKey] = TerminalKey.allCases
+    /// Esc as the `escape` symbol instead of "esc" (the dialog sheet).
+    var escapeSymbol = false
     let press: (TerminalKey) -> Void
+
+    /// A Claude Code dialog's keys: no ctrl-c (twice quits Claude) and no shift-tab (the input's mode switch).
+    static let dialogKeys = TerminalKey.allCases.filter { $0 != .ctrlC && $0 != .shiftTab }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(TerminalKey.allCases, id: \.self) { key in
+                ForEach(keys, id: \.self) { key in
                     Button { press(key) } label: { keyLabel(key) }
                         .buttonStyle(.glass)
                         .accessibilityLabel(key.spokenName)
@@ -101,7 +107,7 @@ struct KeyBar: View {
     }
 
     @ViewBuilder private func keyLabel(_ key: TerminalKey) -> some View {
-        if let symbol = key.symbol {
+        if let symbol = key == .esc && escapeSymbol ? "escape" : key.symbol {
             Image(systemName: symbol).frame(minWidth: 22)
         } else {
             Text(key.label).font(.system(.footnote, design: .monospaced).weight(.semibold))

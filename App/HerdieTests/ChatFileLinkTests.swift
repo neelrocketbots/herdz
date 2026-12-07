@@ -11,7 +11,7 @@ import Testing
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
     let deps = ChatDeps(
         locate: { _ in SessionRef(configDir: "/Users/me/.claude", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in },
+        source: src, send: { _, _ in nil }, stop: { _ in "" }, approve: { _, _, _, _ in },
         files: FilePreviewDeps(source: src, runner: FakeRunner())
     )
     let chat = ChatModel(terminalID: "t1", store: store, deps: deps)

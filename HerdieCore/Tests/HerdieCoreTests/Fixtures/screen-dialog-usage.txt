@@ -1,0 +1,38 @@
+  ⎿  Set Auto-compact to on
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+  Current session
+  █                                                  2% used
+  Resets 12am (Asia/Kuala_Lumpur)
+  Current week (all models)
+  ███████                                            14% used
+  Resets Dec 9 at 1am (Asia/Kuala_Lumpur)
+  Current week (Fable)
+                                                     0% used
+  Resets Dec 9 at 1am (Asia/Kuala_Lumpur)
+  What's contributing to your usage?
+  Approximate · sessions on this computer only
+  Last 24h · shares overlap
+  55%  Start fresh when you switch tasks · run /clear
+  43%  Turn off MCP servers you don't use · 18k tokens per request
+  35%  Check which models your subagents use · share covers whole
+       sessions, not only subagents
+  21%  Review the "acme-frontend" plugin
+  14%  Ask claude_ai_Linear for smaller results · up to 20k tokens,
+       12 times
+  Skills                  % of usage
+  /acme-frontend:plan      13%
+  /acme-frontend:resolv…    5%
+  /acme-core:flight-dev     3%
+  /acme-frontend:spec       3%
+  /codex:rescue                   1%
+  /code-review                    1%
+  Subagents               % of usage
+  general-purpose                 2%
+  Plugins                 % of usage
+  acme-frontend            21%
+  acme-core                 3%
+  codex                           1%
+  MCP servers             % of usage
+  claude.ai Linear               24%
+                                                                    ↓

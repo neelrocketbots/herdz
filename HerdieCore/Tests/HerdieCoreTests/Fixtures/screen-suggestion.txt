@@ -1,0 +1,35 @@
+  across Canada, Scandinavia and Siberia. It is a vast realm of
+  spruce, pine and larch that endures long, frozen winters. In the
+  temperate zones, broadleaf forests of oak, maple and beech blaze
+  with color each autumn and stand bare through the winter. Along the
+  Pacific coast of North America, temperate rainforests grow
+  redwoods and Douglas firs that rank among the tallest and oldest
+  living things on Earth. Near the equator, tropical
+❯ <hc from="t4r">say the word bye</hc>
+⏺ bye
+✻ Sautéed for 1s · done 11:14 PM
+❯ <hc from="t4r">/cost</hc>
+⏺ I can't run /cost myself. It's a built-in Claude Code command, not
+  a skill, and it only works when you type it directly at the prompt.
+  Try entering /cost as its own message; if it shows up here as text
+  instead, your client didn't recognise it as a command.
+✻ Sautéed for 2s · done 11:14 PM
+❯ <hc from="t4r">/status</hc>
+⏺ I can't run /status either. Like /cost, it's a built-in Claude Code
+  command, so you need to type it directly at the prompt. Since it
+  came through to me as text, the client didn't treat it as a
+  command.
+✻ Crunched for 1s · done 11:15 PM
+❯ <hc from="t4r">/model</hc>
+⏺ /model is also a built-in command, so I can't run it from here.
+  You'll need to type it directly at the prompt to switch models.
+  For what it's worth, this session is running Claude Opus 5.5
+  (claude-opus-5-5).
+✻ Brewed for 2s · done 11:15 PM
+─────────────────────────────────────────────────────────────────────
+❯ /help
+─────────────────────────────────────────────────────────────────────
+  _bench  ⏇ main
+  Opus 5.5 · medium   ctx ━──── 22%
+  5h ───── 2% 45m   7d ━──── 14% 26h   fbl ───── 0%
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents

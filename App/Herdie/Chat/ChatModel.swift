@@ -2,10 +2,24 @@ import Foundation
 import Observation
 import HerdieCore
 
+/// What the composer needs beyond the chat: keys and uploads to the terminal, and the slash catalog.
+/// The screen read is `ChatDeps.screen`.
+struct ComposerDeps: Sendable {
+    var keys: @Sendable (String, [String]) async throws -> Void
+    var put: @Sendable (String, String, Data) async throws -> String = { _, _, _ in throw ActionError.unavailable }
+    var catalog: SlashCatalog?
+    /// Waits between screen reads; tests pass `{ _ in }`.
+    var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// The live status (`terminal.get`): queue keys go only while it matches the read they follow.
+    var status: @Sendable (String) async throws -> LiveStatus = { _ in throw ActionError.unavailable }
+}
+
 struct ChatDeps: Sendable {
     var locate: @Sendable (Int32) async throws -> SessionRef?
     var source: any TranscriptSource
-    var send: @Sendable (String, String) async throws -> Void
+    /// Types the text and presses Enter. Returns hc's `started`: whether Claude went working within a few
+    /// seconds (nil when it can't tell). False after an idle send can mean a dialog took the text.
+    var send: @Sendable (String, String) async throws -> Bool?
     var stop: @Sendable (String) async throws -> String
     /// Terminal, decision, what the sheet showed, and the re-check: given the live prompt from `terminal.get`,
     /// the call it is for now (see `AgentActions.approve`).
@@ -20,6 +34,7 @@ struct ChatDeps: Sendable {
     var runner: (any CommandRunner)? = nil
     /// The terminal's visible screen (`terminal.read`), for the Terminal footer sheet; nil: no footer.
     var screen: (@Sendable (String) async throws -> String)? = nil
+    var composer: ComposerDeps? = nil
 }
 
 @MainActor @Observable
@@ -43,11 +58,22 @@ final class ChatModel {
     /// Texts sent but not yet seen as a new user record in the transcript.
     var pendingSends: [String] { pending.map(\.text) }
     /// Same sends with a stable unique id each (the same text can be pending twice).
-    var pendingItems: [(id: UUID, text: String)] { pending.map { ($0.token, $0.text) } }
+    /// `queued` only while the turn runs: the buttons go as soon as it ends (the queue went with it).
+    var pendingItems: [PendingItem] { pending.map { PendingItem(id: $0.token, text: $0.text, images: $0.images, queued: $0.queued && isWorking) } }
+    struct PendingItem: Identifiable { let id: UUID; let text: String; let images: Int; let queued: Bool }
     private var pending: [Pending] = []
     private struct Pending {
         let token = UUID()
+        /// What the user typed.
         let text: String
+        /// What was sent (text plus image paths); what a transcript record is matched against.
+        var sent: String
+        var paths: [String] = []
+        let images: Int
+        /// The pictures themselves, so Edit and Send now can put them back.
+        var files: [ComposerAttachment] = []
+        /// Sent while Claude worked: it waits in Claude Code's queue (Edit and Send now apply).
+        var queued = false
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
         var baseline: Set<String>
     }
@@ -66,6 +92,20 @@ final class ChatModel {
     /// "Allowed · waiting for Claude" after an answer went through; the chat shows it for a few seconds.
     /// A fresh id per answer, so the same text twice still buzzes and gets its own few seconds.
     private(set) var answerNote: (id: UUID, text: String)?
+    /// True while Edit or Send now runs: both (and sends) wait for it.
+    private(set) var isQueueActionBusy = false
+    /// "Sent" / "Already sent" after a queue action found the message gone; the chat shows it for a few seconds.
+    private(set) var queueNote: String?
+    /// Bumped to ask the view to focus the composer (Edit filled the draft).
+    private(set) var focusTick = 0
+    /// A queue action may have left text in the Mac's input: sends read it first and wait while it holds text.
+    @ObservationIgnored private var macInputSuspect = false
+    /// Claude's ghost suggestion, when one was picked after the Mac-input flag went up: it reads as text, but the
+    /// pick needed an empty box first, so a read showing exactly it counts as empty for the flag.
+    @ObservationIgnored private var ghostSinceFlag: String?
+    static let checkMacInput = "Check the Mac's input."
+    /// Set once the running queue action has sent Up: from then on a failure may leave text in the Mac's input.
+    @ObservationIgnored private var upSent = false
     /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
     /// `isBlocked`, `isWorking`, `title` or `previewCwd` don't re-render on every Herdr event (they never read the store).
     private(set) var agent: ChatAgentState
@@ -74,6 +114,54 @@ final class ChatModel {
     /// It can lag the Mac: an answer is bound to it, and `AgentActions` refuses if the live prompt differs.
     private(set) var blockedPrompt: PromptStamp?
     var draft = ""
+    /// Claude Code's ghost-text suggestion for the next prompt. Shown as the placeholder; only an explicit
+    /// send with an empty draft (or the insert button) uses it.
+    private(set) var suggestion: String?
+    var visibleSuggestion: String? {
+        draft.isEmpty && attachments.isEmpty && !isBlocked && !isWorking && dialog == nil
+            && !suggestionIsStale ? suggestion : nil
+    }
+    /// A suggestion goes stale: the Mac's may have changed, and a send must not resurrect an old one.
+    var suggestionLifetime: TimeInterval = 600
+    @ObservationIgnored private var suggestionAt = Date.distantPast
+    /// The look after a turn ends. Internal (read-only) for tests.
+    @ObservationIgnored private(set) var suggestionTask: Task<Void, Never>?
+    /// Clears the suggestion when it goes stale (`visibleSuggestion` reads `Date.now`, which views don't observe).
+    @ObservationIgnored private var suggestionExpiry: Task<Void, Never>?
+    private var suggestionIsStale: Bool { Date.now.timeIntervalSince(suggestionAt) >= suggestionLifetime }
+    /// Pictures waiting to go with the next send (at most `ImageUploadPolicy.maxImages`).
+    private(set) var attachments: [ComposerAttachment] = []
+    /// Built-ins at once; the Mac's own commands once `loadCommands` has read them.
+    private(set) var commands = BuiltinCommands.all
+    /// The slash list: only while the draft is `/name` being typed.
+    var slashMatches: [SlashCommand] {
+        SlashFilter.query(draft: draft).map { SlashFilter.matches($0, in: commands) } ?? []
+    }
+
+    func pickCommand(_ c: SlashCommand) { draft = c.invocation }
+
+    /// Cached list first, then a refresh (at most every `SlashCatalog.ttl`). Never blocks typing: it only publishes.
+    func loadCommands() async {
+        guard let catalog = deps.composer?.catalog, let ctx = Self.previewContext(session: session, foregroundCwd: agent.cwd) else { return }
+        let configDir = session?.configDir ?? ctx.home + "/.claude"
+        if let hit = await catalog.cached(configDir: configDir, cwd: ctx.cwd), hit != commands { commands = hit }
+        let fresh = await catalog.load(configDir: configDir, cwd: ctx.cwd)
+        if !Task.isCancelled, fresh != commands { commands = fresh }
+    }
+    /// The dialog open in the terminal (`/model`, `/config`, …), as its screen lines; nil when none is known.
+    private(set) var dialog: [String]?
+    /// Bumped to ask the view to present the dialog sheet.
+    private(set) var dialogShown = 0
+    /// True while `pressDialogKey` runs; the sheet's keys wait for it.
+    private(set) var isPressingDialogKey = false
+    /// The look for a dialog after the last `/` send. Internal (read-only) for tests.
+    @ObservationIgnored private(set) var slashFollowUp: Task<Void, Never>?
+    /// True while `send` reads the screen before sending: a second tap is ignored.
+    @ObservationIgnored private var isGating = false
+    /// When this phone last sent a `/` command; cleared once a later read shows the input box.
+    @ObservationIgnored private var lastSlashSendAt: ContinuousClock.Instant?
+    /// A `/` went out within `SendGate.slashWindow` and no read has shown the input box since: a dialog may be up.
+    private var recentSlash: Bool { lastSlashSendAt.map { .now - $0 < SendGate.slashWindow } ?? false }
     /// Model and context use from the newest assistant record.
     private(set) var usage: ModelUsage?
     /// Branch and PR of the session's folder; nil until known, or when it isn't a git repository.
@@ -244,9 +332,179 @@ final class ChatModel {
 
     /// Takes the store's current view of the terminal, if it changed.
     func syncAgent() {
-        let now = ChatAgentState(store.terminal(terminalID))
-        if now != agent { agent = now }
+        setAgent(ChatAgentState(store.terminal(terminalID)))
         syncBlockedPrompt()
+    }
+
+    private func setAgent(_ new: ChatAgentState) {
+        guard new != agent else { return }
+        let old = agent
+        agent = new
+        // A turn only starts once the Mac's input was submitted: whatever a queue action left there is gone.
+        // Not blocked to working: that is the answered prompt's turn going on.
+        if new.isWorking, !old.isWorking, !old.isBlocked, macInputSuspect { clearMacInputFlag() }
+        if new.isWorking || new.isBlocked {
+            suggestionTask?.cancel()
+            suggestion = nil
+        } else if old.isWorking || old.isBlocked {
+            // The turn ended: Claude Code may show a suggestion a moment later.
+            suggestionTask?.cancel()
+            suggestionTask = Task { [weak self] in await self?.lookForSuggestion() }
+        }
+        // Idle: Claude Code sent the queue at the turn's end, so nothing of ours is queued any more.
+        if !new.isWorking, !new.isBlocked, pending.contains(where: \.queued) {
+            for i in pending.indices { pending[i].queued = false }
+        }
+        // A prompt is up, or a turn started: no dialog is open. Not a turn right after a `/` from here:
+        // the dialog may be up whatever the status says, so only a read clears it then.
+        if new.isBlocked || (new.isWorking && !recentSlash), dialog != nil { dialog = nil }
+    }
+
+    // MARK: Prompt suggestion
+
+    /// Reads the Mac's input box at `PromptSuggestion.reads` (three reads, then nothing) and keeps what looks like
+    /// Claude Code's suggestion. Skips when something else is going on or in the composer.
+    func lookForSuggestion() async {
+        guard let c = deps.composer, deps.screen != nil, draft.isEmpty, attachments.isEmpty, dialog == nil,
+              !isWorking, !isBlocked, !isQueueActionBusy, !pending.contains(where: \.queued) else { return }
+        var inputs: [String?] = []
+        for delay in PromptSuggestion.reads {
+            do { try await c.pause(delay) } catch { return }
+            if Task.isCancelled || isWorking || isBlocked || !draft.isEmpty { return }
+            guard let text = await readScreen() else { inputs.append(nil); continue }
+            inputs.append(ClaudeScreen.parse(text).input)
+        }
+        guard !Task.isCancelled, !isWorking, !isBlocked, draft.isEmpty, attachments.isEmpty, dialog == nil,
+              !pending.contains(where: \.queued) else { return }
+        suggestion = PromptSuggestion.pick(inputs)
+        suggestionAt = .now
+        if macInputSuspect, let suggestion { ghostSinceFlag = suggestion }
+        scheduleSuggestionExpiry()
+    }
+
+    private func scheduleSuggestionExpiry() {
+        suggestionExpiry?.cancel()
+        guard suggestion != nil else { return }
+        let at = suggestionAt
+        let lifetime = suggestionLifetime
+        suggestionExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, lifetime)))
+            guard !Task.isCancelled, let self, self.suggestionAt == at else { return }
+            self.suggestion = nil
+        }
+    }
+
+    /// Puts the suggestion in the draft to edit.
+    func useSuggestion() {
+        draft = suggestion ?? draft
+        suggestion = nil
+        focusTick += 1
+    }
+
+    // MARK: Dialogs
+
+    /// One screen read, capped at `SendGate.readTimeout`. Nil when it failed or took too long.
+    private func readScreen() async -> String? {
+        guard let screen = deps.screen else { return nil }
+        let id = terminalID
+        return await withTaskGroup(of: String?.self) { group in
+            group.addTask { try? await screen(id) }
+            group.addTask { try? await Task.sleep(for: SendGate.readTimeout); return nil }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// A fresh read: true when a dialog is on screen, false when not (the input box is back), nil when the
+    /// read failed (what is known stays). `endsSlashWindow`: an input box seen here ends `recentSlash`.
+    private func readDialog(endsSlashWindow: Bool = true) async -> Bool? {
+        await readDialogScreen(endsSlashWindow: endsSlashWindow)?.open
+    }
+
+    /// What a dialog read saw: the screen, and the live status (`terminal.get`) read just before it. `live` is
+    /// nil when that call failed or there is none; a key press then fails closed.
+    private struct DialogRead { let open: Bool; let text: String; let live: LiveStatus? }
+
+    /// `readDialog`, with the text and the live status read. The store can lag the Mac: a live blocked status
+    /// means the screen is an approval picker, not a dialog, so `dialog` goes (the sheet closes and the approve
+    /// handoff runs once the store catches up).
+    private func readDialogScreen(endsSlashWindow: Bool = true) async -> DialogRead? {
+        let live = try? await deps.composer?.status(terminalID)
+        guard let text = await readScreen() else { return nil }
+        let recent = recentSlash
+        if endsSlashWindow, ClaudeScreen.parse(text).input != nil { lastSlashSendAt = nil }
+        // A prompt or a turn means no dialog, whatever a late read says (a turn only when no `/` went out lately).
+        let blocked = isBlocked || live?.isBlocked == true
+        let verdict = blocked || (isWorking && !recent) ? .send : SendGate.verdict(screen: text)
+        switch verdict {
+        case .dialog(let lines):
+            if lines != dialog { dialog = lines }
+            return DialogRead(open: true, text: text, live: live)
+        case .send:
+            if dialog != nil { dialog = nil }
+            return DialogRead(open: false, text: text, live: live)
+        }
+    }
+
+    /// Reads the screen and sets or clears `dialog`. A failed read changes nothing.
+    func checkForDialog() async { _ = await readDialog() }
+
+    /// Presses `key` in the dialog, each press only after a fresh read still shows the dialog: once the input
+    /// box is back, a key would go to Claude's input (Enter sends the Mac's draft, Esc clears it).
+    /// After each press the screen is read until it differs from before (hc presses after ~3 s of quiet), for
+    /// about 4 s. Esc is pressed again (up to `SendGate.maxEscapes`) while the dialog stays: Config's first Esc
+    /// only goes back. A screen that never changed gets no second press: the sheet shows it instead.
+    func pressDialogKey(_ key: TerminalKey) async {
+        guard let composer = deps.composer, !isPressingDialogKey else { return }
+        isPressingDialogKey = true
+        defer { isPressingDialogKey = false }
+        let presses = key == .esc ? SendGate.maxEscapes : 1
+        guard var before = await readDialogScreen() else { error = "Couldn't read the screen."; return }
+        for _ in 0..<presses {
+            guard before.open else { return }
+            // Bound like a queue key: not blocked by the store or a fresh `terminal.get`, and the status (state and
+            // `status_ms`) unchanged since the read. An approval picker can replace the dialog between the two.
+            guard before.live != nil else { error = "Couldn't check the Mac."; return }
+            syncAgent()
+            let now = try? await composer.status(terminalID)
+            guard !isBlocked, let now, let read = before.live, now.canPress(since: read) else {
+                if now?.isBlocked == true || isBlocked, dialog != nil { dialog = nil }
+                error = now == nil ? "Couldn't check the Mac." : "Claude's status changed."
+                return
+            }
+            do { try await composer.keys(terminalID, [key.hcName]) } catch {
+                if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(key.spokenName)." }
+                return
+            }
+            var after: DialogRead?
+            for _ in 0..<SendGate.changeChecks {
+                do { try await composer.pause(SendGate.changePoll) } catch { return }
+                if let read = await readDialogScreen(), read.text != before.text { after = read; break }
+            }
+            guard let after else {
+                // Nothing changed: the key may still be waiting in hc. Don't add another; show what is open.
+                if dialog != nil { dialogShown += 1 }
+                return
+            }
+            before = after
+        }
+    }
+
+    /// After a `/` send: a dialog opens a moment later and writes no transcript record, so its bubble goes.
+    /// Only `token`'s bubble: another pending slash send may still be on its way.
+    private func followUpSlash(token: UUID) async {
+        guard let composer = deps.composer, deps.screen != nil else { return }
+        for wait in SendGate.slashChecks {
+            do { try await composer.pause(wait) } catch { return }
+            if Task.isCancelled { return }
+            // The window stays open: the dialog may only open after these reads.
+            if await readDialog(endsSlashWindow: false) == true {
+                pending.removeAll { $0.token == token }
+                dialogShown += 1
+                return
+            }
+        }
     }
 
     private func syncBlockedPrompt() {
@@ -302,6 +560,7 @@ final class ChatModel {
     }
 
     func clearAnswerNote() { answerNote = nil }
+    func clearQueueNote() { queueNote = nil }
 
     /// True when the session's transcript was read and published.
     @discardableResult
@@ -362,7 +621,8 @@ final class ChatModel {
             if newUsage != usage { usage = newUsage }
             phase = .loaded
             resolvePending()
-            error = nil
+            // While the Mac's input may hold text, the warning stays (another read's error doesn't).
+            error = macInputSuspect ? Self.checkMacInput : nil
             await startBackfillIfNeeded()
             return true
         } catch is CancellationError {
@@ -398,7 +658,7 @@ final class ChatModel {
         var claimed = Set<String>()
         var remaining: [Pending] = []
         for p in pending {
-            let match = userRecords().first { $0.text == p.text && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
+            let match = userRecords().first { (p.paths.isEmpty ? $0.text == p.sent : AttachmentMessage.matches(sent: p.sent, paths: p.paths, record: $0.text)) && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
             if let match { claimed.insert(match.id) } else { remaining.append(p) }
         }
         for i in remaining.indices { remaining[i].baseline.formUnion(claimed) }
@@ -479,24 +739,358 @@ final class ChatModel {
         }
     }
 
+    func attach(_ a: ComposerAttachment) {
+        guard attachments.count < ImageUploadPolicy.maxImages else { return }
+        attachments.append(a)
+    }
+
+    func removeAttachment(_ id: UUID) { attachments.removeAll { $0.id == id } }
+
+    /// Encodes off the main actor, then attaches. Never touches the draft.
+    func addImage(_ original: Data) async {
+        guard attachments.count < ImageUploadPolicy.maxImages else { return }
+        switch await ImageAttachmentEncoder.make(from: original) {
+        case .success(let a): attach(a)
+        case .failure(.unreadable): error = "Couldn't read image."
+        case .failure(.tooLarge): error = "Image too large."
+        }
+    }
+
+    /// One order for every composer feature: resolve the text, guard, gate, snapshot, capture, upload, send, follow up.
     func send() async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let entry = Pending(text: text, baseline: Set(userRecords().map(\.id)))
-        pending.append(entry)
+        // Not while Edit or Send now works the Mac's input: hc would wait on (or merge into) what is there.
+        guard !isGating, !isQueueActionBusy else { return }
+        if suggestion != nil, suggestionIsStale { suggestion = nil }
+        // 1. Text: the trimmed draft; an empty one sends the visible suggestion.
+        func resolve() -> String {
+            let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            return typed.isEmpty && attachments.isEmpty ? (visibleSuggestion ?? "") : typed
+        }
+        // 2. Something to send.
+        guard !resolve().isEmpty || !attachments.isEmpty else { return }
+        // 3. Gate. A suggestion is sent only while the Mac's input still shows it.
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let confirming = typed.isEmpty && attachments.isEmpty ? visibleSuggestion : nil
+        guard await passesGate(confirming: confirming) else { return }
+        // Again after the read: the draft may have changed meanwhile.
+        let text = resolve()
+        guard !text.isEmpty || !attachments.isEmpty else { return }
+        // 4. Snapshot and clear.
+        let files = attachments
         draft = ""
+        attachments = []
+        suggestion = nil
+        suggestionTask?.cancel()
+        await deliver(text: text, files: files, mayQueue: true)
+    }
+
+    /// A send into an open dialog presses Enter there (it picks an option or changes a setting): the draft stays
+    /// and the sheet shows what is open. A failed read sends, unless a dialog is known or likely (a recent `/`
+    /// from here): then it is refused. After a queue action left text in the Mac's input, a send waits until
+    /// a read shows it empty (hc would wait on that draft, or merge into it).
+    private func passesGate(confirming suggestion: String? = nil) async -> Bool {
+        if suggestion != nil, deps.screen == nil { self.suggestion = nil; return false }
+        guard deps.screen != nil else { return true }
+        isGating = true
+        sendsInFlight += 1
+        defer { sendsInFlight -= 1; isGating = false }
+        if let suggestion {
+            // No keys unless the box still holds exactly it (a dialog, a typed line or a changed hint all drop it).
+            guard let text = await readScreen() else { error = "Couldn't check the Mac."; return false }
+            guard ClaudeScreen.parse(text).input == suggestion else { self.suggestion = nil; return false }
+        }
+        if macInputSuspect {
+            guard let text = await readScreen() else { error = "Couldn't check the Mac."; return false }
+            let input = ClaudeScreen.parse(text).input
+            // Claude's ghost (picked since the flag went up) is shown in an empty box.
+            let empty = input == "" || (input != nil && input == ghostSinceFlag)
+            if !empty, input?.isEmpty == false { error = "Mac input in use."; return false }
+            if empty { clearMacInputFlag() }
+        }
+        // A `/` just sent may be opening its dialog: wait for its look ("/model", then "hello" at once).
+        await slashFollowUp?.value
+        // false: send. true: a dialog is open. nil: unknown, and too likely to send blind.
+        var open: Bool? = false
+        if SendGate.shouldCheck(working: isWorking, blocked: isBlocked, dialogKnown: dialog != nil, recentSlash: recentSlash) {
+            let failClosed = SendGate.failsClosed(dialogKnown: dialog != nil, recentSlash: recentSlash)
+            open = await readDialog() ?? (failClosed ? nil : false)
+        }
+        if open == true { dialogShown += 1; return false }
+        if open == nil { error = "Couldn't check the Mac."; return false }
+        return true
+    }
+
+    /// Steps 5-9 of `send`, for text and pictures already taken from the composer. On failure they go back to the
+    /// draft: ahead of anything typed since when `merging` (Send now's withdrawn message), else only into an empty one.
+    private func deliver(text: String, files: [ComposerAttachment], mayQueue: Bool, merging: Bool = false) async {
+        let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)))
+        pending.append(entry)
+        func putBack() {
+            pending.removeAll { $0.token == entry.token }
+            if draft.isEmpty { draft = text } else if merging { draft = QueueEdit.merge(queued: text, draft: draft) }
+            attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
+        }
+        // 5. Queued or not, by the status before the send: an idle send turns the terminal working during the await.
+        let wasWorking = isWorking
         sendsInFlight += 1
         defer { sendsInFlight -= 1 }
         do {
-            try await deps.send(terminalID, text)
+            // 6. Upload.
+            var paths: [String] = []
+            if !files.isEmpty {
+                guard let composer = deps.composer else { throw ActionError.unavailable }
+                for f in files { paths.append(try await composer.put(terminalID, f.name, f.data)) }
+            }
+            // 7-8. Send, matching the record by the full message.
+            let sent = AttachmentMessage.compose(text: text, paths: paths)
+            if let i = pending.firstIndex(where: { $0.token == entry.token }) {
+                pending[i].paths = paths
+                pending[i].sent = sent
+            }
+            if text.hasPrefix("/") { lastSlashSendAt = .now }
+            let started = try await deps.send(terminalID, sent)
             error = nil
+            // Still in a turn (working, or blocked mid-turn) when it returned: Claude Code queued it.
+            if mayQueue, wasWorking, isWorking || isBlocked, let i = pending.firstIndex(where: { $0.token == entry.token }) {
+                pending[i].queued = true
+            }
+            if text.hasPrefix("/") {
+                // 9. A slash command may open a dialog a moment later: look for it, once per send.
+                slashFollowUp?.cancel()
+                let token = entry.token
+                slashFollowUp = Task { [weak self] in await self?.followUpSlash(token: token) }
+            } else if started == false, deps.screen != nil, await readDialog() == true {
+                // After-the-fact damage limiting, not a guard: by now hc has pressed Enter in the dialog, which may
+                // have picked an option or changed a setting. The gate above is what prevents that.
+                // Claude didn't start, and a dialog is open: it took the text, so nothing reached Claude. Put it back.
+                putBack()
+                dialogShown += 1
+            }
         } catch {
-            pending.removeAll { $0.token == entry.token }
-            draft = text
+            // Keep anything typed or attached while the send was in flight.
+            putBack()
             if !(error is CancellationError) {
                 self.error = (error as? ActionError)?.message ?? "Couldn't send."
             }
         }
+    }
+
+    // MARK: Queue
+
+    /// A read a key press is bound to: the live status (`terminal.get`), then the screen.
+    private struct QueueRead { let screen: ClaudeScreen; let live: LiveStatus }
+
+    private func queueRead(_ c: ComposerDeps) async throws -> QueueRead? {
+        let live = try await c.status(terminalID)
+        guard let text = await readScreen() else { return nil }
+        return QueueRead(screen: ClaudeScreen.parse(text), live: live)
+    }
+
+    /// Right before a key (or the interrupt): not blocked by the store or a fresh `terminal.get`, and the status
+    /// (state and `status_ms`) unchanged since `read`, like an approval is bound to its prompt.
+    private func mayPress(after read: QueueRead, _ c: ComposerDeps) async throws -> Bool {
+        syncAgent()
+        guard !isBlocked else { return false }
+        let now = try await c.status(terminalID)
+        return now.canPress(since: read.live)
+    }
+
+    /// A queue action failed after Up: what it pulled may be in the Mac's input, or still queued. The bubbles stay
+    /// (a delivered one resolves from its record) without buttons, and sends wait for an empty input.
+    private func failedAfterUp() {
+        for i in pending.indices { pending[i].queued = false }
+        flagMacInput()
+    }
+
+    /// What may be in the Mac's input now: say so, and hold sends until a read shows it empty.
+    private func flagMacInput() {
+        error = Self.checkMacInput
+        macInputSuspect = true
+        ghostSinceFlag = nil
+    }
+
+    /// The Mac's input is known empty again: sends go, and the warning goes with the flag.
+    private func clearMacInputFlag() {
+        macInputSuspect = false
+        ghostSinceFlag = nil
+        if error == Self.checkMacInput || error == "Mac input in use." { error = nil }
+    }
+
+    private enum Withdrawal {
+        /// The phone's queued messages are out of Claude Code's queue (and, when `cleared`, out of its input).
+        case withdrawn(entries: [Pending], cleared: Bool)
+        /// Nothing to go on with: refused, already sent, or an error was shown.
+        case handled
+    }
+
+    /// Pulls the phone's queued messages back out of Claude Code with Up, for Edit and Send now.
+    /// 1. A fresh read shows a queue (none of it the Mac's own), an empty input, and not blocked; Up, bound to it.
+    /// 2. Read until the input fills. Its text must be the queued messages; Up recalls history when the queue
+    ///    was already taken, so the transcript is re-read for them (`QueueEdit.deliveryChecks`) before believing it.
+    /// 3. Clear the input, only when its text is ours (the queue, or the history Up recalled).
+    private func withdraw(_ c: ComposerDeps, action: String) async throws -> Withdrawal {
+        guard let before = try await queueRead(c) else { error = "Couldn't read the screen."; return .handled }
+        syncAgent()
+        let entries = pending.filter(\.queued)
+        guard !isBlocked, !before.live.isBlocked, QueueEdit.canStart(working: isWorking, screen: before.screen) else {
+            await refuse(before.screen, action: action)
+            return .handled
+        }
+        if QueueEdit.queuedOnMacToo(screen: before.screen, phoneQueued: entries.count) { error = "Queued on the Mac too."; return .handled }
+        guard try await mayPress(after: before, c) else { error = "Claude's status changed."; return .handled }
+        upSent = true                                           // before the call: it may land and still throw
+        try await c.keys(terminalID, ["up"])
+        // hc presses after ~3 s of quiet: read until the input fills.
+        var after: QueueRead?
+        for _ in 0..<QueueEdit.maxReads {
+            try await c.pause(QueueEdit.readInterval)
+            syncAgent()
+            if isBlocked { break }
+            guard let r = try await queueRead(c) else { continue }
+            guard let input = r.screen.input else { break }     // a prompt or dialog: no more keys
+            if !input.isEmpty { after = r; break }
+        }
+        // Up may still be waiting in hc, or its text is behind a prompt: no keys now.
+        guard let after, let input = after.screen.input, !isBlocked else { flagMacInput(); return .handled }
+        switch QueueEdit.classify(input: input, queued: entries.map(\.sent), history: userRecords().last?.text) {
+        case .nothing, .unknown:
+            flagMacInput()                                          // not ours to clear
+            return .handled
+        case .history:
+            if !(try await clearMacInput(c, shown: input)) { flagMacInput() }
+            for i in pending.indices { pending[i].queued = false }
+            queueNote = "Already sent"
+            return .handled
+        case .queue:
+            // The same text is also what Up recalls once the queue was taken: look for it in the transcript.
+            var delivered = false
+            for check in 0..<QueueEdit.deliveryChecks {
+                await refresh()
+                if entries.contains(where: { e in !pending.contains { $0.token == e.token } }) { delivered = true; break }
+                if check < QueueEdit.deliveryChecks - 1 { try await c.pause(QueueEdit.deliveryInterval) }
+            }
+            let cleared = try await clearMacInput(c, shown: input)
+            if delivered {
+                if !cleared { flagMacInput() }
+                for i in pending.indices { pending[i].queued = false }
+                queueNote = "Sent"
+                return .handled
+            }
+            return .withdrawn(entries: entries, cleared: cleared)
+        }
+    }
+
+    /// The withdrawn messages back in the composer: their typed text ahead of the draft, their pictures ahead of
+    /// the attached ones (at most `ImageUploadPolicy.maxImages`).
+    private func restoreToDraft(_ entries: [Pending]) {
+        let tokens = Set(entries.map(\.token))
+        pending.removeAll { tokens.contains($0.token) }
+        let text = entries.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+        if !text.isEmpty { draft = QueueEdit.merge(queued: text, draft: draft) }
+        attachments = Array((entries.flatMap(\.files) + attachments).prefix(ImageUploadPolicy.maxImages))
+        focusTick += 1
+    }
+
+    /// Pulls the queued messages back into the draft (ahead of what is typed), leaving the Mac's input empty.
+    func editQueued() async {
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
+        syncAgent()
+        guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
+        isQueueActionBusy = true
+        upSent = false
+        defer { isQueueActionBusy = false }
+        do {
+            guard case .withdrawn(let entries, let cleared) = try await withdraw(c, action: "Couldn't edit.") else { return }
+            restoreToDraft(entries)
+            if !cleared { flagMacInput() }
+        } catch {
+            if upSent { failedAfterUp() }
+            else if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't edit." }
+        }
+    }
+
+    /// Withdraws the queued messages (as Edit), interrupts the turn the way Stop does, then sends them as a new
+    /// message through the usual gate. No ctrl+enter: on an approval picker it would approve. The view confirms first.
+    func sendQueuedNow() async {
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
+        syncAgent()
+        guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
+        isQueueActionBusy = true
+        upSent = false
+        defer { isQueueActionBusy = false }
+        var withdrawn: [Pending] = []
+        do {
+            guard case .withdrawn(let entries, let cleared) = try await withdraw(c, action: "Couldn't send now.") else { return }
+            withdrawn = entries
+            guard cleared else { restoreToDraft(entries); flagMacInput(); return }
+            // The interrupt is bound like a key: to a read showing the input empty and the status unchanged.
+            guard let r = try await queueRead(c), r.screen.input == "", try await mayPress(after: r, c) else {
+                restoreToDraft(entries)
+                error = "Claude's status changed."
+                return
+            }
+            let outcome = try await deps.stop(terminalID)
+            let live = try await c.status(terminalID)
+            guard outcome == "stopped" || AgentStatus(state: live.state ?? "").phase != .working else {
+                restoreToDraft(entries)
+                error = "Couldn't interrupt."
+                return
+            }
+            withdrawn = []
+            let tokens = Set(entries.map(\.token))
+            pending.removeAll { tokens.contains($0.token) }
+            await refresh()
+            let text = entries.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+            let files = Array(entries.flatMap(\.files).prefix(ImageUploadPolicy.maxImages))
+            guard await passesGate() else {
+                draft = QueueEdit.merge(queued: text, draft: draft)
+                attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
+                return
+            }
+            await deliver(text: text, files: files, mayQueue: false, merging: true)
+        } catch {
+            // Withdrawn but not sent: keep the words. Before that, Up's text may be in the Mac's input.
+            if !withdrawn.isEmpty { restoreToDraft(withdrawn) }
+            if upSent, withdrawn.isEmpty { failedAfterUp() }
+            else if upSent { flagMacInput() }
+            else if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't send now." }
+        }
+    }
+
+    /// Why a queue action didn't start: Mac text, no queue (already taken: ruling 21), or no input box.
+    private func refuse(_ screen: ClaudeScreen, action: String) async {
+        if screen.input?.isEmpty == false {
+            error = "Mac input in use."
+        } else if screen.input != nil, !screen.hasQueue {
+            await refresh()                                     // the bubble resolves once its record is read
+            queueNote = "Already sent"
+        } else if !isBlocked {
+            error = action
+        }
+    }
+
+    /// Clears the Mac's input, which last read as `shown`. Each round: a fresh read must show the input box (on
+    /// the first, still `shown`), then `ctrl+u` twice per line in one call, bound to that read, then reads until
+    /// the screen changes. At most `QueueEdit.maxClears` rounds. False when it couldn't confirm an empty input.
+    private func clearMacInput(_ c: ComposerDeps, shown: String) async throws -> Bool {
+        var read = try await queueRead(c)
+        for round in 0..<QueueEdit.maxClears {
+            guard let r = read, let input = r.screen.input else { return false }
+            if input.isEmpty { return true }
+            if round == 0, input != shown { return false }        // changed under us: not ours to clear
+            guard try await mayPress(after: r, c) else { return false }
+            try await c.keys(terminalID, QueueEdit.clearKeys(for: input))
+            var next: QueueRead?
+            for _ in 0..<QueueEdit.maxReads {
+                try await c.pause(QueueEdit.readInterval)
+                guard let n = try await queueRead(c) else { continue }
+                guard n.screen.input != nil else { return false }  // a prompt or dialog: stop
+                if n.screen.input != input { next = n; break }
+            }
+            guard let next else { return false }                  // the press may still be waiting in hc: no second
+            read = next
+        }
+        return read?.screen.input == ""
     }
 
     func stop() async {
@@ -574,6 +1168,10 @@ final class ChatModel {
         }
         // Leave before waiting, so the cancelled backfill can't see this run as active and start another.
         activeRuns -= 1
+        slashFollowUp?.cancel()
+        slashFollowUp = nil
+        suggestionTask?.cancel()
+        suggestionTask = nil
         statusTask?.cancel()
         statusTask = nil
         statusAgain = false
@@ -618,7 +1216,7 @@ final class ChatModel {
             updateSpaceID()
             let state = watched.agent
             let old = agent
-            if state != agent { agent = state }
+            setAgent(state)
             let newPrompt = watched.prompt != blockedPrompt
             if newPrompt { blockedPrompt = watched.prompt }
             if state.needsRefresh(since: old) || (newPrompt && watched.prompt != nil) {

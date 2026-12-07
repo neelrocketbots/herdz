@@ -11,6 +11,8 @@ struct ChatView: View {
     @State private var showApprove = false
     @State private var openFile: FileRef?
     @State private var showFooter = false
+    /// The sheet for a dialog open on the Mac (`/model`, `/config`, …).
+    @State private var showDialog = false
     @State private var openSubagentID: String?
     /// The delayed approve-sheet presentation after a file preview is closed for an approval.
     @State private var handoff: Task<Void, Never>?
@@ -74,15 +76,10 @@ struct ChatView: View {
                         ChatItemRow(item: item).id(item.id)
                             .onAppear { if userScrolled, item.id == rows.first?.id { model.topReached() } }
                     }
-                    ForEach(model.pendingItems, id: \.id) { pending in let text = pending.text
-                        // Same bubble as the user row it turns into, so the swap doesn't flash.
-                        HStack { Spacer(minLength: 40)
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
-                                Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Sending")
-                            }
-                        }
-                    }
+                    let pendingItems = model.pendingItems
+                    // Send now and Edit act on the whole queue: once, on the last queued bubble.
+                    let lastQueued = pendingItems.last(where: \.queued)?.id
+                    ForEach(pendingItems, id: \.id) { pending in PendingBubble(pending: pending, model: model, showsActions: pending.id == lastQueued) }
                     Color.clear.frame(height: 1).id("bottom")
                         // Checked over 32 pt reaching up into the last row, so a list a few points short of
                         // the end still counts as at the bottom.
@@ -194,6 +191,10 @@ struct ChatView: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-herdiePreviewFooter") { showFooter = true }
             if args.contains("-herdiePreviewSubagentChat") { openSubagentID = "a1" }
+            // `-herdiePreviewDialog`: the preview screen shows /cost's dialog (the chip); `-herdiePreviewDialogSheet` opens it.
+            if args.contains("-herdiePreviewDialog") {
+                Task { await model.checkForDialog(); if args.contains("-herdiePreviewDialogSheet") { showDialog = true } }
+            }
         }
         #endif
         .environment(\.githubRepo, model.githubRepo)
@@ -203,6 +204,9 @@ struct ChatView: View {
         .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
         .herdieLinks(openFile: OpenFileAction { openFile = $0 })
         .task(id: model.previewCwd) { await model.loadGitHubRepo() }
+        .task(id: model.previewCwd) { await model.loadCommands() }
+        // Typing `/` refreshes a stale list in the background; the cached one shows meanwhile.
+        .onChange(of: model.draft.hasPrefix("/")) { _, slash in if slash { Task { await model.loadCommands() } } }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
@@ -211,12 +215,21 @@ struct ChatView: View {
                         .padding(.vertical, 4)
                         .task(id: note.id) { try? await Task.sleep(for: .seconds(4)); guard !Task.isCancelled else { return }; model.clearAnswerNote() }
                 }
+                if let note = model.queueNote {
+                    Label(note, systemImage: "paperplane.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                        .task(id: note) { try? await Task.sleep(for: .seconds(3)); guard !Task.isCancelled else { return }; model.clearQueueNote() }
+                }
                 if model.isBlocked {
                     Button { showApprove = true } label: {
                         Label("Needs your approval", systemImage: "hand.raised.fill").font(.headline).frame(maxWidth: .infinity)
                             .foregroundStyle(Color(rgb: Palette.needsYouText))
                     }
                     .buttonStyle(.borderedProminent).tint(Color(rgb: Palette.needsYouFill)).padding(.horizontal, 12)
+                }
+                if model.dialog != nil, !model.isBlocked {
+                    DialogChip(open: { showDialog = true }, escape: { Task { await model.pressDialogKey(.esc) } },
+                               busy: model.isPressingDialogKey)
                 }
                 Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
@@ -263,30 +276,41 @@ struct ChatView: View {
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
+        // Edit put the queued text in the draft: carry on typing.
+        .onChange(of: model.focusTick) { _, _ in composerFocused = true }
         .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
         .sensoryFeedback(.success, trigger: model.answerNote?.id) { _, id in id != nil }
         .onChange(of: model.isBlocked) { _, blocked in
             // Every change supersedes a handoff still waiting.
             handoff?.cancel(); handoff = nil
             // Never pop the sheet under a typing thumb: the "Needs your approval" bar and the haptic say it instead.
-            if blocked, !typingAllowsPresent { return }
-            // An approval outranks a file preview: close the preview first, then present the sheet.
-            switch ApproveHandoff.decide(blocked: blocked, previewOpen: openFile != nil) {
+            // A prompt means no dialog is open: that sheet goes either way.
+            if blocked, !typingAllowsPresent { showDialog = false; return }
+            // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
+            switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
             case .present: showApprove = true
             case .dismiss: showApprove = false
             case .closePreviewThenPresent:
                 openFile = nil
+                showDialog = false
+                showFooter = false
                 handoff = Task {
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
                     // Only turns it on: the user may have opened the sheet themselves meanwhile.
-                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: openFile != nil), typingAllowsPresent { showApprove = true }
+                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent { showApprove = true }
                 }
             }
         }
+        // The model asks for the sheet when a send found a dialog, or a `/` command opened one.
+        .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
+        .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
         .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
     }
+
+    /// A sheet that would block the approve sheet's presentation.
+    private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter }
 
     private var typingAllowsPresent: Bool {
         ApprovalPresentation.autoPresents(composerFocused: composerFocused, focusLostAt: focusLostAt)
@@ -306,6 +330,46 @@ struct ChatView: View {
     /// Messages after the last one seen at the bottom.
     private var unseenCount: Int {
         ChatScroll.unseenCount(items: rows, lastSeenID: lastSeenID)
+    }
+}
+
+/// A send not yet in the transcript. Same bubble as the user row it turns into, so the swap doesn't flash.
+/// The last queued one has Send now and Edit in the row under it, beside the clock.
+struct PendingBubble: View {
+    let pending: ChatModel.PendingItem
+    @Bindable var model: ChatModel
+    /// The last queued bubble carries Send now and Edit (they act on the whole queue).
+    var showsActions = false
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 40)
+            VStack(alignment: .trailing, spacing: 2) {
+                if !pending.text.isEmpty {
+                    Text(pending.text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                }
+                HStack(spacing: 4) {
+                    if pending.queued && showsActions { QueuedActions(model: model) }
+                    HStack(spacing: 4) {
+                        if pending.images > 0 {
+                            Image(systemName: "photo")
+                            Text("\(pending.images)").accessibilityHidden(true)
+                        }
+                        if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(label)
+                }
+            }
+        }
+    }
+
+    private var busy: Bool { pending.queued && model.isQueueActionBusy }
+
+    private var label: String {
+        let state = pending.queued ? (busy ? "Working" : "Queued") : "Sending"
+        return pending.images > 0 ? "\(state), \(pending.images) \(pending.images == 1 ? "image" : "images")" : state
     }
 }
 

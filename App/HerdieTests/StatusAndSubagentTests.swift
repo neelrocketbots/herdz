@@ -56,7 +56,7 @@ private func model(_ src: MemorySource, runner: StatusRunner, state: String = "b
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: terminalJSON(state: state))])
     let deps = ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, _ in }, stop: { _ in "" },
+        source: src, send: { _, _ in nil }, stop: { _ in "" },
         approve: { _, _, expected, pending in
             // Like AgentActions with a live prompt that still matches the one shown.
             capture?.expected = .some(expected.toolUseID)
@@ -198,7 +198,7 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
     let capture = Capture()
     let deps = ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, _ in }, stop: { _ in "" },
+        source: src, send: { _, _ in nil }, stop: { _ in "" },
         approve: { _, _, expected, pending in
             capture.expected = .some(expected.toolUseID)
             capture.recheck = .some(try await pending(expected.prompt ?? PromptStamp(statusMs: nil, msg: nil)))
@@ -342,7 +342,7 @@ private func liveModel(_ live: PromptStamp,
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: json)])
     let deps = ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, _ in }, stop: { _ in "" },
+        source: src, send: { _, _ in nil }, stop: { _ in "" },
         approve: fake ?? { t, d, expected, pending in try await actions.approve(terminal: t, decision: d, expected: expected, currentPending: pending) },
         runner: runner)
     let m = ChatModel(terminalID: "t1", store: store, deps: deps)
