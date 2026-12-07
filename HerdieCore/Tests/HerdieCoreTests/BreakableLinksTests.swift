@@ -51,3 +51,21 @@ private let z = "\u{200B}"
     #expect(runs[0].0.contains(z))
     #expect(String(a.characters).replacingOccurrences(of: z, with: "") == "open https://github.com/owner/repo/pull/12 now")
 }
+
+@Test func parenthesisedURLKeepsItsClosingParen() {
+    let wiki = BreakableLinks.rewrite("Read https://en.wikipedia.org/wiki/Foo_(bar) ok")
+    #expect(wiki.contains("](<https://en.wikipedia.org/wiki/Foo_(bar)>) ok"))
+    let wrapped = BreakableLinks.rewrite("(see https://x.com/a/b/c/d/e)")
+    #expect(wrapped.hasPrefix("(see ["))
+    #expect(wrapped.hasSuffix("](<https://x.com/a/b/c/d/e>))"))
+}
+
+@Test func codeSpansNeverGetZeroWidthSpaces() {
+    let linked = "[`App/Herdie/Chat/ChatView.swift:42`](herdie-file:App/Herdie/Chat/ChatView.swift)"
+    #expect(BreakableLinks.rewrite(linked) == linked)
+    let span = "see `App/Herdie/Chat/ChatView.swift:42` and `[a long link text here](https://example.com/x)`"
+    #expect(!BreakableLinks.rewrite(span).contains(z))
+    // Prose link text and bare URLs still wrap.
+    #expect(BreakableLinks.rewrite("[App/Herdie/Chat/ChatView.swift](herdie-file:x)").contains(z))
+    #expect(BreakableLinks.rewrite("go https://github.com/owner/repo/pull/12").contains(z))
+}

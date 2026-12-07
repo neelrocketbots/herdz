@@ -2,7 +2,7 @@ import Foundation
 
 /// Long URLs and paths have no spaces, so a line can only break before them: the link jumps to the next
 /// line and leaves a gap. A zero-width space after `/ . ? & = - _ # :` lets the text wrap inside the link.
-/// Only the shown text changes; the link target stays the same.
+/// Only the shown text changes; the link target stays the same. Code spans are never touched.
 public enum BreakableLinks {
     static let zwsp: Character = "\u{200B}"
     static let breakAfter: Set<Character> = ["/", ".", "?", "&", "=", "-", "_", "#", ":", ","]
@@ -55,8 +55,10 @@ public enum BreakableLinks {
         var edits: [(NSRange, String)] = []
         let links = link.matches(in: line, range: all)
         let codes = codeSpan.matches(in: line, range: all).map(\.range)
-        for m in links {
+        for m in links where !codes.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) {
             let text = ns.substring(with: m.range(at: 1))
+            // Code spans are what people copy: no invisible characters in them.
+            guard !text.contains("`") else { continue }
             let shown = breakable(text)
             if shown != text { edits.append((m.range(at: 1), shown)) }
         }
@@ -64,7 +66,13 @@ public enum BreakableLinks {
         for m in bare.matches(in: line, range: all) where !taken.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) {
             var url = ns.substring(with: m.range)
             // Like GFM autolinks: trailing punctuation belongs to the sentence.
-            while let last = url.last, ".,;:!?'\")*_~".contains(last) { url.removeLast() }
+            // A `)` belongs to the URL when it closes a `(` inside it.
+            while let last = url.last {
+                if last == ")" {
+                    guard url.filter({ $0 == ")" }).count > url.filter({ $0 == "(" }).count else { break }
+                } else if !".,;:!?'\"*_~".contains(last) { break }
+                url.removeLast()
+            }
             guard url.count >= minLength else { continue }
             let range = NSRange(location: m.range.location, length: (url as NSString).length)
             edits.append((range, "[\(escape(breakable(url)))](<\(url)>)"))
