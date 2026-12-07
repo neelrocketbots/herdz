@@ -101,6 +101,21 @@ private final class CatalogRunner: CommandRunner, Sendable {
     #expect(await catalog.load(configDir: "/c", cwd: "/r") == good)
 }
 
+/// A dead link doesn't run `machine.exec` on every "/": a failure waits out the TTL like a success.
+@Test func failedLoadIsNotRetriedUntilTheTTLPasses() async {
+    let runner = CatalogRunner()
+    runner.fail.withLock { $0 = true }
+    let clock = Mutex(ContinuousClock.now)
+    let catalog = SlashCatalog(runner: runner, now: { clock.withLock { $0 } })
+    #expect(await catalog.load(configDir: "/c", cwd: "/r") == BuiltinCommands.all)
+    #expect(await catalog.load(configDir: "/c", cwd: "/r") == BuiltinCommands.all)
+    #expect(runner.calls.withLock { $0 } == 1)
+    clock.withLock { $0 = $0.advanced(by: .seconds(301)) }
+    runner.fail.withLock { $0 = false }
+    #expect(await catalog.load(configDir: "/c", cwd: "/r").contains { $0.name == "top" })
+    #expect(runner.calls.withLock { $0 } == 3)
+}
+
 @Test func offlineFirstLoadStillHasBuiltins() async {
     let runner = CatalogRunner()
     runner.fail.withLock { $0 = true }

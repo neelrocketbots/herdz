@@ -47,6 +47,8 @@ public actor SlashCatalog {
     private struct Key: Hashable { let configDir: String; let cwd: String }
     private var cache: [Key: (commands: [SlashCommand], at: ContinuousClock.Instant)] = [:]
     private var inFlight: [Key: Task<[SlashCommand]?, Never>] = [:]
+    /// When a read last failed: no new read until `ttl` has passed (a dead link must not exec on every "/").
+    private var failedAt: [Key: ContinuousClock.Instant] = [:]
     private let runner: any CommandRunner
     private let now: @Sendable () -> ContinuousClock.Instant
 
@@ -60,11 +62,13 @@ public actor SlashCatalog {
     public func load(configDir: String, cwd: String) async -> [SlashCommand] {
         let key = Key(configDir: configDir, cwd: cwd)
         if let hit = cache[key], now() - hit.at < Self.ttl { return hit.commands }
+        if let failed = failedAt[key], now() - failed < Self.ttl { return cache[key]?.commands ?? BuiltinCommands.all }
         let task = inFlight[key] ?? Task { [runner] in await Self.read(runner: runner, configDir: configDir, cwd: cwd) }
         inFlight[key] = task
         let fresh = await task.value
         inFlight[key] = nil
-        if let fresh { cache[key] = (fresh, now()); return fresh }
+        if let fresh { cache[key] = (fresh, now()); failedAt[key] = nil; return fresh }
+        failedAt[key] = now()
         return cache[key]?.commands ?? BuiltinCommands.all
     }
 
