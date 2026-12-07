@@ -86,6 +86,7 @@ final class AppModel {
 
     func startConnection() {
         guard connection == nil, let mac = configs.current else { return }
+        chatModels.removeAll()
         let c = ConnectionController(store: store, makeOpener: opener(for: mac), mapError: SSHErrorMapping.map)
         connection = c
         c.connect()
@@ -113,24 +114,24 @@ final class AppModel {
     }
 
     private func chatDeps() -> ChatDeps {
-        let connection = connection
-        return ChatDeps(
-            locate: { pid in
-                guard let client = await connection?.requests else { return nil }
-                let dirs = await connection?.configDirs ?? []
+        // Read the connection when each call runs: a model made before connecting (or across a restart) stays live.
+        ChatDeps(
+            locate: { [weak self] pid in
+                guard let connection = await self?.connection, let client = await connection.requests else { return nil }
+                let dirs = await connection.configDirs
                 return try await SessionLocator(configDirs: dirs, files: HCFileReader(client: client)).locate(pid: pid)
             },
-            source: LiveTranscriptSource { await connection?.requests },
-            send: { t, text in try await Self.actions(connection).reply(terminal: t, text: text) },
-            stop: { t in try await Self.actions(connection).stop(terminal: t) },
-            approve: { t, d, id, pending in
-                try await Self.actions(connection).approve(terminal: t, decision: d, expectedToolUseID: id, currentPending: pending)
+            source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
+            send: { [weak self] t, text in try await Self.actions(self).reply(terminal: t, text: text) },
+            stop: { [weak self] t in try await Self.actions(self).stop(terminal: t) },
+            approve: { [weak self] t, d, id, pending in
+                try await Self.actions(self).approve(terminal: t, decision: d, expectedToolUseID: id, currentPending: pending)
             }
         )
     }
 
-    private static func actions(_ c: ConnectionController?) async throws -> AgentActions {
-        guard let client = await c?.requests else { throw ActionError.unavailable }
+    private static func actions(_ model: AppModel?) async throws -> AgentActions {
+        guard let client = await model?.connection?.requests else { throw ActionError.unavailable }
         return AgentActions(client: client)
     }
 

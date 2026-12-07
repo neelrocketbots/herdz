@@ -15,7 +15,15 @@ final class ChatModel {
     let terminalID: String
     private(set) var transcript = Transcript()
     private(set) var hasEarlier = false
-    private(set) var pendingSends: [String] = []
+    /// Texts sent but not yet seen as a new user record in the transcript.
+    var pendingSends: [String] { pending.map(\.text) }
+    private var pending: [Pending] = []
+    private struct Pending {
+        let token = UUID()
+        let text: String
+        /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
+        var baseline: Set<String>
+    }
     private(set) var error: String?
     var draft = ""
 
@@ -23,6 +31,7 @@ final class ChatModel {
     @ObservationIgnored private let deps: ChatDeps
     @ObservationIgnored private let reader: TranscriptReader
     @ObservationIgnored private var session: SessionRef?
+    @ObservationIgnored private var lastPid: Int32?
 
     init(terminalID: String, store: HerdrStore, deps: ChatDeps) {
         self.terminalID = terminalID; self.store = store; self.deps = deps
@@ -37,11 +46,20 @@ final class ChatModel {
         guard let pid = terminal?.foreground?.pid else { return }
         do {
             // Re-locate on every refresh: the session file can move (/clear).
-            if let ref = try await deps.locate(pid) { session = ref }
+            let located = try await deps.locate(pid)
+            if let located {
+                session = located
+            } else if pid != lastPid {
+                // A new process with no session of its own: don't show the old process's conversation.
+                session = nil
+                transcript = Transcript()
+                hasEarlier = false
+            }
+            lastPid = pid
             guard let session else { return }
             transcript = try await reader.refresh(session: session)
             hasEarlier = await reader.hasEarlier
-            pendingSends.removeAll { transcript.contains(userText: $0) }
+            resolvePending()
             error = nil
         } catch is CancellationError {
         } catch {
@@ -49,20 +67,47 @@ final class ChatModel {
         }
     }
 
+    /// Pairs each pending send with a distinct user record that appeared after it was sent.
+    private func resolvePending() {
+        var claimed = Set<String>()
+        var remaining: [Pending] = []
+        for p in pending {
+            let match = userRecords().first { $0.text == p.text && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
+            if let match { claimed.insert(match.id) } else { remaining.append(p) }
+        }
+        for i in remaining.indices { remaining[i].baseline.formUnion(claimed) }
+        pending = remaining
+    }
+
+    private func userRecords() -> [(id: String, text: String)] {
+        transcript.items.compactMap { if case .user(let id, let text, _) = $0 { (id, text) } else { nil } }
+    }
+
     func loadEarlier() async {
-        do { transcript = try await reader.loadEarlier(); hasEarlier = await reader.hasEarlier } catch {}
+        let before = Set(userRecords().map(\.id))
+        do {
+            transcript = try await reader.loadEarlier()
+            hasEarlier = await reader.hasEarlier
+            // Older records revealed by paging are not new sends.
+            let added = Set(userRecords().map(\.id)).subtracting(before)
+            for i in pending.indices { pending[i].baseline.formUnion(added) }
+        } catch is CancellationError {
+        } catch {
+            self.error = (error as? ActionError)?.message ?? "Couldn't load earlier messages."
+        }
     }
 
     func send() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        pendingSends.append(text)
+        let entry = Pending(text: text, baseline: Set(userRecords().map(\.id)))
+        pending.append(entry)
         draft = ""
         do {
             try await deps.send(terminalID, text)
             error = nil
         } catch {
-            pendingSends.removeAll { $0 == text }
+            pending.removeAll { $0.token == entry.token }
             draft = text
             if !(error is CancellationError) {
                 self.error = (error as? ActionError)?.message ?? "Couldn't send."
