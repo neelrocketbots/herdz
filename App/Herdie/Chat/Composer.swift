@@ -8,7 +8,7 @@ struct Composer: View {
     var isOnline = true
     var body: some View {
         VStack(spacing: 6) {
-            if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange) }
+            if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange) }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
                     .lineLimit(1...6).padding(10).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))

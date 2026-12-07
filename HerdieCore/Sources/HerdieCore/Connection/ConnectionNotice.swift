@@ -18,9 +18,9 @@ public struct ConnectionNotice: Equatable, Sendable {
         case .connected, .idle:
             return nil
         case .connecting, .none:
-            return includeConnecting ? ConnectionNotice(title: "Connecting to your Mac…", detail: nil, offersRetry: false) : nil
+            return includeConnecting ? ConnectionNotice(title: "Connecting…", detail: nil, offersRetry: false) : nil
         case .reconnecting(_, let lastError):
-            return ConnectionNotice(title: "Reconnecting…", detail: lastError?.message, offersRetry: true)
+            return ConnectionNotice(title: "Offline. Reconnecting…", detail: lastError?.message, offersRetry: true)
         case .failed(let error):
             return includeFailure ? ConnectionNotice(title: "Not connected", detail: error.message, offersRetry: false) : nil
         }

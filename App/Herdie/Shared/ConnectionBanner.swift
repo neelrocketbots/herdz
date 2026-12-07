@@ -10,7 +10,7 @@ struct ConnectionBanner: View {
     var body: some View {
         if let notice {
             HStack(spacing: 10) {
-                Image(systemName: "wifi.slash").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                Image(systemName: "wifi.exclamationmark").font(.caption.weight(.semibold)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(notice.title).font(.caption.weight(.semibold))
                     // The mapped copy ("Can't reach Mac. Is Tailscale on?", …), verbatim.
@@ -21,7 +21,7 @@ struct ConnectionBanner: View {
                 Spacer(minLength: 8)
                 if notice.offersRetry {
                     Button(action: retry) {
-                        Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 28)
+                        Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 44).contentShape(.rect).padding(.vertical, -8)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Retry now")
