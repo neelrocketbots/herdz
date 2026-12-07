@@ -156,3 +156,72 @@ private final class ModelBox: @unchecked Sendable { var model: ChatModel?; var s
     model.markStalePending(now: t0 + .seconds(71))
     #expect(model.pendingItems.first?.stale == true)
 }
+
+/// A retry is busy from its first read to its send: keys, sends and other retries wait, or the key's recalled
+/// line (Up) would merge into the retried message.
+@MainActor @Test func aRetryHoldsKeysSendsAndOtherRetries() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let sent = Mutex<[String]>([])
+    let (model, src, _, store) = try composerModelWithTranscript(mac: mac, send: { _, text in sent.withLock { $0.append(text) } })
+    // Idle since 5, here and on the Mac: a key may go (as the last press shows).
+    store.applySnapshot(seq: 500, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status_ms":5,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    mac.live.withLock { $0 = LiveStatus(state: "idle", statusMs: 5) }
+    model.syncAgent()
+    model.draft = "one"
+    await model.send()
+    model.draft = "two"
+    await model.send()
+    model.markStalePending(now: .now + .seconds(31))
+    let ids = model.pendingItems.map(\.id)
+    try #require(ids.count == 2)
+    src.delay.withLock { $0 = .milliseconds(300) }
+    let retry = Task { await model.retryPending(ids[0]) }
+    for _ in 0..<200 where model.retrying.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(!model.retrying.isEmpty)
+    #expect(!model.canPressKey)
+    #expect(!model.canActOnStale(ids[1]))
+    await model.pressKey(KeyCombo(.up))
+    model.draft = "three"
+    await model.send()
+    await model.retryPending(ids[1])
+    await retry.value
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(sent.withLock { $0 } == ["one", "two", "one"])
+    #expect(model.draft == "three")
+    await model.pressKey(KeyCombo(.up))
+    #expect(mac.keys.withLock { $0 }.count == 1)
+}
+
+/// A retry whose send fails keeps its bubble (stale, with Retry), whatever the draft holds by then.
+@MainActor @Test func aFailedRetryKeepsItsBubble() async throws {
+    let calls = Mutex(0)
+    let model = try composerModel(mac: FakeMac([claudeScreen("")]), send: { _, _ in
+        if calls.withLock({ $0 += 1; return $0 }) > 1 { throw ActionError.offline }
+    })
+    model.draft = "hello world"
+    await model.send()
+    model.markStalePending(now: .now + .seconds(31))
+    let id = try #require(model.pendingItems.first?.id)
+    model.draft = "typed since"
+    await model.retryPending(id)
+    #expect(calls.withLock { $0 } == 2)
+    #expect(model.draft == "typed since")
+    #expect(model.pendingItems.map(\.text) == ["hello world"])
+    #expect(model.pendingItems.first?.stale == true)
+}
+
+/// The same with an empty draft: the bubble stays rather than the text moving into the composer.
+@MainActor @Test func aFailedRetryWithAnEmptyDraftKeepsItsBubble() async throws {
+    let calls = Mutex(0)
+    let model = try composerModel(mac: FakeMac([claudeScreen("")]), send: { _, _ in
+        if calls.withLock({ $0 += 1; return $0 }) > 1 { throw ActionError.offline }
+    })
+    model.draft = "hello world"
+    await model.send()
+    model.markStalePending(now: .now + .seconds(31))
+    let id = try #require(model.pendingItems.first?.id)
+    await model.retryPending(id)
+    #expect(model.draft == "")
+    #expect(model.pendingItems.map(\.text) == ["hello world"])
+    #expect(model.pendingItems.first?.stale == true)
+}
