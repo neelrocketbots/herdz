@@ -81,7 +81,7 @@ enum SubagentPreviewData {
         ])
         let session = SessionRef(configDir: "/preview", sessionID: "s1", cwd: "/r", transcriptPath: mainPath, updatedAt: nil)
         let deps = ChatDeps(
-            locate: { _ in session }, source: Source(), send: { _, _ in }, stop: { _ in "" }, approve: { _, _, expected, pending in _ = try await pending(expected.prompt ?? PromptStamp(statusMs: nil, msg: nil)) },
+            locate: { _ in session }, source: Source(), send: { _, _ in nil }, stop: { _ in "" }, approve: { _, _, expected, pending in _ = try await pending(expected.prompt ?? PromptStamp(statusMs: nil, msg: nil)) },
             runner: Runner(), screen: { _ in footer })
         return ChatModel(terminalID: "t1", store: store, deps: deps)
     }

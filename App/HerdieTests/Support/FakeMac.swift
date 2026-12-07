@@ -51,7 +51,7 @@ let composerT1JSON = #"{"address":"t1","state":"live","turn":1,"status":{"state"
 /// A chat model on the usual test deps (session `/r`, config dir `/c`) plus the composer deps.
 @MainActor func composerModelWithTranscript(
     composer: ComposerDeps?, screen: (@Sendable (String) async throws -> String)? = nil, working: Bool = false,
-    send: (@Sendable (String, String) async throws -> Void)? = nil
+    send: (@Sendable (String, String) async throws -> Void)? = nil, started: Bool? = nil
 ) throws -> (model: ChatModel, src: MemorySource, path: String, store: HerdrStore) {
     let src = MemorySource()
     let path = "/c/projects/-r/s1.jsonl"
@@ -62,7 +62,8 @@ let composerT1JSON = #"{"address":"t1","state":"live","turn":1,"status":{"state"
     var deps = ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
         source: src,
-        send: send ?? { _, _ in },
+        // hc's `started` for every send (nil: can't tell).
+        send: { t, text in try await send?(t, text); return started },
         stop: { _ in "stopped" },
         approve: { _, _, _, _ in }
     )
@@ -73,25 +74,25 @@ let composerT1JSON = #"{"address":"t1","state":"live","turn":1,"status":{"state"
 
 @MainActor func composerModelWithTranscript(
     mac: FakeMac, catalog: SlashCatalog? = nil, working: Bool = false,
-    send: (@Sendable (String, String) async throws -> Void)? = nil
+    send: (@Sendable (String, String) async throws -> Void)? = nil, started: Bool? = nil
 ) throws -> (model: ChatModel, src: MemorySource, path: String) {
-    let r = try composerModelWithTranscript(composer: mac.deps(catalog: catalog), screen: mac.screen, working: working, send: send)
+    let r = try composerModelWithTranscript(composer: mac.deps(catalog: catalog), screen: mac.screen, working: working, send: send, started: started)
     return (r.model, r.src, r.path)
 }
 
 @MainActor func composerModelWithStore(
     mac: FakeMac, catalog: SlashCatalog? = nil, working: Bool = false,
-    send: (@Sendable (String, String) async throws -> Void)? = nil
+    send: (@Sendable (String, String) async throws -> Void)? = nil, started: Bool? = nil
 ) throws -> (ChatModel, HerdrStore) {
-    let r = try composerModelWithTranscript(composer: mac.deps(catalog: catalog), screen: mac.screen, working: working, send: send)
+    let r = try composerModelWithTranscript(composer: mac.deps(catalog: catalog), screen: mac.screen, working: working, send: send, started: started)
     return (r.model, r.store)
 }
 
 @MainActor func composerModel(
     mac: FakeMac, catalog: SlashCatalog? = nil, working: Bool = false,
-    send: (@Sendable (String, String) async throws -> Void)? = nil
+    send: (@Sendable (String, String) async throws -> Void)? = nil, started: Bool? = nil
 ) throws -> ChatModel {
-    try composerModelWithStore(mac: mac, catalog: catalog, working: working, send: send).0
+    try composerModelWithStore(mac: mac, catalog: catalog, working: working, send: send, started: started).0
 }
 
 @MainActor func composerModel(

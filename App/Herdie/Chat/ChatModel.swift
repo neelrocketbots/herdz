@@ -15,7 +15,9 @@ struct ComposerDeps: Sendable {
 struct ChatDeps: Sendable {
     var locate: @Sendable (Int32) async throws -> SessionRef?
     var source: any TranscriptSource
-    var send: @Sendable (String, String) async throws -> Void
+    /// Types the text and presses Enter. Returns hc's `started`: whether Claude went working within a few
+    /// seconds (nil when it can't tell). False after an idle send can mean a dialog took the text.
+    var send: @Sendable (String, String) async throws -> Bool?
     var stop: @Sendable (String) async throws -> String
     /// Terminal, decision, what the sheet showed, and the re-check: given the live prompt from `terminal.get`,
     /// the call it is for now (see `AgentActions.approve`).
@@ -111,6 +113,16 @@ final class ChatModel {
         let fresh = await catalog.load(configDir: configDir, cwd: ctx.cwd)
         if !Task.isCancelled, fresh != commands { commands = fresh }
     }
+    /// The dialog open in the terminal (`/model`, `/config`, …), as its screen lines; nil when none is known.
+    private(set) var dialog: [String]?
+    /// Bumped to ask the view to present the dialog sheet.
+    private(set) var dialogShown = 0
+    /// True while `pressDialogKey` runs; the sheet's keys wait for it.
+    private(set) var isPressingDialogKey = false
+    /// The look for a dialog after the last `/` send. Internal (read-only) for tests.
+    @ObservationIgnored private(set) var slashFollowUp: Task<Void, Never>?
+    /// True while `send` reads the screen before sending: a second tap is ignored.
+    @ObservationIgnored private var isGating = false
     /// Model and context use from the newest assistant record.
     private(set) var usage: ModelUsage?
     /// Branch and PR of the session's folder; nil until known, or when it isn't a git repository.
@@ -281,9 +293,87 @@ final class ChatModel {
 
     /// Takes the store's current view of the terminal, if it changed.
     func syncAgent() {
-        let now = ChatAgentState(store.terminal(terminalID))
-        if now != agent { agent = now }
+        setAgent(ChatAgentState(store.terminal(terminalID)))
         syncBlockedPrompt()
+    }
+
+    private func setAgent(_ new: ChatAgentState) {
+        guard new != agent else { return }
+        agent = new
+        // A turn started or a prompt is up: no dialog is open.
+        if new.isWorking || new.isBlocked, dialog != nil { dialog = nil }
+    }
+
+    // MARK: Dialogs
+
+    /// One screen read, capped at `SendGate.readTimeout`. Nil when it failed or took too long.
+    private func readScreen() async -> String? {
+        guard let screen = deps.screen else { return nil }
+        let id = terminalID
+        return await withTaskGroup(of: String?.self) { group in
+            group.addTask { try? await screen(id) }
+            group.addTask { try? await Task.sleep(for: SendGate.readTimeout); return nil }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// A fresh read: true when a dialog is on screen, false when not (the input box is back), nil when the
+    /// read failed (what is known stays).
+    private func readDialog() async -> Bool? {
+        guard let text = await readScreen() else { return nil }
+        // A prompt or a turn means no dialog, whatever a late read says.
+        let verdict = isBlocked || isWorking ? .send : SendGate.verdict(screen: text)
+        switch verdict {
+        case .dialog(let lines):
+            if lines != dialog { dialog = lines }
+            return true
+        case .send:
+            if dialog != nil { dialog = nil }
+            return false
+        }
+    }
+
+    /// Reads the screen and sets or clears `dialog`. A failed read changes nothing.
+    func checkForDialog() async { _ = await readDialog() }
+
+    /// Presses `key` in the dialog, each press only after a fresh read still shows the dialog: once the input
+    /// box is back, a key would go to Claude's input (Enter sends the Mac's draft, Esc clears it).
+    /// Esc is pressed again (up to `SendGate.maxEscapes`) while the dialog stays: Config's first Esc only goes back.
+    func pressDialogKey(_ key: TerminalKey) async {
+        guard let composer = deps.composer, !isPressingDialogKey else { return }
+        isPressingDialogKey = true
+        defer { isPressingDialogKey = false }
+        let presses = key == .esc ? SendGate.maxEscapes : 1
+        for _ in 0..<presses {
+            switch await readDialog() {
+            case nil: error = "Couldn't read the screen."; return
+            case false?: return
+            case true?: break
+            }
+            do { try await composer.keys(terminalID, [key.hcName]) } catch {
+                if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(key.spokenName)." }
+                return
+            }
+            do { try await composer.pause(SendGate.keySettle) } catch { return }
+        }
+        await checkForDialog()
+    }
+
+    /// After a `/` send: a dialog opens a moment later and writes no transcript record, so its bubble goes.
+    /// Only `token`'s bubble: another pending slash send may still be on its way.
+    private func followUpSlash(token: UUID) async {
+        guard let composer = deps.composer, deps.screen != nil else { return }
+        for wait in SendGate.slashChecks {
+            do { try await composer.pause(wait) } catch { return }
+            if Task.isCancelled { return }
+            if await readDialog() == true {
+                pending.removeAll { $0.token == token }
+                dialogShown += 1
+                return
+            }
+        }
     }
 
     private func syncBlockedPrompt() {
@@ -535,11 +625,24 @@ final class ChatModel {
 
     /// One order for every composer feature: resolve the text, guard, gate, snapshot, capture, upload, send, follow up.
     func send() async {
+        guard !isGating else { return }
         // 1. Text: the trimmed draft. (Task 8: an empty draft sends the visible suggestion here.)
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        func resolve() -> String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
         // 2. Something to send.
+        guard !resolve().isEmpty || !attachments.isEmpty else { return }
+        // 3. Gate: a send into an open dialog presses Enter there (it picks an option or changes a setting).
+        //    The draft stays and the sheet shows what is open. A failed read sends.
+        if deps.screen != nil, SendGate.shouldCheck(working: isWorking, blocked: isBlocked, dialogKnown: dialog != nil) {
+            isGating = true
+            sendsInFlight += 1
+            let open = await readDialog()
+            sendsInFlight -= 1
+            isGating = false
+            if open == true { dialogShown += 1; return }
+        }
+        // Again after the read: the draft may have changed meanwhile.
+        let text = resolve()
         guard !text.isEmpty || !attachments.isEmpty else { return }
-        // 3. (Task 6: dialog gate, `checkForDialog`, goes here.)
         // 4. Snapshot and clear.
         let files = attachments
         let entry = Pending(text: text, sent: text, images: files.count, baseline: Set(userRecords().map(\.id)))
@@ -562,9 +665,21 @@ final class ChatModel {
                 pending[i].paths = paths
                 pending[i].sent = sent
             }
-            try await deps.send(terminalID, sent)
+            let started = try await deps.send(terminalID, sent)
             error = nil
-            // 9. (Task 6: schedule the stored slash follow-up here.)
+            if text.hasPrefix("/") {
+                // 9. A slash command may open a dialog a moment later: look for it, once per send.
+                slashFollowUp?.cancel()
+                let token = entry.token
+                slashFollowUp = Task { [weak self] in await self?.followUpSlash(token: token) }
+            } else if started == false, deps.screen != nil, await readDialog() == true {
+                // Claude didn't start, and a dialog is open: it took the text (hc presses Enter there, never in
+                // the input), so nothing reached Claude. Put it back.
+                pending.removeAll { $0.token == entry.token }
+                if draft.isEmpty { draft = text }
+                attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
+                dialogShown += 1
+            }
         } catch {
             pending.removeAll { $0.token == entry.token }
             // Keep anything typed or attached while the send was in flight.
@@ -651,6 +766,8 @@ final class ChatModel {
         }
         // Leave before waiting, so the cancelled backfill can't see this run as active and start another.
         activeRuns -= 1
+        slashFollowUp?.cancel()
+        slashFollowUp = nil
         statusTask?.cancel()
         statusTask = nil
         statusAgain = false
@@ -695,7 +812,7 @@ final class ChatModel {
             updateSpaceID()
             let state = watched.agent
             let old = agent
-            if state != agent { agent = state }
+            setAgent(state)
             let newPrompt = watched.prompt != blockedPrompt
             if newPrompt { blockedPrompt = watched.prompt }
             if state.needsRefresh(since: old) || (newPrompt && watched.prompt != nil) {

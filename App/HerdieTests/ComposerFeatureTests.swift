@@ -203,3 +203,195 @@ private final class ModelBox: @unchecked Sendable { var model: ChatModel? }
     #expect(model.draft == "typed")
     #expect(model.attachments.count == 1)
 }
+
+// MARK: Dialogs (Task 6)
+
+private func modelDialogScreen() -> String {
+    ["", " Select model", " ❯ 1. Default (recommended)", "   2. Sonnet", "", " Enter to confirm · Esc to exit"].joined(separator: "\n")
+}
+
+@MainActor @Test func idleSendIntoDialogOpensSheetAndKeepsDraft() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let sent = Mutex(0)
+    let model = try composerModel(mac: mac, send: { _, _ in sent.withLock { $0 += 1 } })
+    model.draft = "fix the bug"
+    let a = ComposerAttachment(id: UUID(), data: Data([1]), format: .png, thumbnail: Data())
+    model.attach(a)
+    await model.send()
+    #expect(sent.withLock { $0 } == 0)
+    #expect(mac.puts.withLock { $0 }.isEmpty)
+    #expect(model.draft == "fix the bug")
+    #expect(model.attachments == [a])
+    #expect(model.dialog != nil)
+    #expect(model.dialogShown == 1)
+    #expect(model.pendingItems.isEmpty)
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+}
+
+@MainActor @Test func idleSendWithTheInputBoxGoes() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    model.draft = "hello"
+    await model.send()
+    #expect(sent.withLock { $0 } == ["hello"])
+    #expect(model.dialog == nil)
+    #expect(model.dialogShown == 0)
+}
+
+@MainActor @Test func failedScreenReadStillSends() async throws {
+    let mac = FakeMac()
+    mac.screenError.withLock { $0 = ActionError.unavailable }
+    let sent = Mutex(0)
+    let model = try composerModel(mac: mac, send: { _, _ in sent.withLock { $0 += 1 } })
+    model.draft = "hello"
+    await model.send()
+    #expect(sent.withLock { $0 } == 1)
+}
+
+@MainActor @Test func workingSendSkipsTheScreenRead() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let sent = Mutex(0)
+    let model = try composerModel(mac: mac, working: true, send: { _, _ in sent.withLock { $0 += 1 } })
+    model.draft = "next"
+    await model.send()
+    #expect(sent.withLock { $0 } == 1)
+}
+
+@MainActor @Test func dialogClosedOnTheMacLetsTheNextSendGo() async throws {
+    let mac = FakeMac([dialogScreen(), claudeScreen("")])
+    let sent = Mutex(0)
+    let model = try composerModel(mac: mac, send: { _, _ in sent.withLock { $0 += 1 } })
+    await model.checkForDialog()
+    #expect(model.dialog != nil)
+    model.draft = "go"
+    await model.send()                    // reads the input box: the dialog is gone, the send goes
+    #expect(model.dialog == nil)
+    #expect(sent.withLock { $0 } == 1)
+}
+
+@MainActor @Test func slashSendThatOpensADialogDropsItsBubbleAndShowsIt() async throws {
+    // Before the send: input box. After: the /cost dialog.
+    let mac = FakeMac([claudeScreen(""), dialogScreen()])
+    let model = try composerModel(mac: mac)
+    model.draft = "/cost"
+    await model.send()
+    await model.slashFollowUp?.value       // what send() scheduled (pauses are instant here)
+    #expect(model.dialog != nil)
+    #expect(model.dialogShown == 1)
+    #expect(model.pendingItems.isEmpty)
+    #expect(model.draft == "")
+}
+
+@MainActor @Test func slashFollowUpDropsOnlyItsOwnBubble() async throws {
+    // /context prints inline (no dialog: its bubble waits for the record); /cost then opens a dialog.
+    let mac = FakeMac([claudeScreen(""), claudeScreen(""), claudeScreen(""), claudeScreen(""), dialogScreen()])
+    let model = try composerModel(mac: mac)
+    model.draft = "/context"
+    await model.send()
+    await model.slashFollowUp?.value
+    #expect(model.dialog == nil)
+    #expect(model.pendingItems.map(\.text) == ["/context"])
+    model.draft = "/cost"
+    await model.send()
+    await model.slashFollowUp?.value
+    #expect(model.dialog != nil)
+    #expect(model.pendingItems.map(\.text) == ["/context"])
+}
+
+@MainActor @Test func sendThatDidNotStartIntoADialogComesBack() async throws {
+    // The gate read the input box, but a dialog opened before hc typed: `started` false, the text never reached Claude.
+    let mac = FakeMac([claudeScreen(""), modelDialogScreen()])
+    let model = try composerModel(mac: mac, started: false)
+    model.draft = "hello"
+    await model.send()
+    #expect(model.pendingItems.isEmpty)
+    #expect(model.draft == "hello")
+    #expect(model.dialog != nil)
+    #expect(model.dialogShown == 1)
+}
+
+@MainActor @Test func sendThatDidNotStartWithNoDialogKeepsItsBubble() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("")])
+    let model = try composerModel(mac: mac, started: false)
+    model.draft = "hello"
+    await model.send()
+    #expect(model.pendingItems.map(\.text) == ["hello"])
+    #expect(model.draft == "")
+    #expect(model.dialog == nil)
+}
+
+@MainActor @Test func escapeClearsTheDialogOnceTheInputIsBack() async throws {
+    let mac = FakeMac([dialogScreen(), dialogScreen(), claudeScreen("")])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    #expect(model.dialog != nil)
+    await model.pressDialogKey(.esc)
+    #expect(mac.keys.withLock { $0 } == [["esc"]])
+    #expect(model.dialog == nil)
+}
+
+@MainActor @Test func escapeIsPressedAgainWhileTheDialogStays() async throws {
+    // Config: the first Esc only leaves the search field.
+    let mac = FakeMac([dialogScreen(), dialogScreen(), dialogScreen(), claudeScreen("")])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    await model.pressDialogKey(.esc)
+    #expect(mac.keys.withLock { $0 } == [["esc"], ["esc"]])
+    #expect(model.dialog == nil)
+}
+
+@MainActor @Test func escapeGivesUpAfterFourPresses() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    await model.pressDialogKey(.esc)
+    #expect(mac.keys.withLock { $0 } == Array(repeating: ["esc"], count: SendGate.maxEscapes))
+    #expect(model.dialog != nil)
+}
+
+@MainActor @Test func noKeyIsPressedOnceTheInputBoxIsBack() async throws {
+    // Closed on the Mac meanwhile: Enter would send the Mac's draft, Esc would clear it.
+    let mac = FakeMac([dialogScreen(), claudeScreen("half typed")])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    await model.pressDialogKey(.enter)
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(model.dialog == nil)
+}
+
+@MainActor @Test func noKeyIsPressedWhenTheScreenCantBeRead() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    mac.screenError.withLock { $0 = ActionError.unavailable }
+    await model.pressDialogKey(.down)
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(model.dialog != nil)
+    #expect(model.error != nil)
+}
+
+@MainActor @Test func otherKeysPressOnceThenShowTheNewScreen() async throws {
+    let mac = FakeMac([dialogScreen(), dialogScreen(), modelDialogScreen()])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    await model.pressDialogKey(.right)
+    #expect(mac.keys.withLock { $0 } == [["right"]])
+    #expect(model.dialog?.contains { $0.contains("Select model") } == true)
+}
+
+@MainActor @Test func dialogClearsWhenWorkingOrBlocked() async throws {
+    for state in ["working", "blocked"] {
+        let mac = FakeMac([dialogScreen()])
+        let (model, store) = try composerModelWithStore(mac: mac)
+        await model.checkForDialog()
+        #expect(model.dialog != nil)
+        setStatus(store, state)
+        model.syncAgent()
+        #expect(model.dialog == nil, "\(state)")
+    }
+}
+
+@MainActor @Test func dialogKeysAreTheKeyBarsWithoutCtrlCOrShiftTab() {
+    #expect(KeyBar.dialogKeys == [.esc, .tab, .left, .up, .down, .right, .enter])
+}

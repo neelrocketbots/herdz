@@ -44,9 +44,15 @@ public struct AgentActions: Sendable {
     let client: HCClient
     public init(client: HCClient) { self.client = client }
 
-    public func reply(terminal: String, text: String) async throws {
-        do { _ = try await client.call("terminal.send", ["terminal": .string(terminal), "text": .string(text)]) }
-        catch { throw ActionError.from(error) }
+    /// Whether Claude went working within a few seconds (hc's `started`); nil when hc can't tell.
+    /// False after an idle send can mean a dialog took the text.
+    @discardableResult
+    public func reply(terminal: String, text: String) async throws -> Bool? {
+        do {
+            let r = try await client.call("terminal.send", ["terminal": .string(terminal), "text": .string(text)])
+            if case .bool(let started)? = r["started"] { return started }
+            return nil
+        } catch { throw ActionError.from(error) }
     }
 
     public func stop(terminal: String) async throws -> String {

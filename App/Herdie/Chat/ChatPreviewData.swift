@@ -1,6 +1,7 @@
 #if DEBUG
 import SwiftUI
 import UIKit
+import Synchronization
 import HerdieCore
 
 /// In-memory transcript for `-herdiePreviewChat` and #Preview.
@@ -65,9 +66,46 @@ struct TranscriptGrepRunner: CommandRunner {
     }
 }
 
+/// A fake Mac screen for `-herdiePreviewDialog`: `/cost`'s dialog (recorded) until Esc, then the input box.
+final class PreviewDialogScreen: Sendable {
+    let open = Mutex(true)
+    static let cost = """
+    ✻ Brewed for 2s · done 11:15 PM
+    ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+
+      Settings  Status   Config   Usage   Stats
+
+      Session
+      Estimated cost:         $1.50
+      Total duration (API):   2m 33s
+      Total duration (wall):  4m 26s
+      Total code changes:     0 lines added, 0 lines removed
+      Usage by model:
+      claude-haiku-5-5:       1.2k input, 123 output, 0 cache read, 0
+                              cache write ($0.0002)
+      claude-opus-5-5:        6.7k input, 11.3k output, 3.6m cache
+                              read, 66.2k cache write ($1.50)
+
+      Current session
+      █                                                  2% used
+      Resets 12am (Asia/Kuala_Lumpur)
+
+      Current week (all models)
+      ███████                                            14% used
+      Resets Dec 9 at 1am (Asia/Kuala_Lumpur)
+
+      ← → to switch tabs · Esc to close
+    """
+    static let input = ["", String(repeating: "─", count: 60), "❯\u{a0}", String(repeating: "─", count: 60), "  ? for shortcuts"].joined(separator: "\n")
+
+    var screen: @Sendable (String) async throws -> String { { _ in self.open.withLock { $0 } ? Self.cost : Self.input } }
+    var keys: @Sendable (String, [String]) async throws -> Void { { _, k in if k == ["esc"] { self.open.withLock { $0 = false } } } }
+}
+
 @MainActor
 enum ChatPreviewData {
-    static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false) -> ChatModel {
+    static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
+                      dialog: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
@@ -79,15 +117,20 @@ enum ChatPreviewData {
             ]),
         ])
         let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: "/preview.jsonl", updatedAt: nil)
-        let deps = ChatDeps(
+        var deps = ChatDeps(
             locate: { _ in session },
             source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
                 : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt : PreviewTranscriptSource.withImage),
-            send: { _, _ in },
+            send: { _, _ in nil },
             stop: { _ in "" },
             approve: { _, _, _, _ in },
             files: FilePreviewDeps(source: FilePreviewData.Source(), runner: TranscriptGrepRunner(text: PreviewTranscriptSource.withImage))
         )
+        if dialog {
+            let mac = PreviewDialogScreen()
+            deps.screen = mac.screen
+            deps.composer = ComposerDeps(keys: mac.keys)
+        }
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
         if slash { model.draft = "/co" }
         if attachments {
@@ -117,6 +160,7 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewLongPrompt`: the pending command runs over four lines.
     /// `-herdiePreviewSlash`: the draft is `/co`, so the slash list shows.
     /// `-herdiePreviewAttachments`: two pictures wait in the composer.
+    /// `-herdiePreviewDialog`: `/cost`'s dialog is open on the Mac (with `-herdiePreviewDialogSheet`, its sheet too).
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
     @State private var model = ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
@@ -125,7 +169,8 @@ struct ChatPreviewScreen: View {
             slow: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlow"),
             longPrompt: ProcessInfo.processInfo.arguments.contains("-herdiePreviewLongPrompt"),
             slash: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlash"),
-            attachments: ProcessInfo.processInfo.arguments.contains("-herdiePreviewAttachments"))
+            attachments: ProcessInfo.processInfo.arguments.contains("-herdiePreviewAttachments"),
+            dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.

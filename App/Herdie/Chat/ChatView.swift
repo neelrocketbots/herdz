@@ -11,6 +11,8 @@ struct ChatView: View {
     @State private var showApprove = false
     @State private var openFile: FileRef?
     @State private var showFooter = false
+    /// The sheet for a dialog open on the Mac (`/model`, `/config`, …).
+    @State private var showDialog = false
     @State private var openSubagentID: String?
     /// The delayed approve-sheet presentation after a file preview is closed for an approval.
     @State private var handoff: Task<Void, Never>?
@@ -205,6 +207,10 @@ struct ChatView: View {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-herdiePreviewFooter") { showFooter = true }
             if args.contains("-herdiePreviewSubagentChat") { openSubagentID = "a1" }
+            // `-herdiePreviewDialog`: the preview screen shows /cost's dialog (the chip); `-herdiePreviewDialogSheet` opens it.
+            if args.contains("-herdiePreviewDialog") {
+                Task { await model.checkForDialog(); if args.contains("-herdiePreviewDialogSheet") { showDialog = true } }
+            }
         }
         #endif
         .environment(\.githubRepo, model.githubRepo)
@@ -231,6 +237,10 @@ struct ChatView: View {
                             .foregroundStyle(Color(rgb: Palette.needsYouText))
                     }
                     .buttonStyle(.borderedProminent).tint(Color(rgb: Palette.needsYouFill)).padding(.horizontal, 12)
+                }
+                if model.dialog != nil, !model.isBlocked {
+                    DialogChip(open: { showDialog = true }, escape: { Task { await model.pressDialogKey(.esc) } },
+                               busy: model.isPressingDialogKey)
                 }
                 Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
@@ -283,24 +293,33 @@ struct ChatView: View {
             // Every change supersedes a handoff still waiting.
             handoff?.cancel(); handoff = nil
             // Never pop the sheet under a typing thumb: the "Needs your approval" bar and the haptic say it instead.
-            if blocked, !typingAllowsPresent { return }
-            // An approval outranks a file preview: close the preview first, then present the sheet.
-            switch ApproveHandoff.decide(blocked: blocked, previewOpen: openFile != nil) {
+            // A prompt means no dialog is open: that sheet goes either way.
+            if blocked, !typingAllowsPresent { showDialog = false; return }
+            // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
+            switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
             case .present: showApprove = true
             case .dismiss: showApprove = false
             case .closePreviewThenPresent:
                 openFile = nil
+                showDialog = false
+                showFooter = false
                 handoff = Task {
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
                     // Only turns it on: the user may have opened the sheet themselves meanwhile.
-                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: openFile != nil), typingAllowsPresent { showApprove = true }
+                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent { showApprove = true }
                 }
             }
         }
+        // The model asks for the sheet when a send found a dialog, or a `/` command opened one.
+        .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
+        .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
         .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
     }
+
+    /// A sheet that would block the approve sheet's presentation.
+    private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter }
 
     private var typingAllowsPresent: Bool {
         ApprovalPresentation.autoPresents(composerFocused: composerFocused, focusLostAt: focusLostAt)

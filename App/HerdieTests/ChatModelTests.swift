@@ -101,7 +101,7 @@ private func userLine(_ id: String, _ text: String) -> String {
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
     let flip = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
         locate: { pid in pid == 42 ? SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) : nil },
-        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+        source: src, send: { _, _ in nil }, stop: { _ in "" }, approve: { _, _, _, _ in }))
     await flip.refresh()
     #expect(!flip.transcript.items.isEmpty)
     store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: t1JSON.replacingOccurrences(of: "42", with: "77"))])
@@ -113,7 +113,7 @@ private func deps(_ src: MemorySource, path: String) -> ChatDeps {
     ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
         source: src,
-        send: { _, _ in },
+        send: { _, _ in nil },
         stop: { _ in "stopped" },
         approve: { _, _, _, _ in }
     )
@@ -213,7 +213,7 @@ private final class Located: @unchecked Sendable { var ref: SessionRef? }
     let located = Located()
     located.ref = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: old, updatedAt: nil)
     let model = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
-        locate: { _ in located.ref }, source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+        locate: { _ in located.ref }, source: src, send: { _, _ in nil }, stop: { _ in "" }, approve: { _, _, _, _ in }))
     await model.refresh()
     #expect(model.transcript.items.map(\.id) == ["u1"])
     // New process, no session yet: cleared.
