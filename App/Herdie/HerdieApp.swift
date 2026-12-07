@@ -9,7 +9,9 @@ struct HerdieApp: App {
         WindowGroup {
             Group {
                 #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-herdiePreviewAgents") {
+                if let kind = PreviewKind.fromLaunchArguments {
+                    PreviewScreen(kind: kind)
+                } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewAgents") {
                     AgentsView().environment(AgentsPreviewData.model())
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewWelcome") {
                     OnboardingFlow()

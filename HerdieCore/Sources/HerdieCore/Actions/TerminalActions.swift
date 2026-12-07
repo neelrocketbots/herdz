@@ -9,9 +9,15 @@ public struct RPCCall: Equatable, Sendable {
 
 /// The Terminal screen's key bar.
 public enum TerminalKey: String, CaseIterable, Sendable {
-    case esc, ctrlC, tab, up, down, enter
-    /// hc's key names (`hc keys --help`; checked in the plan 3 spike).
-    public var hcName: String { self == .ctrlC ? "ctrl+c" : rawValue }
+    case esc, ctrlC, tab, shiftTab, left, up, down, right, enter
+    /// hc's key names (`hc keys --help` names enter, esc, tab, up, ctrl+c; shift+tab, left and right follow the same pattern).
+    public var hcName: String {
+        switch self {
+        case .ctrlC: "ctrl+c"
+        case .shiftTab: "shift+tab"
+        default: rawValue
+        }
+    }
 }
 
 /// A new shell (the Mac's own shell) in `cwd`, labelled into a space and tab.

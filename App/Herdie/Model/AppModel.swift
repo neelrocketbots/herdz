@@ -143,6 +143,10 @@ final class AppModel {
         return m
     }
 
+    func terminalScreenModel(for terminalID: String) -> TerminalScreenModel {
+        TerminalScreenModel(terminalID: terminalID, store: store, deps: terminalDeps)
+    }
+
     /// Memory warning: keep only the chat in use. The others reopen from the transcript cache.
     func trimChatModels() {
         for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
