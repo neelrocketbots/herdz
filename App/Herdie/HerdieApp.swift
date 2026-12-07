@@ -1,0 +1,32 @@
+import SwiftUI
+
+@main
+struct HerdieApp: App {
+    @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            Group {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-herdiePreviewAgents") {
+                    AgentsView().environment(AgentsPreviewData.model())
+                } else if model.isOnboarded {
+                    AgentsView()
+                } else {
+                    OnboardingFlow()
+                }
+                #else
+                if model.isOnboarded {
+                    AgentsView()
+                } else {
+                    OnboardingFlow()
+                }
+                #endif
+            }
+            .environment(model)
+            .preferredColorScheme(.dark)
+            .onChange(of: scenePhase, initial: true) { _, phase in model.scenePhaseChanged(phase) }
+        }
+    }
+}

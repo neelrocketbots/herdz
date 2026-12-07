@@ -1,43 +1,43 @@
-name: Herdle
+name: Herdie
 options:
-  bundleIdPrefix: dev.herdle
+  bundleIdPrefix: dev.herdie
   deploymentTarget:
     iOS: "26.0"
 packages:
-  HerdleCore:
-    path: ../HerdleCore
+  HerdieCore:
+    path: ../HerdieCore
 settings:
   base:
     SWIFT_VERSION: "6.0"
     DEVELOPMENT_TEAM: ""        # set in Xcode → Signing, or here, before running on the phone
 targets:
-  Herdle:
+  Herdie:
     type: application
     platform: iOS
-    sources: [Herdle]
+    sources: [Herdie]
     dependencies:
-      - package: HerdleCore
-        product: HerdleCore
-      - package: HerdleCore
-        product: HerdleSSH
+      - package: HerdieCore
+        product: HerdieCore
+      - package: HerdieCore
+        product: HerdieSSH
     info:
-      path: Herdle/Info.plist
+      path: Herdie/Info.plist
       properties:
-        CFBundleDisplayName: Herdle
+        CFBundleDisplayName: Herdie
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocalNetworkUsageDescription: Herdle connects to your Mac over SSH.
+        NSLocalNetworkUsageDescription: Herdie connects to your Mac over SSH.
         UIDeviceFamily: [1]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.herdle.Herdle
+        PRODUCT_BUNDLE_IDENTIFIER: dev.herdie.Herdie
         TARGETED_DEVICE_FAMILY: "1"
-  HerdleTests:
+  HerdieTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [HerdleTests]
+    sources: [HerdieTests]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
-      - target: Herdle
+      - target: Herdie
