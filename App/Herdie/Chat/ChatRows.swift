@@ -1,8 +1,23 @@
 import SwiftUI
 import HerdieCore
 
+/// Which disclosure rows are open, by item id, so a recycled row keeps its state. `set` also tells the list
+/// to hold its bottom anchor while the row resizes, so the tapped header stays where it is.
+struct RowExpansion {
+    var open: Set<String> = []
+    var set: (String, Bool) -> Void = { _, _ in }
+    func binding(_ id: String) -> Binding<Bool> {
+        Binding(get: { open.contains(id) }, set: { set(id, $0) })
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var rowExpansion = RowExpansion()
+}
+
 struct ChatItemRow: View {
     let item: ChatItem
+    @Environment(\.rowExpansion) private var expansion
     @Environment(\.githubRepo) private var repo
     var body: some View {
         switch item {
@@ -16,14 +31,14 @@ struct ChatItemRow: View {
         case .assistant(_, let text):
             ChatMarkdown(text: text, repo: repo).equatable().frame(maxWidth: .infinity, alignment: .leading)
         case .thinking(_, let text):
-            DisclosureGroup { Text(text).font(.footnote).foregroundStyle(.secondary) } label: {
+            DisclosureGroup(isExpanded: expansion.binding(item.id)) { Text(text).font(.footnote).foregroundStyle(.secondary) } label: {
                 Image(systemName: "brain").accessibilityLabel("Thinking")
             }
             .font(.footnote).foregroundStyle(.secondary)
         case .compactSummary(_, let text):
-            DisclosureGroup("Conversation compacted") { Text(text).font(.footnote) }.font(.footnote)
+            DisclosureGroup("Conversation compacted", isExpanded: expansion.binding(item.id)) { Text(text).font(.footnote) }.font(.footnote)
         case .tool(let call):
-            ToolRow(call: call)
+            ToolRow(call: call, expanded: expansion.binding(item.id))
         case .newSession:
             HStack { VStack { Divider() }; Text("New session").font(.caption).foregroundStyle(.secondary); VStack { Divider() } }
         case .command(_, let text):
@@ -32,7 +47,7 @@ struct ChatItemRow: View {
                     .padding(10).background(.blue.opacity(0.25), in: .rect(cornerRadius: 16))
             }
         case .notice(_, let title, let detail):
-            NoticeRow(title: title, detail: detail)
+            NoticeRow(title: title, detail: detail, expanded: expansion.binding(item.id))
         }
     }
 }
@@ -41,9 +56,10 @@ struct ChatItemRow: View {
 struct NoticeRow: View {
     let title: String
     let detail: String?
+    @Binding var expanded: Bool
     var body: some View {
         if let detail {
-            DisclosureGroup {
+            DisclosureGroup(isExpanded: $expanded) {
                 LinkedText(text: detail).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                     .lineLimit(60).frame(maxWidth: .infinity, alignment: .leading)
             } label: { label }
@@ -59,11 +75,11 @@ struct NoticeRow: View {
 
 struct ToolRow: View {
     let call: ToolCall
-    @State private var open = false
+    @Binding var expanded: Bool
     @Environment(\.openFile) private var openFile
     var body: some View {
         let s = ToolSummary(call)
-        DisclosureGroup(isExpanded: $open) {
+        DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 6) {
                 if !s.diff.isEmpty { DiffView(lines: s.diff) }
                 if let result = call.result {

@@ -30,9 +30,24 @@ struct ChatView: View {
     @State private var scrolledAway = false
     /// The last geometry had the viewport past the end of the content.
     @State private var pastEnd = false
+    /// Open disclosure rows by item id, and whether the bottom anchor is suspended while one resizes.
+    @State private var expandedRows: Set<String> = []
+    @State private var holdAnchor = false
+    @State private var holdTask: Task<Void, Never>?
     @FocusState private var composerFocused: Bool
     /// The last message seen at the bottom; messages after it are counted on the jump button.
     @State private var lastSeenID: String?
+
+    /// Opens or closes a disclosure row. The bottom anchor is suspended for the animation, so the header
+    /// that was tapped stays put and the content opens or closes below it.
+    private func setExpanded(_ id: String, _ open: Bool) {
+        holdAnchor = true
+        holdTask?.cancel()
+        holdTask = Task { try? await Task.sleep(for: .milliseconds(600)); if !Task.isCancelled { holdAnchor = false } }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+            if open { expandedRows.insert(id) } else { expandedRows.remove(id) }
+        }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -64,7 +79,7 @@ struct ChatView: View {
             .background(AppBackground())
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
-            .defaultScrollAnchor(scrolledAway ? nil : .bottom, for: .sizeChanges)
+            .defaultScrollAnchor(scrolledAway || holdAnchor ? nil : .bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
             // Simultaneous, so links, tool cards and buttons still get their taps.
             .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
@@ -85,6 +100,13 @@ struct ChatView: View {
                 pastEnd = past
                 // Only when still: a bounce at the end is past the end on purpose.
                 if past, !isScrolling { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            // The keyboard showing or hiding resizes the viewport; at the end, stay on the end without animating.
+            .onScrollGeometryChange(for: CGFloat.self) { g in g.containerSize.height + g.contentInsets.bottom } action: { old, new in
+                guard old != new, !scrolledAway, !isScrolling, !holdAnchor else { return }
+                var t = Transaction(animation: nil)
+                t.disablesAnimations = true
+                withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .overlay(alignment: .top) {
                 if model.isLoadingEarlier {
@@ -125,6 +147,7 @@ struct ChatView: View {
         }
         .environment(\.openFile, OpenFileAction { openFile = $0 })
         .environment(\.githubRepo, model.githubRepo)
+        .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
         .herdieLinks()
         .task(id: model.previewCwd) { await model.loadGitHubRepo() }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
