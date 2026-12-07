@@ -35,6 +35,8 @@ struct Composer: View {
 struct SendStopButton: View {
     @Bindable var model: ChatModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// One line of body text plus the input's 10 pt padding top and bottom, so the button matches the input.
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 42
     /// When the icon last changed: taps in the next 600 ms are ignored, so a tap meant for the old icon
     /// doesn't land on the new one.
     @State private var changedAt = Date.distantPast
@@ -71,45 +73,20 @@ struct SendStopButton: View {
                 if mode == .sending {
                     ProgressView().controlSize(.small)
                 } else {
+                    // Filled circle the height of a one-line input, like Messages.
                     Image(systemName: mode == .stop ? "stop.circle.fill" : "arrow.up.circle.fill")
-                        .font(.title2)
+                        .resizable().scaledToFit()
+                        .foregroundStyle(mode == .stop ? Color.red : mode == .idle ? Color.secondary.opacity(0.4) : Color.blue)
                         .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 }
             }
-            .frame(width: 36, height: 36)
+            .frame(width: side, height: side)
+            .contentShape(.circle)
         }
-        .buttonStyle(.glass)
-        .overlay { if model.isWorking || model.isBlocked { WorkingRing(paused: model.isBlocked) } }
-        .tint(mode == .stop ? .red : .blue)
+        .buttonStyle(.plain)
         .disabled(model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
         .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : "Send")
-        .accessibilityValue(model.isBlocked ? "Waiting for approval" : model.isWorking ? "Claude is working" : "")
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .onChange(of: mode) { old, new in if Self.armsTapGuard(from: old, to: new) { changedAt = .now } }
-    }
-}
-
-/// A thin ring around Send/Stop while Claude works: spinning, or a still full ring under Reduce Motion.
-/// Orange and still while a prompt waits for approval. Not hit-testable, so taps reach the button.
-struct WorkingRing: View {
-    var paused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin = false
-
-    var body: some View {
-        let still = paused || reduceMotion
-        Circle()
-            .trim(from: 0, to: still ? 1 : 0.3)
-            .stroke(paused ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            .opacity(still ? 0.6 : 1)
-            .rotationEffect(.degrees(spin ? 360 : 0))
-            .padding(-3)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onAppear { spin = false; if !still { withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spin = true } } }
-            .onChange(of: still) { _, s in
-                if s { withAnimation(nil) { spin = false } }
-                else { withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spin = true } }
-            }
     }
 }

@@ -138,6 +138,17 @@ struct ChatView: View {
         }
         .navigationTitle(model.terminal?.displayName ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // A small spinner before the title, only while Claude works.
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 6) {
+                    if model.isWorking { ProgressView().controlSize(.mini).accessibilityLabel("Claude is working") }
+                    Text(model.terminal?.displayName ?? "Chat").font(.headline).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+            }
+        }
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil { showApprove = true } } }
         .onChange(of: model.isBlocked) { _, blocked in
