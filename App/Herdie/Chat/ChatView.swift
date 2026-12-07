@@ -203,6 +203,9 @@ struct ChatView: View {
         .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
         .herdieLinks(openFile: OpenFileAction { openFile = $0 })
         .task(id: model.previewCwd) { await model.loadGitHubRepo() }
+        .task(id: model.previewCwd) { await model.loadCommands() }
+        // Typing `/` refreshes a stale list in the background; the cached one shows meanwhile.
+        .onChange(of: model.draft.hasPrefix("/")) { _, slash in if slash { Task { await model.loadCommands() } } }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {

@@ -10,6 +10,11 @@ struct Composer: View {
     private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
         VStack(spacing: 6) {
+            let matches = model.slashMatches
+            if !matches.isEmpty {
+                SlashList(commands: matches) { model.pickCommand($0) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange) }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
@@ -29,6 +34,7 @@ struct Composer: View {
                 SendStopButton(model: model, isOnline: isOnline)
             }
         }
+        .animation(.easeOut(duration: 0.15), value: model.slashMatches.isEmpty)
         .padding(.horizontal, 12).padding(.vertical, 8)
         // Swipe down on the input to hide the keyboard (the list also dismisses it interactively).
         .simultaneousGesture(

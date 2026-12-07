@@ -2,6 +2,16 @@ import Foundation
 import Observation
 import HerdieCore
 
+/// What the composer needs beyond the chat: keys and uploads to the terminal, and the slash catalog.
+/// The screen read is `ChatDeps.screen`.
+struct ComposerDeps: Sendable {
+    var keys: @Sendable (String, [String]) async throws -> Void
+    var put: @Sendable (String, String, Data) async throws -> String = { _, _, _ in throw ActionError.unavailable }
+    var catalog: SlashCatalog?
+    /// Waits between screen reads; tests pass `{ _ in }`.
+    var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+}
+
 struct ChatDeps: Sendable {
     var locate: @Sendable (Int32) async throws -> SessionRef?
     var source: any TranscriptSource
@@ -20,6 +30,7 @@ struct ChatDeps: Sendable {
     var runner: (any CommandRunner)? = nil
     /// The terminal's visible screen (`terminal.read`), for the Terminal footer sheet; nil: no footer.
     var screen: (@Sendable (String) async throws -> String)? = nil
+    var composer: ComposerDeps? = nil
 }
 
 @MainActor @Observable
@@ -74,6 +85,23 @@ final class ChatModel {
     /// It can lag the Mac: an answer is bound to it, and `AgentActions` refuses if the live prompt differs.
     private(set) var blockedPrompt: PromptStamp?
     var draft = ""
+    /// Built-ins at once; the Mac's own commands once `loadCommands` has read them.
+    private(set) var commands = BuiltinCommands.all
+    /// The slash list: only while the draft is `/name` being typed.
+    var slashMatches: [SlashCommand] {
+        SlashFilter.query(draft: draft).map { SlashFilter.matches($0, in: commands) } ?? []
+    }
+
+    func pickCommand(_ c: SlashCommand) { draft = c.invocation }
+
+    /// Cached list first, then a refresh (at most every `SlashCatalog.ttl`). Never blocks typing: it only publishes.
+    func loadCommands() async {
+        guard let catalog = deps.composer?.catalog, let ctx = Self.previewContext(session: session, foregroundCwd: agent.cwd) else { return }
+        let configDir = session?.configDir ?? ctx.home + "/.claude"
+        if let hit = await catalog.cached(configDir: configDir, cwd: ctx.cwd), hit != commands { commands = hit }
+        let fresh = await catalog.load(configDir: configDir, cwd: ctx.cwd)
+        if !Task.isCancelled, fresh != commands { commands = fresh }
+    }
     /// Model and context use from the newest assistant record.
     private(set) var usage: ModelUsage?
     /// Branch and PR of the session's folder; nil until known, or when it isn't a git repository.

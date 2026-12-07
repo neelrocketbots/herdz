@@ -155,6 +155,8 @@ final class AppModel {
         for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
     }
 
+    @ObservationIgnored private lazy var slashCatalog = SlashCatalog(runner: LiveCommandRunner { [weak self] in await self?.connection?.requests })
+
     private func chatDeps() -> ChatDeps {
         // Read the connection when each call runs: a model made before connecting (or across a restart) stays live.
         ChatDeps(
@@ -180,7 +182,12 @@ final class AppModel {
             screen: { [weak self] terminal in
                 guard let client = await self?.connection?.requests else { throw ActionError.offline }
                 return try await TerminalFooter.read(terminal: terminal, client: client)
-            }
+            },
+            composer: ComposerDeps(
+                keys: { [weak self] t, k in try await Self.terminalActions(self).keys(t, names: k) },
+                put: { [weak self] t, name, data in try await Self.terminalActions(self).put(t, name: name, data: data) },
+                catalog: slashCatalog
+            )
         )
     }
 
