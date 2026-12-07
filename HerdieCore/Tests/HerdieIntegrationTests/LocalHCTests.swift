@@ -5,7 +5,7 @@ import Testing
 
 let integrationEnabled = ProcessInfo.processInfo.environment["HERDIE_INTEGRATION"] == "1"
 
-@Suite(.enabled(if: integrationEnabled, "set HERDIE_INTEGRATION=1 with Herdr running"))
+@Suite(.serialized, .enabled(if: integrationEnabled, "set HERDIE_INTEGRATION=1 with Herdr running"))
 struct LocalHCTests {
     @Test func probeAgainstRealHerdr() async throws {
         let report = try await ConnectionProbe.run(opener: ProcessHCOpener())
