@@ -328,6 +328,29 @@ private final class LocateCount: @unchecked Sendable { var n = 0 }
     #expect(model.transcript.items.count == 230)
 }
 
+/// A caller that joined a page finds the slot free once the page is in, so its next call reads the next page.
+/// A finished page left in the slot answered again without suspending, and `while hasEarlier { await loadEarlier() }`
+/// spun the main actor forever (the page's starter could never run to clear it).
+@MainActor @Test(.timeLimit(.minutes(1))) func pageJoinerFindsTheSlotFreeWhenThePageLands() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...450))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    await model.refresh()
+    src.delay.withLock { $0 = .milliseconds(50) }
+    let starter = Task { await model.loadEarlier() }
+    try await waitUntil { model.isLoadingEarlier }
+    #expect(await model.loadEarlier())          // joins the starter's page
+    #expect(!model.isLoadingEarlier)            // the page is in: nothing is loading
+    let readsBefore = src.reads.withLock { $0.count }
+    #expect(await model.loadEarlier())          // the next page, read now
+    #expect(src.reads.withLock { $0.count } == readsBefore + 1)
+    #expect(await starter.value)
+    #expect(model.transcript.items.count == 430)
+}
+
 @MainActor @Test func cachedTranscriptShowsBeforeTheNetworkAnswers() async throws {
     let src = MemorySource()
     let path = "/c/projects/-r/s1.jsonl"
@@ -659,9 +682,42 @@ private final class Flag: @unchecked Sendable { var on = false }
     let (model, _) = try blockedModel(src, path: path)
     await model.refresh()
     #expect(await model.approve(.yes))
-    #expect(model.answerNote == "Allowed · waiting for Claude")
+    #expect(model.answerNote?.text == "Allowed · waiting for Claude")
     model.clearAnswerNote()
     #expect(model.answerNote == nil)
+}
+
+@MainActor @Test func repeatedAnswerGetsAFreshNote() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, toolUseLine("a1", [("toolu_1", "Bash")]))
+    let (model, _) = try blockedModel(src, path: path)
+    await model.refresh()
+    #expect(await model.approve(.yes))
+    let first = try #require(model.answerNote)
+    #expect(await model.approve(.yes))
+    let second = try #require(model.answerNote)
+    // Same words, new id: the haptic and the note's timer key on the id, so the repeat buzzes and restarts.
+    #expect(second.text == first.text)
+    #expect(second.id != first.id)
+}
+
+@MainActor @Test func callAwaitingApprovalWaitsForYou() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, toolUseLine("a1", [("toolu_1", "Bash")]))
+    let (model, store) = try blockedModel(src, path: path)
+    await model.refresh()
+    #expect(model.awaitingToolID == "toolu_1")
+    let call = try #require(model.transcript.pendingToolUse)
+    let state = ToolState(call, agentWorking: model.isWorking, awaitingApproval: call.id == model.awaitingToolID)
+    #expect(ToolRow.icon(state) == "hand.raised")
+    #expect(state.spoken == "Waiting for you")
+    // No longer blocked (answered, or interrupted): the open call is no longer waiting.
+    store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: t1JSON)])
+    model.syncAgent()
+    #expect(model.awaitingToolID == nil)
+    #expect(ToolRow.icon(ToolState(call, agentWorking: false, awaitingApproval: call.id == model.awaitingToolID)) == "minus.circle")
 }
 
 @MainActor @Test func noLinkIsNotConnectedRatherThanNoSession() async throws {

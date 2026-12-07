@@ -62,7 +62,8 @@ final class ChatModel {
     /// Blocked, but the request isn't in the transcript yet: the chat re-reads every second for up to 10 s.
     private(set) var isReadingPrompt = false
     /// "Allowed · waiting for Claude" after an answer went through; the chat shows it for a few seconds.
-    private(set) var answerNote: String?
+    /// A fresh id per answer, so the same text twice still buzzes and gets its own few seconds.
+    private(set) var answerNote: (id: UUID, text: String)?
     /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
     /// `isBlocked`, `isWorking`, `title` or `previewCwd` don't re-render on every Herdr event (they never read the store).
     private(set) var agent: ChatAgentState
@@ -110,12 +111,24 @@ final class ChatModel {
         reader = TranscriptReader(source: deps.source)
         agent = ChatAgentState(store.terminal(terminalID))
         blockedPrompt = PromptStamp(blocked: store.terminal(terminalID))
+        if let runner = deps.files?.runner {
+            pastedImages = PastedImageLoader { [weak self] uuid in
+                // The current session's file: messages of an earlier session (before /clear) aren't in it, and show as unreadable.
+                guard let path = await self?.session?.transcriptPath else { throw PastedImages.LoadError.unreadable }
+                return try await PastedImageFetcher(runner: runner).blocks(uuid: uuid, path: path)
+            }
+        }
     }
+
+    /// Images pasted into user messages, read from the transcript when shown. Nil without file access.
+    @ObservationIgnored private(set) var pastedImages: PastedImageLoader?
 
     /// The live terminal from the store. For the model's own reads only: a view reading this re-renders on every event.
     var terminal: Terminal? { store.terminal(terminalID) }
     var isBlocked: Bool { agent.isBlocked }
     var isWorking: Bool { agent.isWorking }
+    /// The tool call the blocked agent is asking about, if it is in the transcript.
+    var awaitingToolID: String? { isBlocked ? transcript.pendingToolUse?.id : nil }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
 
     var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
@@ -379,12 +392,17 @@ final class ChatModel {
     func loadEarlier() async -> Bool {
         if let earlierLoad { return await earlierLoad.value }
         isLoadingEarlier = true
-        let task = Task { await loadEarlierPage() }
+        // The page clears its own slot as it finishes (on the main actor, before anyone sees it done), not the
+        // caller that started it: a joiner can resume first, and a finished page left in the slot would answer
+        // its next call at once, without suspending, so a `while hasEarlier` loop would spin the main actor.
+        let task = Task {
+            let ok = await loadEarlierPage()
+            earlierLoad = nil
+            isLoadingEarlier = false
+            return ok
+        }
         earlierLoad = task
-        let ok = await task.value
-        earlierLoad = nil
-        isLoadingEarlier = false
-        return ok
+        return await task.value
     }
 
     /// The first row scrolled into view: page in what is above it.
@@ -476,7 +494,7 @@ final class ChatModel {
                 return try await self.recheckPending(live: live)
             }
             blockedSince = nil
-            answerNote = decision == .yes ? "Allowed · waiting for Claude" : "Denied"
+            answerNote = (UUID(), decision == .yes ? "Allowed · waiting for Claude" : "Denied")
             return true
         } catch ActionError.promptChanged {
             await refresh()
@@ -534,11 +552,13 @@ final class ChatModel {
     func trimOffscreen() async {
         guard activeRuns == 0 else { return }
         let reader = reader
-        await reader.trim(toItems: Self.offscreenItems)
+        // Asked again once the reader is free: a re-push while an earlier read held it skips the cut, so the
+        // chat on screen never loses its pages.
+        await reader.trim(toItems: Self.offscreenItems, if: { @MainActor [weak self] in self?.activeRuns == 0 })
         let trimmed = await reader.transcript
         let earlier = await reader.hasEarlier
-        // Re-pushed during the trim: leave what is on screen; that run's next refresh publishes the reader.
-        guard activeRuns == 0, reader === self.reader else { return }
+        // Published even if re-pushed since: the reader is what that run's refreshes show anyway.
+        guard reader === self.reader else { return }
         transcript = trimmed
         hasEarlier = earlier
     }

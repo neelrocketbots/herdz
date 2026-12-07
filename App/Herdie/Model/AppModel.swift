@@ -221,7 +221,8 @@ final class AppModel {
         return true
     }
 
-    /// Removes the current Mac and returns to onboarding. Its saved chats go too; the phone's key stays.
+    /// Removes the current Mac. Its saved chats go too; the phone's key stays. With another Mac saved, that
+    /// one becomes current and connects; with none left, back to onboarding.
     func forgetCurrentMac() async {
         guard let id = configs.currentID else { return }
         await stopConnection()
@@ -232,6 +233,7 @@ final class AppModel {
         chatModelsMacID = nil
         let cache = transcriptCache
         await cache.clear()
+        if !configs.macs.isEmpty { await restartConnection(); return }
         onboardingComplete = false
         defaults.set(false, forKey: "herdie.onboardingComplete")
     }

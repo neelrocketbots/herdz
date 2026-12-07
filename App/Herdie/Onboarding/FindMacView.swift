@@ -26,7 +26,7 @@ struct FindMacView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Your Mac's Tailscale name or IP, and the account you log in with.")
                     if hostEdited, !draft.target.host.isEmpty, !TailscaleHost.isTailscale(draft.target.host) {
-                        Label("Not a Tailscale address (100.x or .ts.net)", systemImage: "exclamationmark.triangle")
+                        Label("Herdie connects over Tailscale only (100.x or .ts.net).", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
                 }
@@ -42,7 +42,8 @@ struct FindMacView: View {
             Button(action: next) { Text("Continue").frame(maxWidth: .infinity) }
                 .buttonStyle(.glassProminent).controlSize(.large)
                 .disabled(!draft.isValid)
-                .padding(.horizontal, 20).padding(.bottom, 8)
+                .padding(.horizontal, 20).padding(.vertical, 8)
+                .background(Color.black, ignoresSafeAreaEdges: .bottom)
         }
     }
 }

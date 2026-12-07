@@ -4,7 +4,8 @@ import Foundation
 /// Lines `earliestLine..<nextLine` of the file are folded into `transcript` (the current session only).
 public struct TranscriptSnapshot: Codable, Equatable, Sendable {
     /// Bumped when the saved format changes; the cache drops entries of another version.
-    public static let currentVersion = 1
+    /// 2: user text drops `[Image #N]` markers when the message has images.
+    public static let currentVersion = 2
     public var version = TranscriptSnapshot.currentVersion
     /// How many lines before a cut a tool call keeps its result (the result line follows its call closely).
     static let resultLineWindow = 2

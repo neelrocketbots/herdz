@@ -118,6 +118,25 @@ private let newKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHo2VZbXz0fjCgr3hMrO5r
     #expect(!AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults).isOnboarded)
 }
 
+@MainActor
+@Test func forgetMacWithAnotherSavedSwitchesToIt() async throws {
+    struct NoKey: Error {}
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    let other = MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: oldKey)
+    configs.add(other)
+    configs.add(MacConfig(id: UUID(), name: "b", target: SSHTarget(host: "b", username: "u"), pinnedHostKey: newKey))
+    let model = AppModel(configs: configs, defaults: defaults, keyProvider: { throw NoKey() })
+    await model.forgetCurrentMac()
+    #expect(model.isOnboarded)                          // still set up: no onboarding
+    #expect(configs.macs.map(\.id) == [other.id])
+    #expect(configs.currentID == other.id)
+    #expect(model.connectionState != nil)               // connecting to the remaining Mac
+    #expect(AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults).isOnboarded)
+    await model.stopConnection()
+}
+
 private let thirdKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGl0aGlyZGtleXRoaXJka2V5dGhpcmRrZXl0aGlyZGtleQ"
 
 @MainActor

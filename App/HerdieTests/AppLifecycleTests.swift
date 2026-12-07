@@ -151,3 +151,34 @@ struct ForegroundReturnTests {
     #expect(model.activeRuns == 0)
     #expect(model.transcript.items.count == ChatModel.offscreenItems)  // the run's end trims it
 }
+
+/// Re-pushed while the leaving run's trim waits for the reader (a read holds it): the trim is skipped.
+@MainActor
+@Test(.timeLimit(.minutes(1))) func repushDuringAWaitingTrimKeepsThePages() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let lines = (1...2_100).map { #"{"type":"assistant","uuid":"a\#($0)","message":{"content":[{"type":"text","text":"m\#($0)"}]}}"# }
+    src.set(path, lines.joined(separator: "\n") + "\n")
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
+        locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
+        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+    await model.refresh()
+    while model.hasEarlier { await model.loadEarlier() }
+    #expect(model.transcript.items.count == 2_100)
+    src.delay.withLock { $0 = .milliseconds(300) }
+    let reads = src.reads.withLock { $0.count }
+    let busy = Task { await model.refresh() }                   // holds the reader during a slow read
+    while src.reads.withLock({ $0.count }) == reads { await Task.yield() }
+    let trim = Task { await model.trimOffscreen() }             // off screen: waits for the reader
+    let run = Task { await model.run() }                        // re-pushed meanwhile
+    while model.activeRuns == 0 { await Task.yield() }
+    await trim.value
+    await busy.value
+    await model.refresh()
+    #expect(model.transcript.items.count == 2_100)              // still on screen: nothing cut
+    run.cancel()
+    await run.value
+    #expect(model.transcript.items.count == ChatModel.offscreenItems)
+}
