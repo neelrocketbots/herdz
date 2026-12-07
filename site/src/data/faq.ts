@@ -24,7 +24,7 @@ export const faq: FaqEntry[] = [
   },
   {
     question: 'Which agents does it support?',
-    answer: 'Claude Code agents running in Herdr. Other agents may come later.',
+    answer: 'Claude Code agents running in Herdr.',
   },
   {
     question: 'When can I try it?',
