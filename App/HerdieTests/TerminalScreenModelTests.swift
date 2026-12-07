@@ -218,3 +218,38 @@ private final class Log: @unchecked Sendable {
 @MainActor @Test func missingFolderSurfacesItsOwnWords() {
     #expect(TerminalScreenModel.message(NewSpaceError.noFolder("/x/app"), fallback: "f") == "There's no folder at /x/app on your Mac.")
 }
+
+@MainActor @Test func runBacksOffWhileReadsFail() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in log.add("read"); throw ActionError.unavailable }
+    let m = screenModel(d)
+    let task = Task { await m.run(every: .milliseconds(30)) }
+    try? await Task.sleep(for: .milliseconds(200))
+    task.cancel()
+    await task.value
+    // Reads at about 0, 30, 90, 210 ms; a fixed 30 ms interval would read seven times.
+    #expect(log.all.count <= 5)
+}
+
+@MainActor @Test func repeatedFailureIsAnnouncedOnce() async {
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in throw ActionError.notFound }
+    let m = TerminalScreenModel(terminalID: "t2", store: HerdrStore(), deps: d, errorLifetime: .milliseconds(30))
+    await m.refresh()
+    #expect(m.error == "This terminal is gone.")
+    #expect(await eventually { m.error == nil })
+    await m.refresh()
+    #expect(m.error == nil)
+}
+
+@MainActor @Test func exitedTerminalIsReadOnceNotPolled() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t2","state":"exited","turn":1}"#)])
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in log.add("read"); return "" }
+    let m = TerminalScreenModel(terminalID: "t2", store: store, deps: d)
+    await m.run(every: .milliseconds(5))   // returns by itself
+    #expect(log.all.count == 1)
+}

@@ -28,6 +28,14 @@ final class PanePreviewModel {
         min(base * (1 << min(max(failures, 0), 3)), base * 5)
     }
 
+    /// Whether a card keeps reading its screen: only a live pane that is working, or has no agent status (a
+    /// plain shell). Idle, done and blocked agents change only with their turn or state, which restarts the card.
+    nonisolated static func polls(_ terminal: Terminal) -> Bool {
+        guard terminal.isLive else { return false }
+        guard let status = terminal.status else { return true }
+        return status.phase == .working
+    }
+
     /// While the card is visible: read now, then every `interval`. The card restarts this when the
     /// terminal's turn or status changes, so those show at once.
     func run(every interval: Duration = .seconds(2)) async {

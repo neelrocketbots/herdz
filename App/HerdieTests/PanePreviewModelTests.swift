@@ -166,3 +166,18 @@ private final class Calls: @unchecked Sendable {
         #expect(TerminalScreenModel.message(error, fallback: "x") == "Started t12, but: This terminal is gone.")
     }
 }
+
+private func terminal(_ json: String) throws -> Terminal { try JSONDecoder().decode(Terminal.self, from: Data(json.utf8)) }
+
+@Test func onlyWorkingOrStatuslessLivePanesPoll() throws {
+    let working = try terminal(#"{"address":"a","state":"live","status":{"state":"working","app":"claude-code"}}"#)
+    let idle = try terminal(#"{"address":"a","state":"live","status":{"state":"idle","app":"claude-code"}}"#)
+    let done = try terminal(#"{"address":"a","state":"live","status":{"state":"done","app":"claude-code"}}"#)
+    let shell = try terminal(#"{"address":"a","state":"live"}"#)
+    let exited = try terminal(#"{"address":"a","state":"exited"}"#)
+    #expect(PanePreviewModel.polls(working))
+    #expect(PanePreviewModel.polls(shell))
+    #expect(!PanePreviewModel.polls(idle))
+    #expect(!PanePreviewModel.polls(done))
+    #expect(!PanePreviewModel.polls(exited))
+}

@@ -25,9 +25,14 @@ struct InboxView: View {
                     Button("Show \(idle.hidden) more") { withAnimation { showAllIdle = true } }
                         .font(.footnote.weight(.semibold)).padding(.horizontal, 6)
                 }
-                if sections.isEmpty, model.connectionState == .connected {
-                    Text(searching ? "No terminal matches “\(query)”." : "No Claude agents running in Herdr.")
-                        .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                if sections.isEmpty {
+                    if model.connectionState == .connected {
+                        Text(searching ? "No terminal matches “\(query)”." : "No Claude agents running in Herdr.")
+                            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                    } else if case .failed = model.connectionState {
+                    } else if model.connectionState != .connecting {
+                        SpacesEmptyView(state: SpacesEmpty.kind(for: model.connectionState))
+                    }
                 }
             }
             .padding(.horizontal, 16)

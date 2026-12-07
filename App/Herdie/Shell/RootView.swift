@@ -2,13 +2,16 @@ import SwiftUI
 
 /// Two tabs: Inbox (agents by what needs you) and Spaces (the Mac's layout).
 struct RootView: View {
+    @State private var inboxPath: [Route] = []
+    @State private var spacesPath: [Route] = []
+
     var body: some View {
         TabView {
             SwiftUI.Tab("Inbox", systemImage: "tray") {
-                NavigationStack { InboxView().routeDestinations() }
+                NavigationStack(path: $inboxPath) { InboxView().routeDestinations(path: inboxPath) }
             }
             SwiftUI.Tab("Spaces", systemImage: "square.grid.2x2") {
-                NavigationStack { SpacesView().routeDestinations() }
+                NavigationStack(path: $spacesPath) { SpacesView().routeDestinations(path: spacesPath) }
             }
         }
     }
@@ -16,18 +19,25 @@ struct RootView: View {
 
 extension View {
     /// Chat, Space and Terminal screens, reachable from any stack.
-    func routeDestinations() -> some View {
-        navigationDestination(for: Route.self) { RouteDestination(route: $0) }
+    func routeDestinations(path: [Route] = []) -> some View {
+        navigationDestination(for: Route.self) { RouteDestination(route: $0, path: path) }
     }
 }
 
 private struct RouteDestination: View {
     @Environment(AppModel.self) private var model
     let route: Route
+    let path: [Route]
+
+    /// The route just under this one in the stack (the last match, in case a route repeats).
+    private var below: Route? {
+        guard let i = path.lastIndex(of: route), i > 0 else { return nil }
+        return path[i - 1]
+    }
 
     var body: some View {
         switch route {
-        case .chat(let id): ChatView(model: model.chatModel(for: id))
+        case .chat(let id): ChatView(model: model.chatModel(for: id), routeBelow: below)
         case .space(let id): SpaceView(spaceID: id)
         case .terminal(let id): TerminalView(model: model.terminalScreenModel(for: id))
         }

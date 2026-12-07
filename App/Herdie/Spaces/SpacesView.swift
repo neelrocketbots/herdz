@@ -12,12 +12,6 @@ struct SpacesView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(model.configs.current?.name ?? "Mac").font(.headline)
-                    Spacer()
-                    if LayoutCapabilities.newSpace != .unsupported {
-                        Button { showNewSpace = true } label: { Image(systemName: "plus") }
-                            .buttonStyle(.glass)
-                            .accessibilityLabel("New space on \(model.configs.current?.name ?? "this Mac")")
-                    }
                 }
                 .padding(.horizontal, 6)
                 if !rows.isEmpty {

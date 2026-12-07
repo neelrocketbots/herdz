@@ -17,6 +17,8 @@ final class TerminalScreenModel {
     @ObservationIgnored private let errorLifetime: Duration
     @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var errorGeneration = 0
+    /// The last read failure shown: the same failure on a repeated read is not announced again.
+    @ObservationIgnored private var lastReadError: String?
 
     init(terminalID: String, store: HerdrStore, deps: TerminalDeps, errorLifetime: Duration = .seconds(3)) {
         self.terminalID = terminalID
@@ -29,18 +31,25 @@ final class TerminalScreenModel {
     var canSend: Bool { !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// A newer refresh, or cancellation, makes this one's result moot: it is dropped, error included.
-    func refresh() async {
+    /// Returns whether the read worked.
+    @discardableResult
+    func refresh() async -> Bool {
         refreshGeneration += 1
         let generation = refreshGeneration
         do {
             let text = try await deps.screen(terminalID, TerminalCalls.screenHistory)
-            guard generation == refreshGeneration, !Task.isCancelled else { return }
+            guard generation == refreshGeneration, !Task.isCancelled else { return true }
+            lastReadError = nil
             let new = ScreenText.lines(text)
             if new != lines { lines = new }
+            return true
         } catch is CancellationError {
+            return true
         } catch {
-            guard generation == refreshGeneration, !Task.isCancelled else { return }
-            show(Self.message(error, fallback: "Couldn't read this terminal."))
+            guard generation == refreshGeneration, !Task.isCancelled else { return true }
+            let message = Self.message(error, fallback: "Couldn't read this terminal.")
+            if message != lastReadError { lastReadError = message; show(message) }
+            return false
         }
     }
 
@@ -56,11 +65,14 @@ final class TerminalScreenModel {
         }
     }
 
-    /// While on screen: read now, then every `interval`.
+    /// While on screen: read now, then every `interval`, backing off while reads fail (see
+    /// `PanePreviewModel.delay`). A terminal that is not live is read once.
     func run(every interval: Duration = .seconds(1)) async {
+        var failures = 0
         while !Task.isCancelled {
-            await refresh()
-            do { try await Task.sleep(for: interval) } catch { break }
+            failures = await refresh() ? 0 : failures + 1
+            if let terminal, !terminal.isLive { break }
+            do { try await Task.sleep(for: PanePreviewModel.delay(base: interval, failures: failures)) } catch { break }
         }
     }
 

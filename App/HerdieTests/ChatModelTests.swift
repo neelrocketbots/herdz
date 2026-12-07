@@ -857,6 +857,16 @@ private final class SeenLog: @unchecked Sendable {
     #expect(seen.all == ["t1@5"])
 }
 
+@MainActor @Test func aWorkingChatIsNotMarkedSeen() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":5,"status":{"state":"working","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let seen = SeenLog()
+    var d = deps(MemorySource(), path: "/x.jsonl")
+    d.markSeen = { t in seen.add(t.address) }
+    try await runBriefly(ChatModel(terminalID: "t1", store: store, deps: d))
+    #expect(seen.all.isEmpty)
+}
+
 @MainActor @Test func alreadySeenChatWritesNothing() async throws {
     let store = HerdrStore()
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":5,"labels":{"herdr.seen":"5"},"status":{"state":"done","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])

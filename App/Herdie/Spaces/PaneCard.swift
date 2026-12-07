@@ -16,6 +16,8 @@ struct PaneCard: View {
     /// For the VoiceOver label.
     let spaceName: String?
     @State private var preview: PanePreviewModel
+    /// The … button's size: grows with Dynamic Type, never below a 44 pt hit target.
+    @ScaledMetric(relativeTo: .body) private var menuSize: CGFloat = 44
 
     init(
         terminal: Terminal,
@@ -44,7 +46,7 @@ struct PaneCard: View {
                     Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
                     stateIcon
                     if busy { ProgressView().controlSize(.small).accessibilityLabel("Working on it") }
-                    Spacer(minLength: 40)   // room for the … menu
+                    Spacer(minLength: max(menuSize, 44) - 4)   // room for the … menu
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(preview.lines.enumerated()), id: \.offset) { _, line in
@@ -63,12 +65,12 @@ struct PaneCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
-        .overlay(alignment: .topTrailing) { menu.padding(6) }
+        .overlay(alignment: .topTrailing) { menu.padding(2) }
         // Polling runs only while the card is on screen: the LazyVStack builds visible cards and `.task` is
         // cancelled when one scrolls away. That is the bound on concurrent reads. It restarts (an immediate
         // read) when the turn or status changes. A terminal that is not live is read once, not polled.
         .task(id: RefreshKey(turn: terminal.turn, state: terminal.status?.state, live: terminal.isLive)) {
-            if terminal.isLive { await preview.run() } else { await preview.refresh() }
+            if PanePreviewModel.polls(terminal) { await preview.run() } else { await preview.refresh() }
         }
     }
 
@@ -105,7 +107,7 @@ struct PaneCard: View {
             if let onRestart { Button("Restart…", systemImage: "arrow.clockwise", action: onRestart) }
             Button("Close…", systemImage: "xmark.circle", role: .destructive, action: onClose)
         } label: {
-            Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: 36, height: 36).contentShape(Rectangle())
+            Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: max(menuSize, 44), height: max(menuSize, 44)).contentShape(Rectangle())
         }
         .disabled(busy)
         .accessibilityLabel("Actions for \(terminal.paneTitle)")
