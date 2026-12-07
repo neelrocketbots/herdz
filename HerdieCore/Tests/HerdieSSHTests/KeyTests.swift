@@ -1,6 +1,7 @@
 import Testing
 import CryptoKit
 import Foundation
+import HerdieCore
 @testable import HerdieSSH
 
 @Test func p256PublicKeyText() {

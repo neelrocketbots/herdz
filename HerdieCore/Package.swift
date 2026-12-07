@@ -29,6 +29,7 @@ let package = Package(
         .testTarget(
             name: "HerdieSSHTests",
             dependencies: [
+                "HerdieCore",
                 "HerdieSSH",
                 .product(name: "Citadel", package: "Citadel"),
                 .product(name: "NIOCore", package: "swift-nio"),

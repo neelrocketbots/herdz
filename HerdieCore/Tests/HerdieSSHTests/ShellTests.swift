@@ -1,4 +1,5 @@
 import Foundation
+import HerdieCore
 import Testing
 @testable import HerdieSSH
 

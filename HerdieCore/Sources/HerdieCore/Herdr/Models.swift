@@ -117,14 +117,27 @@ public struct FileReadResult: Decodable, Sendable {
 
 public struct ExecResult: Decodable, Sendable {
     public var code: Int32?
+    /// Base64, as hc sends it.
     public var stdout: String
     public var stderr: String
     public var timedOut: Bool
+    /// hc cut stdout at its 8 MiB cap.
+    public var truncated: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case code, stdout, stderr
+        case code, stdout, stderr, truncated
         case timedOut = "timed_out"
     }
+
+    public init(code: Int32?, stdout: Data, stderr: String = "", timedOut: Bool = false, truncated: Bool = false) {
+        self.code = code
+        self.stdout = stdout.base64EncodedString()
+        self.stderr = Data(stderr.utf8).base64EncodedString()
+        self.timedOut = timedOut
+        self.truncated = truncated
+    }
+
+    public var stdoutData: Data? { Data(base64Encoded: stdout) }
 
     public var stdoutText: String { Data(base64Encoded: stdout).map { String(decoding: $0, as: UTF8.self) } ?? "" }
     public var stderrText: String { Data(base64Encoded: stderr).map { String(decoding: $0, as: UTF8.self) } ?? "" }
