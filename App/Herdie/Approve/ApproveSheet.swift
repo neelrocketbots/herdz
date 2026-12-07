@@ -6,6 +6,9 @@ struct ApproveSheet: View {
     @Bindable var model: ChatModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Re-armed whenever the request changes: a tap within `TapGuard.delay` of it is ignored.
+    @State private var tapGuard = TapGuard()
+    @State private var armed = false
 
     var body: some View {
         let prompt = ApprovalPrompt(pending: model.transcript.pendingToolUse)
@@ -32,7 +35,7 @@ struct ApproveSheet: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(d == .no ? .red : .green)
-                            .disabled(model.isAnswering)
+                            .disabled(model.isAnswering || !armed)
                         }
                     }
                     .padding(.top, 4)
@@ -55,9 +58,17 @@ struct ApproveSheet: View {
         }
         // Large whenever the request might not fit above the fold at medium.
         .presentationDetents(prompt.opensLarge(accessibilitySize: typeSize.isAccessibilitySize) ? [.large] : [.medium, .large])
+        .task(id: prompt) {
+            tapGuard = TapGuard()
+            armed = false
+            try? await Task.sleep(for: TapGuard.delay)
+            armed = true
+        }
     }
 
     private func answer(_ d: ApprovalDecision) async {
+        // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
+        guard tapGuard.allows() else { return }
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
     }

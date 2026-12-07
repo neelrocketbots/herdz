@@ -38,6 +38,8 @@ struct ChatView: View {
     @State private var repinPending = false
     @State private var repinTick = 0
     @FocusState private var composerFocused: Bool
+    /// When the composer last lost focus: blocking disables it, which drops focus in the same update.
+    @State private var focusLostAt: ContinuousClock.Instant?
     /// The last message seen at the bottom; messages after it are counted on the jump button.
     @State private var lastSeenID: String?
 
@@ -191,10 +193,14 @@ struct ChatView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
-        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil { showApprove = true } } }
+        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }
+        .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
+        .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
         .onChange(of: model.isBlocked) { _, blocked in
             // Every change supersedes a handoff still waiting.
             handoff?.cancel(); handoff = nil
+            // Never pop the sheet under a typing thumb: the "Needs your approval" bar and the haptic say it instead.
+            if blocked, !typingAllowsPresent { return }
             // An approval outranks a file preview: close the preview first, then present the sheet.
             switch ApproveHandoff.decide(blocked: blocked, previewOpen: openFile != nil) {
             case .present: showApprove = true
@@ -205,12 +211,16 @@ struct ChatView: View {
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
                     // Only turns it on: the user may have opened the sheet themselves meanwhile.
-                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: openFile != nil) { showApprove = true }
+                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: openFile != nil), typingAllowsPresent { showApprove = true }
                 }
             }
         }
         .onDisappear { handoff?.cancel(); handoff = nil }
         .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
+    }
+
+    private var typingAllowsPresent: Bool {
+        ApprovalPresentation.autoPresents(composerFocused: composerFocused, focusLostAt: focusLostAt)
     }
 
     /// Puts new rows on screen (only while the list is still).
