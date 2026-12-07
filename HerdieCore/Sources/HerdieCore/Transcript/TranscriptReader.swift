@@ -90,13 +90,19 @@ public actor TranscriptReader {
                 earliestLine = nextLine
                 hasEarlier = nextLine > 1
             }
-            var result = try await source.read(path: path, offset: nextLine, limit: nil)
-            if result.lines < nextLine - 1 {
-                // The file shrank (rewritten): start again from its last window.
-                nextLine = max(1, result.lines - Self.window + 1)
-                earliestLine = nextLine
-                hasEarlier = nextLine > 1
+            var result: FileReadResult
+            do {
                 result = try await source.read(path: path, offset: nextLine, limit: nil)
+            } catch let error as HCError where error.kind == "invalid_params" {
+                // hc rejects an offset past the end ("offset N: the file has M lines"), including the
+                // caught-up offset lines + 1. Probe the line count (offset 1 is always valid) to tell apart.
+                let count = try await source.read(path: path, offset: 1, limit: 0).lines
+                if count == nextLine - 1 { return }     // nothing new
+                guard count < nextLine - 1 else { throw error }
+                result = try await restartAtLastWindow(path: path, lines: count)
+            }
+            if result.lines < nextLine - 1 {
+                result = try await restartAtLastWindow(path: path, lines: result.lines)
             }
             let parsed = Self.records(in: result.text, keepPartialLast: false)
             transcript.append(parsed.records)
@@ -109,6 +115,14 @@ public actor TranscriptReader {
         } catch let error as HCError where error.kind == "not_found" {
             return
         }
+    }
+
+    /// The file shrank (rewritten): start again from its last window.
+    private func restartAtLastWindow(path: String, lines: Int) async throws -> FileReadResult {
+        nextLine = max(1, lines - Self.window + 1)
+        earliestLine = nextLine
+        hasEarlier = nextLine > 1
+        return try await source.read(path: path, offset: nextLine, limit: nil)
     }
 
     /// Parses complete lines. The last line counts only if it ends in "\n" (unless `keepPartialLast`).

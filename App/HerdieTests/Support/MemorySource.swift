@@ -20,6 +20,10 @@ final class MemorySource: TranscriptSource, Sendable {
         if pause > .zero { try await Task.sleep(for: pause) }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) + "\n" }
         if text.hasSuffix("\n") { lines.removeLast() } else if let last = lines.popLast() { lines.append(String(last.dropLast())) }
+        // Like hc: an offset past the end (or below 1) is invalid_params. Offset 1 on an empty file is fine.
+        if offset < 1 || offset > max(lines.count, 1) {
+            throw HCError.rpc(code: -32602, message: "offset \(offset): the file has \(lines.count) lines", kind: "invalid_params", hint: nil)
+        }
         let first = max(offset, 1)
         let end = limit.map { min(lines.count, first - 1 + $0) } ?? lines.count
         var slice = ""

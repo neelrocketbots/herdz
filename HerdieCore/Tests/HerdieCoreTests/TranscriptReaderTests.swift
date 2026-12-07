@@ -21,6 +21,10 @@ final class MemorySource: TranscriptSource, Sendable {
         if pause > .zero { try await Task.sleep(for: pause) }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) + "\n" }
         if text.hasSuffix("\n") { lines.removeLast() } else if let last = lines.popLast() { lines.append(String(last.dropLast())) }
+        // Like hc: an offset past the end (or below 1) is invalid_params. Offset 1 on an empty file is fine.
+        if offset < 1 || offset > max(lines.count, 1) {
+            throw HCError.rpc(code: -32602, message: "offset \(offset): the file has \(lines.count) lines", kind: "invalid_params", hint: nil)
+        }
         let first = max(offset, 1)
         let end = limit.map { min(lines.count, first - 1 + $0) } ?? lines.count
         var slice = ""
@@ -178,4 +182,66 @@ private func texts(_ t: Transcript) -> [String] {
     #expect(texts(try await r2.refresh(session: ref("s1"))) == ["one"])
     src2.set(path, line("p1", "one") + "\n" + partial + "\n")
     #expect(texts(try await r2.refresh(session: ref("s1"))) == ["one", "two"])
+}
+
+@Test func secondRefreshWithNothingNewIsANoOp() async throws {
+    let src = MemorySource()
+    src.set("/c/projects/-r/s1.jsonl", (1...3).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    let t1 = try await reader.refresh(session: ref("s1"))
+    let t2 = try await reader.refresh(session: ref("s1"))
+    let t3 = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t1) == ["m1", "m2", "m3"])
+    #expect(texts(t2) == texts(t1))
+    #expect(texts(t3) == texts(t1))
+}
+
+@Test func refreshAfterCaughtUpPicksUpOnlyNewLines() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let base = (1...3).map { line("a\($0)", "m\($0)") }
+    src.set(path, base.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    _ = try await reader.refresh(session: ref("s1"))   // caught up, no-op
+    src.set(path, (base + [line("a4", "m4"), line("a5", "m5")]).joined(separator: "\n") + "\n")
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t) == ["m1", "m2", "m3", "m4", "m5"])
+}
+
+@Test func shrinkBelowCaughtUpPointResetsToLastWindow() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...5).map { line("a\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.set(path, (1...2).map { line("z\($0)", "n\($0)") }.joined(separator: "\n") + "\n")
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t).suffix(2) == ["n1", "n2"])
+    src.set(path, (1...2).map { line("z\($0)", "n\($0)") }.joined(separator: "\n") + "\n" + line("z3", "n3") + "\n")
+    #expect(texts(try await reader.refresh(session: ref("s1"))).last == "n3")
+}
+
+@Test func emptyFileIsFineThenPicksUpLines() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, "")
+    let reader = TranscriptReader(source: src)
+    #expect(texts(try await reader.refresh(session: ref("s1"))).isEmpty)
+    #expect(texts(try await reader.refresh(session: ref("s1"))).isEmpty)
+    src.set(path, line("a1", "one") + "\n")
+    #expect(texts(try await reader.refresh(session: ref("s1"))) == ["one"])
+    #expect(texts(try await reader.refresh(session: ref("s1"))) == ["one"])
+}
+
+@Test func memorySourceRejectsOffsetsPastTheEndLikeHC() async throws {
+    let src = MemorySource()
+    src.set("/f", "a\nb\n")
+    _ = try await src.read(path: "/f", offset: 2, limit: nil)
+    for offset in [0, 3] {
+        await #expect(throws: HCError.self) { _ = try await src.read(path: "/f", offset: offset, limit: nil) }
+    }
+    src.set("/e", "")
+    _ = try await src.read(path: "/e", offset: 1, limit: nil)
+    await #expect(throws: HCError.self) { _ = try await src.read(path: "/e", offset: 2, limit: nil) }
 }

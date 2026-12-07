@@ -70,10 +70,10 @@ extension LocalHCTests {
         var located: SessionRef?
         try await Self.poll("session file", { located = try await locator.locate(pid: pid); return located != nil })
         let ref = try #require(located)
-        // A fresh reader per read: a long-lived reader's second refresh with no new lines asks hc for
-        // offset lines+1, which hc rejects ("offset N: the file has N-1 lines"). See task-8-report.md.
+        // One reader across all polls: refreshes with nothing new must be quiet no-ops.
+        let reader = TranscriptReader(source: HCTranscriptSource(client: client))
         @Sendable func transcript() async throws -> Transcript {
-            try await TranscriptReader(source: HCTranscriptSource(client: client)).refresh(session: ref)
+            try await reader.refresh(session: ref)
         }
 
         // Reply: a prompt that needs a permission (writing a file).
