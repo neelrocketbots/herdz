@@ -9,6 +9,8 @@ struct PaneCard: View {
     let onClose: () -> Void
     /// Nil hides Restart (Task 0 found the phone can't place a terminal into a tab).
     let onRestart: (() -> Void)?
+    /// Claude panes: open the raw terminal instead of the chat.
+    let onOpenTerminal: (() -> Void)?
     /// An action on this pane is running: its menu is off and a spinner shows.
     let busy: Bool
     /// This card's own message (an action failed or did nothing).
@@ -25,6 +27,7 @@ struct PaneCard: View {
         onStop: @escaping () -> Void,
         onClose: @escaping () -> Void,
         onRestart: (() -> Void)? = nil,
+        onOpenTerminal: (() -> Void)? = nil,
         busy: Bool = false,
         notice: String? = nil,
         spaceName: String? = nil
@@ -36,6 +39,7 @@ struct PaneCard: View {
         self.onStop = onStop
         self.onClose = onClose
         self.onRestart = onRestart
+        self.onOpenTerminal = onOpenTerminal
         _preview = State(initialValue: PanePreviewModel(terminalID: terminal.address, screen: screen))
     }
 
@@ -103,6 +107,9 @@ struct PaneCard: View {
 
     private var menu: some View {
         Menu {
+            if let onOpenTerminal, Self.offersTerminal(terminal) {
+                Button("Terminal", systemImage: "apple.terminal", action: onOpenTerminal)
+            }
             Button("Stop", systemImage: "stop.circle", action: onStop)
             if let onRestart { Button("Restart…", systemImage: "arrow.clockwise", action: onRestart) }
             Button("Close…", systemImage: "xmark.circle", role: .destructive, action: onClose)
@@ -112,4 +119,8 @@ struct PaneCard: View {
         .disabled(busy)
         .accessibilityLabel("Actions for \(terminal.paneTitle)")
     }
+
+    /// Only Claude panes: a shell's card already opens its terminal.
+    static func offersTerminal(_ terminal: Terminal) -> Bool { terminal.isClaudeAgent }
 }
+

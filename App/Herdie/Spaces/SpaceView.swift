@@ -116,6 +116,7 @@ struct SpaceView: View {
                                     onStop: { confirm = .stop(terminal) },
                                     onClose: { confirm = .close(terminal) },
                                     onRestart: canPlace ? { confirm = .restart(terminal) } : nil,
+                                    onOpenTerminal: { model.push(.terminal(terminal.address)) },
                                     busy: busy.contains(terminal.address),
                                     notice: notices[terminal.address],
                                     spaceName: SpaceNames.name(of: space, terminals: model.store.terminals)

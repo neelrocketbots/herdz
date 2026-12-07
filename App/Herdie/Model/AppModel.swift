@@ -49,6 +49,13 @@ final class AppModel {
     /// The host key each Mac last presented, pinned or not: what "Trust new key" pins after confirmation.
     private(set) var seenHostKeys: [UUID: String] = [:]
 
+    /// A screen to show, applied by `RootView`.
+    private(set) var navigationRequest: NavigationRequest?
+    /// On the tab in use (a menu's Terminal or Space).
+    func push(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: false) }
+    /// Inbox, on a fresh stack (a banner's tap).
+    func open(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: true) }
+
     init(
         configs: MacConfigStore = MacConfigStore(),
         defaults: UserDefaults = .standard,

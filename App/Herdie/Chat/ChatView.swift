@@ -8,7 +8,6 @@ struct ChatView: View {
     var routeBelow: Route?
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.pushRoute) private var pushRoute
     @State private var showApprove = false
     /// Pushed once the approve sheet is gone (its Terminal button).
     @State private var routeAfterApprove: Route?
@@ -271,11 +270,17 @@ struct ChatView: View {
                         .accessibilityLabel(SubagentLabels.running(model.subagents.runningCount))
                 }
             }
-            if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: Route.space(spaceID)) { Image(systemName: "square.grid.2x2") }
-                        .accessibilityLabel("Open space")
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    // The raw terminal, for anything the chat can't show.
+                    Button("Terminal", systemImage: "apple.terminal") { app.push(.terminal(model.terminalID)) }
+                    if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
+                        Button("Space", systemImage: "square.grid.2x2") { app.push(.space(spaceID)) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
                 }
+                .accessibilityLabel("More")
             }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
@@ -295,12 +300,12 @@ struct ChatView: View {
         .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
         .sheet(isPresented: $showApprove, onDismiss: {
-            if let route = routeAfterApprove { routeAfterApprove = nil; pushRoute?(route) }
+            if let route = routeAfterApprove { routeAfterApprove = nil; app.push(route) }
         }) {
-            ApproveSheet(model: model, openTerminal: pushRoute.map { _ in {
+            ApproveSheet(model: model, openTerminal: {
                 routeAfterApprove = .terminal(model.terminalID)
                 showApprove = false
-            } })
+            })
         }
     }
 
