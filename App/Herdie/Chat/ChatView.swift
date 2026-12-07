@@ -180,8 +180,7 @@ struct ChatView: View {
         .herdieLinks(openFile: OpenFileAction { openFile = $0 })
         .task(id: model.previewCwd) { await model.loadGitHubRepo() }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
-        // A bar, not an inset: rows scrolling under the composer fade behind it instead of showing through.
-        .safeAreaBar(edge: .bottom) {
+        .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 if let note = model.answerNote {
                     Label(note, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
