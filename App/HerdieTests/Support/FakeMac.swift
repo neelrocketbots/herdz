@@ -12,7 +12,7 @@ final class FakeMac: Sendable {
     let putData = Mutex<[Data]>([])
     let screenError = Mutex<Error?>(nil)
     /// Called with the key names of each `keys` call (after it is recorded).
-    let onKeys = Mutex<(@Sendable ([String]) -> Void)?>(nil)
+    let onKeys = Mutex<(@Sendable ([String]) async -> Void)?>(nil)
     init(_ screens: [String] = []) { self.screens = Mutex(screens) }
 
     var screen: @Sendable (String) async throws -> String {
@@ -26,7 +26,7 @@ final class FakeMac: Sendable {
         ComposerDeps(
             keys: { _, k in
                 self.keys.withLock { $0.append(k) }
-                self.onKeys.withLock { $0 }?(k)
+                await self.onKeys.withLock { $0 }?(k)
             },
             put: { _, name, data in self.puts.withLock { $0.append(name) }; self.putData.withLock { $0.append(data) }; return "/Users/n/.hc/put/\(name)" },
             catalog: catalog,

@@ -102,17 +102,32 @@ final class PreviewDialogScreen: Sendable {
     var keys: @Sendable (String, [String]) async throws -> Void { { _, k in if k == ["esc"] { self.open.withLock { $0 = false } } } }
 }
 
+/// A fake Mac screen for `-herdiePreviewQueued`: one message waits in Claude Code's queue while it works.
+/// Keys go nowhere (the screenshot shows the bubble and the Send now confirmation, not their effect).
+enum PreviewQueuedScreen {
+    static let screen = [
+        "  The most famous early example was the Pharos of Alexandria.",
+        "❯\u{a0}after that, say bye",
+        "  ⎿  Queued · ctrl+enter to send now",
+        "",
+        String(repeating: "─", count: 60),
+        "❯\u{a0}Press up to edit queued messages",
+        String(repeating: "─", count: 60),
+        "  ? for shortcuts",
+    ].joined(separator: "\n")
+}
+
 @MainActor
 enum ChatPreviewData {
     static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
-                      dialog: Bool = false) -> ChatModel {
+                      dialog: Bool = false, queued: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
                 "address": .string("t1"), "state": .string("live"), "turn": .int(3),
                 "status_ms": .int(Int64(Date().timeIntervalSince1970 * 1000)),
                 "labels": .object(["where": .string("acme-web / 1")]),
-                "status": .object(["app": .string("claude-code"), "state": .string(blocked ? "blocked" : "idle"), "msg": .string("Wants to run rm -rf build")]),
+                "status": .object(["app": .string("claude-code"), "state": .string(queued ? "working" : blocked ? "blocked" : "idle"), "msg": .string("Wants to run rm -rf build")]),
                 "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
             ]),
         ])
@@ -131,7 +146,13 @@ enum ChatPreviewData {
             deps.screen = mac.screen
             deps.composer = ComposerDeps(keys: mac.keys)
         }
+        if queued {
+            deps.screen = { _ in PreviewQueuedScreen.screen }
+            deps.composer = ComposerDeps(keys: { _, _ in })
+        }
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
+        // Sent while working, so it waits in the queue (seeded through the real send, ruling 19), once the rows are up, like a real send.
+        if queued { Task { try? await Task.sleep(for: .seconds(1.5)); model.draft = "after that, say bye"; await model.send() } }
         if slash { model.draft = "/co" }
         if attachments {
             for color in [UIColor.systemTeal, .systemOrange] {
@@ -161,6 +182,7 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewSlash`: the draft is `/co`, so the slash list shows.
     /// `-herdiePreviewAttachments`: two pictures wait in the composer.
     /// `-herdiePreviewDialog`: `/cost`'s dialog is open on the Mac (with `-herdiePreviewDialogSheet`, its sheet too).
+    /// `-herdiePreviewQueued`: Claude works and one message waits in its queue (`-herdiePreviewQueuedConfirm`: Send now asks).
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
     @State private var model = ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
@@ -170,7 +192,8 @@ struct ChatPreviewScreen: View {
             longPrompt: ProcessInfo.processInfo.arguments.contains("-herdiePreviewLongPrompt"),
             slash: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlash"),
             attachments: ProcessInfo.processInfo.arguments.contains("-herdiePreviewAttachments"),
-            dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"))
+            dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"),
+            queued: ProcessInfo.processInfo.arguments.contains("-herdiePreviewQueued"))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.

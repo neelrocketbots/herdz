@@ -88,3 +88,23 @@ private func records(_ name: String) throws -> [TranscriptRecord] {
     let line = #"{"type":"assistant","uuid":"a9","message":{"content":[{"type":"thinking","thinking":"","signature":"sig"},{"type":"thinking","thinking":"  \n "},{"type":"text","text":"Hi"}]}}"#
     #expect(TranscriptParser.parse(line: line) == [.assistantText(uuid: "a9#2", text: "Hi")])
 }
+
+@Test func queuedCommandAttachmentIsAUserMessage() {
+    let line = #"{"type":"attachment","uuid":"a1","attachment":{"type":"queued_command","prompt":"<hc from=\"t4r\">queued two</hc>","commandMode":"prompt"}}"#
+    #expect(TranscriptParser.parse(line: line) == [.user(uuid: "a1", text: "queued two", imageCount: 0)])
+    #expect(TranscriptParser.parse(line: #"{"type":"queue-operation","operation":"enqueue","content":"x"}"#).isEmpty)
+    #expect(TranscriptParser.parse(line: #"{"type":"attachment","uuid":"a2","attachment":{"type":"todo"}}"#).isEmpty)
+}
+
+/// Other modes carry task and teammate notifications, already shown from their own records.
+@Test func queuedCommandOfAnotherModeIsSkipped() {
+    let line = #"{"type":"attachment","uuid":"a3","attachment":{"type":"queued_command","prompt":"<task-notification><status>completed</status></task-notification>","commandMode":"task-notification"}}"#
+    #expect(TranscriptParser.parse(line: line).isEmpty)
+    #expect(TranscriptParser.parse(line: #"{"type":"attachment","uuid":"a4","attachment":{"type":"queued_command","prompt":"x"}}"#).isEmpty)
+}
+
+@Test func recordedQueueLinesGiveOneUserMessage() throws {
+    let records = try Fixture.text("transcript-queued.jsonl").split(separator: "\n").flatMap { TranscriptParser.parse(line: String($0)) }
+    #expect(records.count == 1)
+    if case .user(_, let text, _) = records.first { #expect(text == "after that, say bye") } else { Issue.record("not a user record") }
+}

@@ -76,26 +76,7 @@ struct ChatView: View {
                         ChatItemRow(item: item).id(item.id)
                             .onAppear { if userScrolled, item.id == rows.first?.id { model.topReached() } }
                     }
-                    ForEach(model.pendingItems, id: \.id) { pending in let text = pending.text
-                        // Same bubble as the user row it turns into, so the swap doesn't flash.
-                        HStack { Spacer(minLength: 40)
-                            VStack(alignment: .trailing, spacing: 2) {
-                                if !text.isEmpty {
-                                    Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
-                                }
-                                HStack(spacing: 4) {
-                                    if pending.images > 0 {
-                                        Image(systemName: "photo")
-                                        Text("\(pending.images)").accessibilityHidden(true)
-                                    }
-                                    Image(systemName: "clock").accessibilityLabel("Sending")
-                                }
-                                .font(.caption2).foregroundStyle(.secondary)
-                                .accessibilityElement(children: .combine)
-                                .accessibilityLabel(pending.images > 0 ? "Sending, \(pending.images) \(pending.images == 1 ? "image" : "images")" : "Sending")
-                            }
-                        }
-                    }
+                    ForEach(model.pendingItems, id: \.id) { pending in PendingBubble(pending: pending, model: model) }
                     Color.clear.frame(height: 1).id("bottom")
                         // Checked over 32 pt reaching up into the last row, so a list a few points short of
                         // the end still counts as at the bottom.
@@ -231,6 +212,11 @@ struct ChatView: View {
                         .padding(.vertical, 4)
                         .task(id: note.id) { try? await Task.sleep(for: .seconds(4)); guard !Task.isCancelled else { return }; model.clearAnswerNote() }
                 }
+                if let note = model.queueNote {
+                    Label(note, systemImage: "paperplane.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                        .task(id: note) { try? await Task.sleep(for: .seconds(3)); guard !Task.isCancelled else { return }; model.clearQueueNote() }
+                }
                 if model.isBlocked {
                     Button { showApprove = true } label: {
                         Label("Needs your approval", systemImage: "hand.raised.fill").font(.headline).frame(maxWidth: .infinity)
@@ -287,6 +273,8 @@ struct ChatView: View {
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
+        // Edit put the queued text in the draft: carry on typing.
+        .onChange(of: model.focusTick) { _, _ in composerFocused = true }
         .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
         .sensoryFeedback(.success, trigger: model.answerNote?.id) { _, id in id != nil }
         .onChange(of: model.isBlocked) { _, blocked in
@@ -339,6 +327,42 @@ struct ChatView: View {
     /// Messages after the last one seen at the bottom.
     private var unseenCount: Int {
         ChatScroll.unseenCount(items: rows, lastSeenID: lastSeenID)
+    }
+}
+
+/// A send not yet in the transcript. Same bubble as the user row it turns into, so the swap doesn't flash.
+/// A queued one has Send now and Edit on its leading side.
+struct PendingBubble: View {
+    let pending: ChatModel.PendingItem
+    @Bindable var model: ChatModel
+
+    var body: some View {
+        HStack(alignment: .bottom) {
+            Spacer(minLength: 40)
+            if pending.queued { QueuedActions(model: model) }
+            VStack(alignment: .trailing, spacing: 2) {
+                if !pending.text.isEmpty {
+                    Text(pending.text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                }
+                HStack(spacing: 4) {
+                    if pending.images > 0 {
+                        Image(systemName: "photo")
+                        Text("\(pending.images)").accessibilityHidden(true)
+                    }
+                    if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(label)
+            }
+        }
+    }
+
+    private var busy: Bool { pending.queued && model.isQueueActionBusy }
+
+    private var label: String {
+        let state = pending.queued ? (busy ? "Working" : "Queued") : "Sending"
+        return pending.images > 0 ? "\(state), \(pending.images) \(pending.images == 1 ? "image" : "images")" : state
     }
 }
 

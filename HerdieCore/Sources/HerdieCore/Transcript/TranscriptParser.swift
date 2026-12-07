@@ -25,6 +25,14 @@ public enum TranscriptParser {
         guard !line.isEmpty, let record = try? JSONValue(parsing: line) else { return [] }
         if (!includeSidechain && record["isSidechain"] == .bool(true)) || record["isMeta"] == .bool(true) { return [] }
         let uuid = record["uuid"]?.stringValue ?? "noid-" + fnv1a64Hex(line)
+        // A message typed while Claude worked and taken mid-turn: Claude Code records it only as this attachment.
+        // Only a person's prompt: other modes carry task and teammate notifications.
+        if record["type"]?.stringValue == "attachment" {
+            let a = record["attachment"]
+            guard a?["type"]?.stringValue == "queued_command", a?["commandMode"]?.stringValue == "prompt",
+                  let prompt = a?["prompt"]?.stringValue else { return [] }
+            return userRecords(uuid: uuid, text: prompt, images: 0)
+        }
         guard let content = record["message"]?["content"] else { return [] }
         switch record["type"]?.stringValue {
         case "user": return user(uuid: uuid, content: content, compact: record["isCompactSummary"] == .bool(true))

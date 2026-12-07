@@ -500,3 +500,187 @@ private func modelDialogScreen() -> String {
     #expect(sent.withLock { $0 } == ["/cost"])
     #expect(model.draft == "next")
 }
+
+// MARK: Queue (Task 7)
+
+private let queuedAbove = ["  ⎿  Queued · ctrl+enter to send now"]
+private func queueScreen() -> String { claudeScreen("Press up to edit queued messages", above: [#"❯ <hc from="t4r">q</hc>"#] + queuedAbove) }
+
+@MainActor @Test func sendWhileWorkingIsQueued() async throws {
+    let model = try composerModel(mac: FakeMac(), working: true)
+    model.draft = "after that, say bye"
+    await model.send()
+    #expect(model.pendingItems.first?.queued == true)
+}
+
+/// Ruling 6: an idle send turns the terminal working during the await; it was not queued.
+@MainActor @Test func idleSendThatStartsATurnIsNotQueued() async throws {
+    let box = Mutex<(HerdrStore, ChatModel)?>(nil)
+    let (model, store) = try composerModelWithStore(mac: FakeMac([claudeScreen("")]), send: { _, _ in
+        await MainActor.run { if let (s, m) = box.withLock({ $0 }) { setStatus(s, "working"); m.syncAgent() } }
+    })
+    box.withLock { $0 = (store, model) }
+    model.draft = "hello"
+    await model.send()
+    model.syncAgent()
+    #expect(model.isWorking)
+    #expect(model.pendingItems.first?.queued == false)
+}
+
+@MainActor @Test func editPullsTheQueueIntoTheDraftAndClearsTheMac() async throws {
+    let mac = FakeMac([
+        queueScreen(),                                             // before: queue, Mac input empty
+        queueScreen(),                                             // Up not pressed yet (hc waits for quiet)
+        claudeScreen(#"<hc from="t4r">after that, say bye</hc>"#), // pulled into the input
+        claudeScreen(""),                                          // after ctrl+u
+    ])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "after that, say bye"
+    await model.send()
+    model.draft = "and more"
+    await model.editQueued()
+    #expect(mac.keys.withLock { $0 } == [["up"], QueueEdit.clearKeys(lines: 1)])
+    #expect(model.draft == "after that, say bye\nand more")
+    #expect(model.pendingItems.isEmpty)
+    #expect(model.focusTick == 1)
+    #expect(model.error == nil)
+}
+
+/// Ruling 5: 2 presses per line in one call, then a fresh read; more only once the screen changed.
+@MainActor @Test func editClearsAMultiLineInputUntilTheReadIsEmpty() async throws {
+    let mac = FakeMac([
+        queueScreen(),
+        claudeScreen("one\n  two\n  three"),
+        claudeScreen("one\n  two\n  three"),                       // the clear not landed yet
+        claudeScreen("one"),                                       // partly cleared
+        claudeScreen(""),
+    ])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    await model.editQueued()
+    #expect(mac.keys.withLock { $0 } == [["up"], QueueEdit.clearKeys(lines: 3), QueueEdit.clearKeys(lines: 1)])
+    #expect(model.draft == "one\ntwo\nthree")
+    #expect(model.error == nil)
+}
+
+/// A clear that never shows on screen gets no second press (it may still be waiting in hc).
+@MainActor @Test func editStopsPressingWhenTheScreenNeverChanges() async throws {
+    let mac = FakeMac([queueScreen(), claudeScreen("stuck")])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    await model.editQueued()
+    #expect(mac.keys.withLock { $0 } == [["up"], QueueEdit.clearKeys(lines: 1)])
+    #expect(model.error == "Check the Mac's input.")
+}
+
+@MainActor @Test func editAfterTurnEndedClearsAndSaysSent() async throws {
+    let mac = FakeMac([queueScreen(), claudeScreen("after that, say bye"), claudeScreen("")])
+    let (model, store) = try composerModelWithStore(mac: mac, working: true)
+    model.draft = "after that, say bye"
+    await model.send()
+    mac.onKeys.withLock { $0 = { keys in if keys == ["up"] { await MainActor.run { setStatus(store, "idle") } } } }
+    await model.editQueued()
+    #expect(model.draft.isEmpty)
+    #expect(model.queueNote == "Sent")
+    #expect(mac.keys.withLock { $0 }.last == QueueEdit.clearKeys(lines: 1))    // the recalled text is cleared
+}
+
+@MainActor @Test func editRefusesWhenMacInputHasText() async throws {
+    let mac = FakeMac([claudeScreen("someone typing", above: queuedAbove)])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    await model.editQueued()
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(model.pendingItems.count == 1)
+    #expect(model.error == "Mac input in use.")
+}
+
+/// Ruling 21: the message was taken before the tap; say so instead of doing nothing.
+@MainActor @Test func editAndSendNowWithNoQueueSayAlreadySent() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    await model.editQueued()
+    #expect(model.queueNote == "Already sent")
+    model.clearQueueNote()
+    await model.sendQueuedNow()
+    #expect(model.queueNote == "Already sent")
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+}
+
+@MainActor @Test func noQueueKeysWhileBlocked() async throws {
+    let mac = FakeMac([queueScreen()])
+    let (model, store) = try composerModelWithStore(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    setStatus(store, "blocked")
+    model.syncAgent()
+    await model.editQueued()
+    await model.sendQueuedNow()
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+}
+
+/// Blocked after Up: the clear is not pressed.
+@MainActor @Test func editPressesNoClearOnceBlocked() async throws {
+    let mac = FakeMac([queueScreen(), claudeScreen("q")])
+    let (model, store) = try composerModelWithStore(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    mac.onKeys.withLock { $0 = { keys in if keys == ["up"] { await MainActor.run { setStatus(store, "blocked") } } } }
+    await model.editQueued()
+    #expect(mac.keys.withLock { $0 } == [["up"]])
+    #expect(model.error == "Check the Mac's input.")
+}
+
+@MainActor @Test func queuedButtonsHideOnceTheTurnEnds() async throws {
+    let (model, store) = try composerModelWithStore(mac: FakeMac(), working: true)
+    model.draft = "q"
+    await model.send()
+    #expect(model.pendingItems.first?.queued == true)
+    setStatus(store, "idle")
+    model.syncAgent()
+    #expect(model.pendingItems.first?.queued == false)        // still pending, but no buttons
+    setStatus(store, "working", seq: 101)                      // the queued message's own turn
+    model.syncAgent()
+    #expect(model.pendingItems.first?.queued == false)
+}
+
+@MainActor @Test func bothQueueActionsAreBusyWhileEitherRuns() async throws {
+    let gate = AsyncStream<Void>.makeStream()
+    let mac = FakeMac([claudeScreen("", above: queuedAbove)])
+    var deps = mac.deps()
+    deps.keys = { _, _ in for await _ in gate.stream { break } }          // hold the keys call open
+    let model = try composerModel(composer: deps, screen: mac.screen, working: true)
+    model.draft = "q"
+    await model.send()
+    let task = Task { await model.sendQueuedNow() }
+    while !model.isQueueActionBusy { await Task.yield() }
+    await model.editQueued()                                              // ignored while busy
+    gate.continuation.yield(); gate.continuation.finish()
+    await task.value
+    #expect(!model.isQueueActionBusy)
+}
+
+@MainActor @Test func sendNowPressesCtrlEnter() async throws {
+    let mac = FakeMac([claudeScreen("", above: queuedAbove), claudeScreen("")])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    await model.sendQueuedNow()
+    #expect(mac.keys.withLock { $0 } == [QueueEdit.sendNowKeys])
+    #expect(model.pendingItems.first?.queued == false)                    // a normal send now
+}
+
+@MainActor @Test func sendNowRefusesWithMacText() async throws {
+    let mac = FakeMac([claudeScreen("typing", above: queuedAbove)])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "q"
+    await model.send()
+    await model.sendQueuedNow()
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(model.error == "Mac input in use.")
+}
