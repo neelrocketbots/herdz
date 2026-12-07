@@ -1,0 +1,152 @@
+import Foundation
+
+/// `agent-<id>.meta.json`, written by Claude Code beside each subagent transcript (2.1.x).
+/// `finished` is absent while the subagent runs and `true` once it ends.
+public struct SubagentMeta: Equatable, Sendable {
+    public var agentType: String?
+    public var description: String?
+    /// The main transcript's `Agent` / `Task` tool_use that started it.
+    public var toolUseID: String?
+    /// As asked for: an alias (`sonnet`) or a model id.
+    public var model: String?
+    public var finished: Bool
+
+    public init(agentType: String?, description: String?, toolUseID: String?, model: String?, finished: Bool) {
+        self.agentType = agentType; self.description = description; self.toolUseID = toolUseID
+        self.model = model; self.finished = finished
+    }
+
+    public static func parse(_ text: String) -> SubagentMeta? {
+        guard let v = try? JSONValue(parsing: text.trimmingCharacters(in: .whitespacesAndNewlines)), v.objectValue != nil else { return nil }
+        return SubagentMeta(agentType: v["agentType"]?.stringValue, description: v["description"]?.stringValue,
+                            toolUseID: v["toolUseId"]?.stringValue, model: v["model"]?.stringValue,
+                            finished: v["finished"] == .bool(true))
+    }
+}
+
+/// One `agent-<id>.jsonl` in a session's `subagents` folder and when it was last written (Mac clock, seconds).
+public struct SubagentFile: Equatable, Sendable {
+    public var id: String
+    public var modified: Int64
+    public init(id: String, modified: Int64) { self.id = id; self.modified = modified }
+}
+
+public struct SubagentListing: Equatable, Sendable {
+    /// The Mac's clock when listed, so ages never mix the phone's clock with the Mac's.
+    public var now: Int64
+    /// Newest first.
+    public var files: [SubagentFile]
+    public init(now: Int64, files: [SubagentFile]) { self.now = now; self.files = files }
+}
+
+/// Where a session's subagents live: `<projects>/<slug>/<sessionId>/subagents/agent-<id>.jsonl` (+ `.meta.json`).
+public enum SubagentPaths {
+    public static func directory(transcriptPath: String) -> String {
+        let base = transcriptPath.hasSuffix(".jsonl") ? String(transcriptPath.dropLast(".jsonl".count)) : transcriptPath
+        return base + "/subagents"
+    }
+
+    public static func transcript(directory: String, id: String) -> String { "\(directory)/agent-\(id).jsonl" }
+    public static func meta(directory: String, id: String) -> String { "\(directory)/agent-\(id).meta.json" }
+
+    /// Prints the Mac's time, then `<mtime> agent-<id>.jsonl` per transcript. A missing folder is an empty list.
+    public static func listLine(directory: String) -> String {
+        "cd \(ShellQuote.single(directory)) 2>/dev/null || { date +%s; exit 0; }; date +%s; "
+            + "for f in agent-*.jsonl; do [ -f \"$f\" ] && stat -f '%m %N' \"$f\"; done; exit 0"
+    }
+
+    /// Ids are what Claude Code writes (hex, or a teammate's name and hex): letters, digits, `-` and `_` only.
+    static func isValidID(_ id: Substring) -> Bool {
+        !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+
+    public static func parseListing(_ text: String) -> SubagentListing? {
+        var lines = text.split(separator: "\n").makeIterator()
+        guard let first = lines.next(), let now = Int64(first.trimmingCharacters(in: .whitespaces)) else { return nil }
+        var files: [SubagentFile] = []
+        while let line = lines.next() {
+            let parts = line.split(separator: " ", maxSplits: 1)
+            guard parts.count == 2, let modified = Int64(parts[0]),
+                  parts[1].hasPrefix("agent-"), parts[1].hasSuffix(".jsonl") else { continue }
+            let id = parts[1].dropFirst("agent-".count).dropLast(".jsonl".count)
+            guard isValidID(id) else { continue }
+            files.append(SubagentFile(id: String(id), modified: modified))
+        }
+        files.sort { ($0.modified, $0.id) > ($1.modified, $1.id) }
+        return SubagentListing(now: now, files: files)
+    }
+
+    /// `agentId: a0488432e75874073` in an `Agent` tool result (the async launch text), or nil.
+    public static func agentID(inResult text: String) -> String? {
+        guard let r = text.range(of: "agentId: ") else { return nil }
+        let id = text[r.upperBound...].prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        return id.isEmpty ? nil : String(id)
+    }
+}
+
+public enum SubagentPhase: Equatable, Sendable {
+    case running
+    /// Not finished, but nothing written for `SubagentPhase.quietAfter`: stuck, waiting, or its session died.
+    case quiet
+    case done
+
+    public static let quietAfter: Int64 = 600
+
+    public static func of(meta: SubagentMeta?, modified: Int64, now: Int64) -> SubagentPhase {
+        if meta?.finished == true { return .done }
+        return now - modified > quietAfter ? .quiet : .running
+    }
+}
+
+/// One subagent as the chat shows it.
+public struct SubagentState: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var meta: SubagentMeta?
+    /// Last write to its transcript (Mac clock, seconds).
+    public var modified: Int64
+    public var phase: SubagentPhase
+    /// Its own transcript, read while it runs (nil when not read).
+    public var transcript: Transcript?
+
+    public init(id: String, meta: SubagentMeta?, modified: Int64, phase: SubagentPhase, transcript: Transcript?) {
+        self.id = id; self.meta = meta; self.modified = modified; self.phase = phase; self.transcript = transcript
+    }
+
+    /// The newest thing it said or did, one line: assistant text, else the latest tool call's title.
+    public var lastLine: String? {
+        guard let items = transcript?.items else { return nil }
+        for item in items.reversed() {
+            switch item {
+            case .assistant(_, let text):
+                if let line = text.split(separator: "\n").first(where: { !$0.allSatisfy(\.isWhitespace) }) { return String(line) }
+            case .tool(let call):
+                let s = ToolSummary(call)
+                return [s.title, s.target].compactMap { $0 }.joined(separator: " · ")
+            default: continue
+            }
+        }
+        return nil
+    }
+}
+
+/// What the chat knows about a session's subagents, keyed for the cards and notices.
+public struct SubagentSnapshot: Equatable, Sendable {
+    public var now: Int64
+    /// Newest first.
+    public var agents: [SubagentState]
+
+    public init(now: Int64, agents: [SubagentState]) { self.now = now; self.agents = agents }
+    public static let empty = SubagentSnapshot(now: 0, agents: [])
+
+    public var runningCount: Int { agents.count { $0.phase == .running } }
+
+    public func agent(id: String) -> SubagentState? { agents.first { $0.id == id } }
+
+    /// The subagent an `Agent` / `Task` card stands for: by the meta's `toolUseId`, else the
+    /// `agentId:` line in the call's result.
+    public func agent(for call: ToolCall) -> SubagentState? {
+        if let byMeta = agents.first(where: { $0.meta?.toolUseID == call.id }) { return byMeta }
+        guard let text = call.result?.text, let id = SubagentPaths.agentID(inResult: text) else { return nil }
+        return agent(id: id)
+    }
+}

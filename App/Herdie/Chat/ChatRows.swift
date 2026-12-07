@@ -62,7 +62,7 @@ struct ChatItemRow: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("You")
-        case .notice(_, let title, let detail):
+        case .notice(_, let title, let detail, _):
             NoticeRow(title: title, detail: detail, expanded: expansion.binding(item.id))
         }
     }

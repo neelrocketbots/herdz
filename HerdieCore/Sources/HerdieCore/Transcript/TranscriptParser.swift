@@ -11,7 +11,8 @@ public enum TranscriptRecord: Equatable, Sendable {
     /// A slash command or `!` shell command typed into Claude Code (see `HarnessTags`).
     case command(uuid: String, text: String)
     /// A message Claude Code wrote itself: a background task finished, a teammate's message, shell output.
-    case notice(uuid: String, title: String, detail: String?)
+    /// `taskID` links a task notification to its task (a subagent's agent id).
+    case notice(uuid: String, title: String, detail: String?, taskID: String? = nil)
 }
 
 /// Claude Code 2.1.x JSONL → records. The only file that knows the transcript format.
@@ -85,7 +86,8 @@ public enum TranscriptParser {
             switch part {
             case .text(let t): plain.append(t)
             case .command(let c): out.append(.command(uuid: "\(uuid)#h\(i)", text: preview(c)))
-            case .notice(let title, let detail): out.append(.notice(uuid: "\(uuid)#h\(i)", title: preview(title), detail: detail.map(preview)))
+            case .notice(let title, let detail, let taskID):
+                out.append(.notice(uuid: "\(uuid)#h\(i)", title: preview(title), detail: detail.map(preview), taskID: taskID))
             }
         }
         if !plain.isEmpty || images > 0 {

@@ -8,8 +8,9 @@ public enum HarnessContent: Equatable, Sendable {
     case text(String)
     /// A slash command (`/name args`) or a shell command (`! cmd`) typed into Claude Code.
     case command(String)
-    /// A system line, expandable to `detail` when there is one.
-    case notice(title: String, detail: String?)
+    /// A system line, expandable to `detail` when there is one. `taskID` is a task notification's
+    /// `<task-id>`: for a subagent, its agent id.
+    case notice(title: String, detail: String?, taskID: String? = nil)
 }
 
 public enum HarnessTags {
@@ -161,7 +162,8 @@ public enum HarnessTags {
     /// Notices without a summary (fork notes, internal bookkeeping) are hidden.
     private static func taskNotice(_ block: Block) -> HarnessContent? {
         guard let summary = nonEmpty(body(of: "summary", in: block.body)) else { return nil }
-        return .notice(title: "Background task finished: \(summary)", detail: nonEmpty(body(of: "result", in: block.body)))
+        return .notice(title: "Background task finished: \(summary)", detail: nonEmpty(body(of: "result", in: block.body)),
+                       taskID: nonEmpty(body(of: "task-id", in: block.body)))
     }
 
     private static func nonEmpty(_ s: String?) -> String? {
