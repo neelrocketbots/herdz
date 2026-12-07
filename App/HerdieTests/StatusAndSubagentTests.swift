@@ -229,3 +229,32 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
     #expect(m.blockedPrompt?.msg == "approve Write: a.txt")
     #expect(m.pendingApproval == nil)                   // the subagent's open call is a Bash call
 }
+
+@MainActor @Test func subagentCallReplacedOnTheMacFailsTheRecheck() async throws {
+    let src = MemorySource()
+    let runner = StatusRunner()
+    foregroundSubagent(src, runner)
+    let capture = Capture()
+    let (m, _) = try model(src, runner: runner, capture: capture)
+    await m.refresh()
+    await m.refreshSubagents(tails: .unfinished)
+    #expect(m.pendingApproval?.call.id == "toolu_sub")
+    // Answered on the Mac and a new call asked: the re-check names the new call, so AgentActions refuses the keys.
+    src.set(dir + "/agent-a1.jsonl", toolUse("s1", [("toolu_sub", "Bash")], sidechain: true) + toolResult("toolu_sub", sidechain: true)
+            + toolUse("s2", [("toolu_sub_b", "Bash")], sidechain: true))
+    await m.approve(.yes)
+    #expect(capture.expected == .some("toolu_sub"))
+    #expect(capture.recheck == .some("toolu_sub_b"))
+}
+
+@MainActor @Test func openMainAndSubagentCallsOfferOnlyNo() async throws {
+    let src = MemorySource()
+    let runner = StatusRunner()
+    foregroundSubagent(src, runner)
+    // A main Bash call is open as well as the subagent's: either could be asking.
+    src.set(path, toolUse("m1", [("toolu_agent", "Agent")]) + toolUse("m2", [("toolu_main", "Bash")]))
+    let (m, _) = try model(src, runner: runner)
+    await m.refresh()
+    await m.refreshSubagents(tails: .unfinished)
+    #expect(m.pendingApproval == nil)
+}

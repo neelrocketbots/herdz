@@ -128,12 +128,12 @@ final class ChatModel {
 
     /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
     var pendingApproval: ApprovalTarget? {
-        // Only a listing taken after the block began can name the call: `resolve` checks `listedAtSec`.
+        // Named only when it is the one open call across the main transcript and every unfinished subagent,
+        // all read at or after the block began (`.unfinished` refreshes while blocked, and the re-check).
         ApprovalTarget.resolve(main: transcript, subagents: subagents.agents,
                                blockedSinceMs: isBlocked ? blockedPrompt?.sinceMs : nil,
                                listedAtSec: subagents.now > 0 ? Int(subagents.now) : nil,
-                               statusMsg: blockedPrompt?.msg,
-                               backgroundPrompts: SubagentApproval.backgroundPromptsBlockTerminal)
+                               statusMsg: blockedPrompt?.msg)
     }
 
     /// The subagent's own chat, read-only; one per subagent while this session lasts. Nil before the session is known.
