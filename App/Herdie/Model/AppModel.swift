@@ -11,6 +11,10 @@ final class AppModel {
     let configs: MacConfigStore
     let store = HerdrStore()
     private(set) var connection: ConnectionController?
+    /// What screens show for the link to the Mac.
+    var connectionState: ConnectionState? { previewConnectionState ?? connection?.state }
+    /// DEBUG screenshot previews only: reported instead of the live state.
+    var previewConnectionState: ConnectionState?
     private(set) var key: SSHKey?
     /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
@@ -33,9 +37,13 @@ final class AppModel {
     ) async throws -> any HCChannelOpener
     @ObservationIgnored private let keyProvider: KeyProvider
     @ObservationIgnored private let connect: Connect
+    @ObservationIgnored private let defaults: UserDefaults
+    /// The host key each Mac last presented, pinned or not: what "Trust new key" pins after confirmation.
+    private(set) var seenHostKeys: [UUID: String] = [:]
 
     init(
         configs: MacConfigStore = MacConfigStore(),
+        defaults: UserDefaults = .standard,
         keyProvider: @escaping KeyProvider = { try KeyStore.loadOrCreate() },
         connect: @escaping Connect = { target, key, pinned, onHostKey in
             try await SSHHCOpener.connect(
@@ -47,11 +55,12 @@ final class AppModel {
         }
     ) {
         self.configs = configs
+        self.defaults = defaults
         self.keyProvider = keyProvider
         self.connect = connect
         let saved = UserDefaults.standard.dictionary(forKey: "herdie.lastSeenTurn") as? [String: Int] ?? [:]
         store.lastSeenTurn = saved.mapValues { UInt64($0) }
-        onboardingComplete = UserDefaults.standard.bool(forKey: "herdie.onboardingComplete")
+        onboardingComplete = defaults.bool(forKey: "herdie.onboardingComplete")
     }
 
     /// Set only by "Open Herdie" on the Checking screen — pinning the host key mid-check must not switch screens.
@@ -60,7 +69,7 @@ final class AppModel {
 
     func finishOnboarding() {
         onboardingComplete = true
-        UserDefaults.standard.set(true, forKey: "herdie.onboardingComplete")
+        defaults.set(true, forKey: "herdie.onboardingComplete")
         startConnection()
     }
 
@@ -83,7 +92,7 @@ final class AppModel {
                 configs.macs.first { $0.id == mac.id }?.pinnedHostKey
             }
             return try await connect(mac.target, key, pinned) { seen in
-                Task { @MainActor in self.pinHostKeyIfNeeded(macID: mac.id, seen: seen) }
+                Task { @MainActor in self.noteHostKey(macID: mac.id, seen: seen) }
             }
         }
     }
@@ -165,6 +174,42 @@ final class AppModel {
         guard var m = configs.macs.first(where: { $0.id == macID }), m.pinnedHostKey == nil else { return }
         m.pinnedHostKey = seen
         configs.update(m)
+    }
+
+    /// Every host key a Mac presents: remembered for "Trust new key", and pinned if none is pinned yet.
+    func noteHostKey(macID: UUID, seen: String) {
+        seenHostKeys[macID] = seen
+        pinHostKeyIfNeeded(macID: macID, seen: seen)
+    }
+
+    /// The current Mac's newly presented key, if its fingerprint is `fingerprint` (the one on screen).
+    func newHostKey(matching fingerprint: String) -> String? {
+        guard let id = configs.currentID else { return nil }
+        return HostKeyRepin.key(seen: seenHostKeys[id], confirmedFingerprint: fingerprint)
+    }
+
+    /// After the user confirmed `fingerprint`: pin the key that has it and reconnect. False (nothing changes)
+    /// when the Mac last presented a different key.
+    @discardableResult
+    func trustNewHostKey(fingerprint: String) async -> Bool {
+        guard let id = configs.currentID, let key = newHostKey(matching: fingerprint) else { return false }
+        configs.repin(id: id, key: key)
+        await restartConnection()
+        return true
+    }
+
+    /// Removes the current Mac and returns to onboarding. Its saved chats go too; the phone's key stays.
+    func forgetCurrentMac() async {
+        guard let id = configs.currentID else { return }
+        await stopConnection()
+        configs.remove(id: id)
+        seenHostKeys[id] = nil
+        chatModels.removeAll()
+        chatModelsMacID = nil
+        let cache = transcriptCache
+        await cache.clear()
+        onboardingComplete = false
+        defaults.set(false, forKey: "herdie.onboardingComplete")
     }
 
     func markSeen(_ id: String) {

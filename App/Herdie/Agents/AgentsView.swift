@@ -16,7 +16,7 @@ struct AgentsView: View {
                     section("Working", .blue, g.working, avatar: AnyShapeStyle(LinearGradient(colors: [.blue, .indigo], startPoint: .top, endPoint: .bottom)))
                     section("Done", .green, g.done, avatar: AnyShapeStyle(.green))
                     section("Idle", .secondary, g.idle, avatar: AnyShapeStyle(.gray))
-                    if model.store.agents.isEmpty, model.connection?.state == .connected {
+                    if model.store.agents.isEmpty, model.connectionState == .connected {
                         Text("No Claude agents running in Herdr.")
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
@@ -32,7 +32,7 @@ struct AgentsView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Circle().fill(model.connection?.state == .connected ? .green : .orange).frame(width: 7, height: 7)
+            Circle().fill(model.connectionState == .connected ? .green : .orange).frame(width: 7, height: 7)
             Text([model.configs.current?.name, stateText].compactMap { $0 }.joined(separator: " · "))
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -40,7 +40,7 @@ struct AgentsView: View {
     }
 
     private var stateText: String {
-        switch model.connection?.state {
+        switch model.connectionState {
         case .connected: "connected"
         case .connecting, .none: "connecting…"
         case .reconnecting: "reconnecting…"
@@ -50,7 +50,7 @@ struct AgentsView: View {
     }
 
     @ViewBuilder private var reconnectingBar: some View {
-        if case .reconnecting(_, let lastError) = model.connection?.state {
+        if case .reconnecting(_, let lastError) = model.connectionState {
             VStack(spacing: 1) {
                 Text("Reconnecting…")
                 // The mapped copy ("Can't reach Mac. Is Tailscale on?", "Remote Login is off.", …), verbatim.
@@ -60,19 +60,9 @@ struct AgentsView: View {
         }
     }
 
-    /// A fatal error stops retrying; this is how the user retries.
+    /// A fatal error stops retrying; the card offers the ways out.
     @ViewBuilder private var failureCard: some View {
-        if case .failed(let error) = model.connection?.state {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(error.message).font(.subheadline.weight(.semibold)).foregroundStyle(.red)
-                if case .hostKeyChanged(let expected, let received) = error {
-                    HostKeyChangedView(expected: expected, received: received)
-                }
-                Button("Try again") { Task { await model.restartConnection() } }
-                    .buttonStyle(.glass)
-            }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading).card()
-        }
+        if case .failed(let error) = model.connectionState { ConnectionFailureCard(error: error) }
     }
 
     @ViewBuilder

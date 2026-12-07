@@ -47,6 +47,20 @@ final class MacConfigStore {
         persist()
     }
 
+    /// Pins `key` as this Mac's host key. Only after the user confirmed the new fingerprint.
+    func repin(id: UUID, key: String) {
+        guard let i = macs.firstIndex(where: { $0.id == id }) else { return }
+        macs[i].pinnedHostKey = key
+        persist()
+    }
+
+    /// Removes a Mac. Another saved Mac, if any, becomes current.
+    func remove(id: UUID) {
+        macs.removeAll { $0.id == id }
+        if currentID == id { currentID = macs.first?.id }
+        persist()
+    }
+
     private func persist() {
         defaults.set(try? JSONEncoder().encode(macs), forKey: Self.defaultsKey)
         defaults.set(currentID?.uuidString, forKey: Self.currentKey)

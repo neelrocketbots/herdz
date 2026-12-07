@@ -281,7 +281,8 @@ struct ConnectionControllerTests {
     @Test func errorMapping() {
         #expect(ConnectionError.from(HCError.exited(code: 127, stderr: "zsh: command not found: hc")) == .hcNotFound)
         #expect(ConnectionError.from(ConnectionError.authRefused) == .authRefused)
-        #expect(ConnectionError.hcTooOld("0.1.2").message == "Update Herdr.")
+        #expect(ConnectionError.hcTooOld("0.1.2").message == "Herdr on your Mac is hc 0.1.2; Herdie needs 0.1.23 or newer.")
+        #expect(ConnectionError.authRefused.message == "Your Mac didn't accept this iPhone's key.")
         #expect(ConnectionError.unreachable.message == "Can't reach Mac. Is Tailscale on?")
         #expect(ConnectionError.authRefused.isFatal)
         #expect(!ConnectionError.unreachable.isFatal)

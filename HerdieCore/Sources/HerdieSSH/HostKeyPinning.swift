@@ -60,3 +60,12 @@ extension HostKeyFingerprint {
         return "ssh-keygen -lf /etc/ssh/ssh_host_\(name)_key.pub"
     }
 }
+
+public enum HostKeyRepin {
+    /// The key to pin after the user confirms a changed host key: the key last seen from this Mac, and only
+    /// if its fingerprint is the one shown. Otherwise nil, so a third key can't be pinned by another's confirmation.
+    public static func key(seen: String?, confirmedFingerprint: String) -> String? {
+        guard let seen, HostKeyFingerprint.sha256(openSSH: seen) == confirmedFingerprint else { return nil }
+        return seen
+    }
+}

@@ -15,10 +15,10 @@ public enum ConnectionError: Error, Equatable, Sendable {
         switch self {
         case .unreachable: "Can't reach Mac. Is Tailscale on?"
         case .localNetworkBlocked: "iPhone blocked the connection. Use your Mac's Tailscale address, or allow Local Network for Herdie in Settings."
-        case .authRefused: "Key not accepted."
+        case .authRefused: "Your Mac didn't accept this iPhone's key."
         case .remoteLoginOff: "Remote Login is off."
         case .hcNotFound: "Herdr not found on Mac."
-        case .hcTooOld: "Update Herdr."
+        case .hcTooOld(let version): "Herdr on your Mac is hc \(version); Herdie needs \(HCVersion.minimum) or newer."
         case .hostKeyChanged: "This Mac's identity changed."
         case .keyUnavailable: "Couldn't create a key on this iPhone."
         case .other(let detail): detail
@@ -30,6 +30,16 @@ public enum ConnectionError: Error, Equatable, Sendable {
         switch self {
         case .authRefused, .hcNotFound, .hcTooOld, .hostKeyChanged, .keyUnavailable: true
         case .unreachable, .localNetworkBlocked, .remoteLoginOff, .other: false
+        }
+    }
+
+    /// What the user can do about this error, most useful first.
+    public var recoveries: [ConnectionRecovery] {
+        switch self {
+        case .hostKeyChanged: [.trustNewKey, .tryAgain, .forgetMac]
+        case .authRefused: [.setUpKeyAgain, .tryAgain, .forgetMac]
+        case .hcNotFound, .hcTooOld: [.tryAgain, .forgetMac]
+        case .keyUnavailable, .unreachable, .localNetworkBlocked, .remoteLoginOff, .other: [.tryAgain]
         }
     }
 
@@ -47,4 +57,15 @@ public enum ConnectionError: Error, Equatable, Sendable {
         }
         return .other(String(describing: error))
     }
+}
+
+/// A way out of a connection failure, offered on the failure card.
+public enum ConnectionRecovery: Hashable, Sendable {
+    case tryAgain
+    /// Host key changed: after confirming the new fingerprint, pin it and reconnect.
+    case trustNewKey
+    /// The Mac refused this iPhone's key: show the install command again, then re-check.
+    case setUpKeyAgain
+    /// Remove this Mac and return to onboarding.
+    case forgetMac
 }

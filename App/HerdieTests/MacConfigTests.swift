@@ -65,3 +65,55 @@ private final class Seen: @unchecked Sendable {
     model.pinHostKeyIfNeeded(macID: a.id, seen: "ssh-ed25519 BBBB")
     #expect(model.macConfig(for: target).pinnedHostKey == "ssh-ed25519 AAAA")
 }
+
+@MainActor
+@Test func repinAndRemovePersist() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let a = MacConfigStore(defaults: defaults)
+    let one = MacConfig(id: UUID(), name: "one", target: SSHTarget(host: "one", username: "u"), pinnedHostKey: "ssh-ed25519 OLD")
+    let two = MacConfig(id: UUID(), name: "two", target: SSHTarget(host: "two", username: "u"), pinnedHostKey: nil)
+    a.add(two)
+    a.add(one)
+    a.repin(id: one.id, key: "ssh-ed25519 NEW")
+    #expect(MacConfigStore(defaults: defaults).current?.pinnedHostKey == "ssh-ed25519 NEW")
+    a.remove(id: one.id)
+    let b = MacConfigStore(defaults: defaults)
+    #expect(b.macs.map(\.name) == ["two"])
+    #expect(b.current?.name == "two")
+}
+
+private let oldKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+private let newKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHo2VZbXz0fjCgr3hMrO5rI9kfM7Hcf9GQ4m1bUQWqQ7"
+
+@MainActor
+@Test func trustNewKeyPinsOnlyTheKeyWhoseFingerprintWasShown() async throws {
+    struct NoKey: Error {}
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    let mac = MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: oldKey)
+    configs.add(mac)
+    let model = AppModel(configs: configs, defaults: defaults, keyProvider: { throw NoKey() })
+    model.noteHostKey(macID: mac.id, seen: newKey)
+    #expect(configs.current?.pinnedHostKey == oldKey)              // seeing a key never re-pins
+    #expect(await !model.trustNewHostKey(fingerprint: HostKeyFingerprint.sha256(openSSH: oldKey)))
+    #expect(configs.current?.pinnedHostKey == oldKey)
+    #expect(await model.trustNewHostKey(fingerprint: HostKeyFingerprint.sha256(openSSH: newKey)))
+    #expect(configs.current?.pinnedHostKey == newKey)
+    await model.stopConnection()
+}
+
+@MainActor
+@Test func forgetMacReturnsToOnboarding() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: oldKey))
+    let model = AppModel(configs: configs, defaults: defaults)
+    #expect(model.isOnboarded)
+    let chat = model.chatModel(for: "t1")
+    await model.forgetCurrentMac()
+    #expect(!model.isOnboarded)
+    #expect(configs.macs.isEmpty)
+    #expect(model.chatModel(for: "t1") !== chat)
+    #expect(!AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults).isOnboarded)
+}

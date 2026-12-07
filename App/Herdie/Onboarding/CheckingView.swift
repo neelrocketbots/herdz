@@ -4,6 +4,8 @@ import HerdieSSH
 
 struct CheckingView: View {
     let draft: MacDraft
+    /// Set when re-checking an onboarded Mac (Set up key again): called instead of finishing onboarding.
+    var onDone: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
@@ -33,7 +35,9 @@ struct CheckingView: View {
         .navigationTitle("Checking")
         .toolbar {
             if report != nil {
-                Button("Open Herdie") { model.finishOnboarding() }
+                Button(onDone == nil ? "Open Herdie" : "Done") {
+                    if let onDone { onDone() } else { model.finishOnboarding() }
+                }
             }
         }
         .task { await run() }

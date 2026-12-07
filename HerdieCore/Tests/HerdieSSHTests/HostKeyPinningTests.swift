@@ -27,3 +27,10 @@ let keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHo2VZbXz0fjCgr3hMrO5rI9kfM7Hcf9
     #expect(error == .hostKeyChanged(expected: HostKeyFingerprint.sha256(openSSH: keyA), received: HostKeyFingerprint.sha256(openSSH: keyB)))
     #expect(error.isFatal)
 }
+
+@Test func repinTakesOnlyTheKeyWhoseFingerprintWasShown() {
+    let shown = HostKeyFingerprint.sha256(openSSH: keyB)
+    #expect(HostKeyRepin.key(seen: keyB, confirmedFingerprint: shown) == keyB)
+    #expect(HostKeyRepin.key(seen: keyA, confirmedFingerprint: shown) == nil)   // a different key since
+    #expect(HostKeyRepin.key(seen: nil, confirmedFingerprint: shown) == nil)
+}
