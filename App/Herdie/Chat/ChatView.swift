@@ -38,8 +38,12 @@ struct ChatView: View {
         }
         .navigationTitle(model.terminal?.displayName ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.run() }
-        .onChange(of: model.isBlocked) { _, blocked in if blocked { showApprove = true } }
-        .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }   // Task 7
+        .task {
+            await model.refresh()
+            if model.isBlocked { showApprove = true }
+            await model.run()
+        }
+        .onChange(of: model.isBlocked) { _, blocked in showApprove = blocked }
+        .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
     }
 }
