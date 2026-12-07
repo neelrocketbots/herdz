@@ -43,7 +43,7 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
     #expect(steps.map(\.input) == [.keys(["down"]), .keys(["down"]), .keys(["down"]), .keys(["tab"]), .text("use ls instead")])
     #expect(steps[0].check == .all([.amendable, .highlighted(1)]))
     #expect(steps[2].check == .highlighted(3))
-    #expect(steps[3].check == .all([.highlighted(4), .row(4, "No", prefix: false)]))
+    #expect(steps[3].check == .all([.amendable, .highlighted(4), .row(4, "No", prefix: false)]))
     #expect(try promptScreen("bash-perm-tab-no").satisfies(steps[4].check))
     // No Enter, and no digit, is ever pressed on the rows it passes.
     #expect(!steps.contains { if case .keys(let k) = $0.input { k.contains("enter") || k.contains { Int($0) != nil } } else { false } })
@@ -53,6 +53,9 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
     let (card, screen) = try permission("write-perm")
     let steps = try #require(PromptSteps.make(.denyWithNote("x"), card: card, screen: screen))
     #expect(steps.map(\.input) == [.keys(["down"]), .keys(["down"]), .keys(["tab"]), .text("x")])
+    // The footer still offers Tab on the No row; once it's gone the Mac has moved on.
+    #expect(try promptScreen("v339-write-down2").satisfies(steps[2].check))
+    #expect(!(try promptScreen("v339-write-amend-no").satisfies(steps[2].check)))
 }
 
 @Test func noNotesWhereTheScreenOffersNone() throws {
@@ -79,6 +82,8 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
     #expect(screen.satisfies(steps[0].check))
     #expect(!screen.satisfies(steps[1].check))
     #expect(try promptScreen("plan-approval-3").satisfies(steps[1].check))
+    // A digit pressed with the cursor already on the text row would be typed into it.
+    #expect(!(try promptScreen("plan-approval-3").satisfies(steps[0].check)))
 }
 
 @Test func cancelIsEscapeWithoutARead() throws {
@@ -102,6 +107,7 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
     #expect(try promptScreen("ask-single").satisfies(steps[0].check))
     #expect(try promptScreen("ask-single-other").satisfies(steps[1].check))
     #expect(!(try promptScreen("ask-single").satisfies(steps[1].check)))
+    #expect(!(try promptScreen("ask-single-other").satisfies(steps[0].check)))        // cursor already on the text row
 }
 
 @Test func chatAboutThisIsTheFirstQuestionsLastRow() throws {
@@ -139,9 +145,12 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
     #expect(try promptScreen("ask-multiselect").satisfies(steps[0].check))
     // After typing: row 5 reads `[✔] mush`, Ham still checked, cursor on the text row.
     let typed = try promptScreen("ask-multiselect-typing-keys")
-    #expect(typed.satisfies(steps[2].check))
+    #expect(!typed.satisfies(steps[2].check))                      // text already there: nothing more is typed
     #expect(typed.satisfies(steps[3].check))
+    // Before typing, the row is empty and the cursor is not on Submit.
+    #expect(!(try promptScreen("ask-multiselect-onsubmit").satisfies(steps[2].check)))
     #expect(!(try promptScreen("ask-multiselect-onsubmit").satisfies(steps[4].check)))   // that screen's text row is empty
+    #expect(!(try promptScreen("ask-multiselect-typing-keys").satisfies(steps[4].check))) // cursor still on the text row
     // Text that can't be typed key by key is refused before any key.
     #expect(PromptSteps.make(.answer([.multi([2], other: "Mush!")]), card: try question(PromptJSON.toppings), screen: nil) == nil)
 }
@@ -177,8 +186,63 @@ private let toppingsFirst = #"{"questions":[{"question":"Which toppings?","heade
     let steps = try #require(PromptSteps.make(.answer([.multi([], other: "mush"), .option(1)]), card: try question(toppingsFirst), screen: nil))
     #expect(steps.map(\.input) == [.keys(["3"]), .keys(["m", "u", "s", "h"]), .keys(["down"]), .keys(["enter"]), .keys(["1"]), .keys(["1"])])
     #expect(try promptScreen("v339-multi-text-focus").satisfies(steps[1].check))     // row checked, cursor still on row 1
+    #expect(!(try promptScreen("v339-multi-text-typed").satisfies(steps[1].check)))  // already typed
+    #expect(!(try promptScreen("v339-multi-text-onsubmit").satisfies(steps[1].check)))
+    // The next question counts only once the Mac shows it, with the previous tab answered.
+    #expect(try promptScreen("v339-multi-text-next").satisfies(steps[4].check))
+    #expect(!(try promptScreen("v339-multi-text-onsubmit").satisfies(steps[4].check)))
+    var unticked = try promptScreen("v339-multi-text-next")
+    unticked.tabs[0].answered = false
+    #expect(!unticked.satisfies(steps[4].check))
+    // The review lists both answers by header.
+    #expect(try promptScreen("v339-review-multi-text").satisfies(steps[5].check))
+    #expect(!(try promptScreen("v339-mixed-review").satisfies(steps[5].check)))
     #expect(!(try promptScreen("v339-multi-text-focus").satisfies(steps[2].check)))  // nothing typed yet
     #expect(try promptScreen("v339-multi-text-typed").satisfies(steps[2].check))
     #expect(try promptScreen("v339-multi-text-onsubmit").satisfies(steps[3].check))
     #expect(!(try promptScreen("v339-multi-text-typed").satisfies(steps[3].check)))  // cursor still on the text row
+}
+
+@Test func stepsCarryTheirAnswerIndex() throws {
+    let steps = try #require(PromptSteps.make(.answer([.other("Purple"), .multi([1], other: nil)]), card: try question(mixedJSON), screen: nil))
+    #expect(steps.map(\.answer) == [0, 0, 1, 1, 2])      // the last one is the review, after both answers
+    #expect(PromptSteps.make(.approvePlan, card: try plan(try promptScreen("plan-approval")), screen: try promptScreen("plan-approval"))?.first?.answer == 0)
+}
+
+@Test func nextQuestionNeedsThePreviousTabAnswered() throws {
+    let steps = try #require(PromptSteps.make(.answer([.option(1), .option(2), .option(2)]), card: try question(PromptJSON.threeQuestions), screen: nil))
+    var s = try promptScreen("ask-multi-q-step2")
+    #expect(s.satisfies(steps[1].check))
+    s.tabs[0].answered = false
+    #expect(!s.satisfies(steps[1].check))
+}
+
+private let lonePicks = #"{"questions":[{"question":"Which toppings?","header":"Toppings","multiSelect":true,"options":[{"label":"Cheese","description":"a"},{"label":"Ham","description":"b"}]}]}"#
+
+// 2.1.339: a lone multiSelect has no tab bar and no review page; Enter on its Submit row submits.
+@Test func loneMultiSelectOnV339SubmitsFromItsOwnRow() throws {
+    let start = try promptScreen("v339-single-multi")
+    let steps = try #require(PromptSteps.make(.answer([.multi([1], other: nil)]), card: try question(lonePicks), screen: start))
+    #expect(steps.map(\.input) == [.keys(["1"]), .keys(["right"]), .keys(["enter"])])
+    #expect(start.satisfies(steps[0].check))
+    #expect(try promptScreen("v339-single-multi-toggled").satisfies(steps[1].check))
+    #expect(try promptScreen("v339-single-multi-onsubmit").satisfies(steps[2].check))
+    #expect(!(try promptScreen("v339-single-multi-toggled").satisfies(steps[2].check)))   // cursor not on Submit yet
+    #expect(steps.map(\.answer) == [0, 0, 0])
+}
+
+@Test func loneMultiSelectTextOnV339SubmitsFromItsOwnRow() throws {
+    let start = try promptScreen("v339-single-multi")
+    let steps = try #require(PromptSteps.make(.answer([.multi([2], other: "mush")]), card: try question(lonePicks), screen: start))
+    #expect(steps.map(\.input) == [.keys(["2"]), .keys(["3"]), .keys(["m", "u", "s", "h"]), .keys(["down"]), .keys(["enter"])])
+    #expect(try promptScreen("v339-single-multi-text-focus").satisfies(steps[2].check))
+    #expect(try promptScreen("v339-single-multi-text-typed").satisfies(steps[3].check))
+    #expect(try promptScreen("v339-single-multi-text-onsubmit").satisfies(steps[4].check))
+    #expect(!(try promptScreen("v339-single-multi-text-typed").satisfies(steps[4].check)))
+}
+
+@Test func loneMultiSelectWithATabBarStillReviews() throws {
+    let steps = try #require(PromptSteps.make(.answer([.multi([1], other: nil)]), card: try question(PromptJSON.toppings),
+                                              screen: try promptScreen("ask-multiselect")))
+    #expect(steps.map(\.input) == [.keys(["1"]), .keys(["right"]), .keys(["1"])])
 }

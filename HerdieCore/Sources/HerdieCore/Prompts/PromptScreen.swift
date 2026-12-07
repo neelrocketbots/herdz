@@ -263,6 +263,9 @@ public struct PromptScreen: Equatable, Sendable {
         switch check {
         case .noRead: return true
         case .all(let checks): return checks.allSatisfy { satisfies($0) }
+        case .not(let inner): return !satisfies(inner)
+        case .tabAnswered(let title):
+            return tabs.first { Self.squash($0.title) == Self.squash(title) }?.answered ?? false
         case .row(let n, let label, let prefix): return row(n).map { Self.labelMatches($0.label, label, prefix: prefix) } ?? false
         case .highlighted(let n): return highlighted == n
         case .onSubmitRow: return onSubmitRow
@@ -290,10 +293,14 @@ public struct PromptScreen: Equatable, Sendable {
 }
 
 /// What a step needs to see on screen before its key goes.
-public enum ScreenCheck: Equatable, Sendable {
+public indirect enum ScreenCheck: Equatable, Sendable {
     /// Nothing: no read. Only for Esc, which is safe on every prompt kind hc names.
     case noRead
     case all([ScreenCheck])
+    /// The inner check does not hold (e.g. the cursor is not yet on a text row a digit would type into).
+    case not(ScreenCheck)
+    /// The question tab with this title shows as answered (`✔` / `☒`).
+    case tabAnswered(String)
     /// Row `n` reads `label` (with `prefix`: starts with it).
     case row(Int, String, prefix: Bool)
     case highlighted(Int)

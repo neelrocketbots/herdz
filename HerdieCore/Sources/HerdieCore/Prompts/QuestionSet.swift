@@ -111,7 +111,7 @@ public struct QuestionSet: Equatable, Sendable {
     }
 
     public func reviewLines(_ answers: [QuestionAnswer]) -> [ReviewLine] {
-        zip(questions, answers).map { ReviewLine(question: $0.question, answer: $0.display($1)) }
+        zip(questions, answers).map { ReviewLine(question: $0.question, answer: $0.display($1), header: $0.header) }
     }
 }
 

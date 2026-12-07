@@ -47,8 +47,8 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
 
 @Test func reviewLinesMatchClaudeCode() throws {
     let toppings = try #require(try set(PromptJSON.toppings))
-    #expect(toppings.reviewLines([.multi([3, 1], other: nil)]) == [ReviewLine(question: "Which toppings?", answer: "Cheese, Olives")])
-    #expect(toppings.reviewLines([.multi([2], other: "mush")]) == [ReviewLine(question: "Which toppings?", answer: "Ham, mush")])
+    #expect(toppings.reviewLines([.multi([3, 1], other: nil)]) == [ReviewLine(question: "Which toppings?", answer: "Cheese, Olives", header: "Toppings")])
+    #expect(toppings.reviewLines([.multi([2], other: "mush")]) == [ReviewLine(question: "Which toppings?", answer: "Ham, mush", header: "Toppings")])
     let three = try #require(try set(PromptJSON.threeQuestions))
     #expect(three.reviewLines([.option(1), .other("Medium"), .option(2)]).map(\.answer) == ["Red", "Medium", "Pear"])
 }

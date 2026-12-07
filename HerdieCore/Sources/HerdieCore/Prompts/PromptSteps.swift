@@ -12,7 +12,12 @@ public enum PromptInput: Equatable, Sendable {
 public struct PromptStep: Equatable, Sendable {
     public var check: ScreenCheck
     public var input: PromptInput
-    public init(check: ScreenCheck, input: PromptInput) { self.check = check; self.input = input }
+    /// The answer (question index) this step belongs to; the review step after the last answer has index `count`.
+    /// Lets the executor report "stopped after answering N of M".
+    public var answer: Int
+    public init(check: ScreenCheck, input: PromptInput, answer: Int = 0) {
+        self.check = check; self.input = input; self.answer = answer
+    }
 }
 
 /// What a card's button asks for. Plain Allow and Deny stay on `AgentActions.approve`.
@@ -59,7 +64,7 @@ public enum PromptSteps {
             var steps = (1..<no).map { k in
                 PromptStep(check: k == 1 ? .all([.amendable, .highlighted(1)]) : .highlighted(k), input: .keys(["down"]))
             }
-            steps.append(PromptStep(check: .all([.highlighted(no), .row(no, "No", prefix: false)]), input: .keys(["tab"])))
+            steps.append(PromptStep(check: .all([.amendable, .highlighted(no), .row(no, "No", prefix: false)]), input: .keys(["tab"])))
             steps.append(PromptStep(check: .all([.highlighted(no), .row(no, amendNo, prefix: true)]), input: .text(text)))
             return steps
         case (.approvePlan, .plan(let plan)):
@@ -70,10 +75,11 @@ public enum PromptSteps {
             let text = PromptText.singleLine(feedback)
             guard let row = plan.reviseRow, !text.isEmpty else { return nil }
             let label = ScreenCheck.row(row, PlanPrompt.reviseLabel, prefix: true)
-            return [PromptStep(check: label, input: .keys(["\(row)"])),
+            // A digit pressed with the cursor already on this text row would be typed into it.
+            return [PromptStep(check: .all([label, .not(.highlighted(row))]), input: .keys(["\(row)"])),
                     PromptStep(check: .all([label, .highlighted(row)]), input: .text(text))]
         case (.answer(let answers), .question(let set)):
-            return answerSteps(set, answers)
+            return answerSteps(set, answers, screen: screen)
         case (.chatAboutQuestion, .question(let set)):
             let q = set.questions[0]
             guard !q.multiSelect else { return nil }
@@ -84,47 +90,54 @@ public enum PromptSteps {
         }
     }
 
-    static func answerSteps(_ set: QuestionSet, _ answers: [QuestionAnswer]) -> [PromptStep]? {
+    static func answerSteps(_ set: QuestionSet, _ answers: [QuestionAnswer], screen: PromptScreen?) -> [PromptStep]? {
         guard set.isValid(answers) else { return nil }
+        // 2.1.339 shows a lone multiSelect without a tab bar, and Enter on its own Submit row submits: no review page.
+        // Anything else that reviews (a tab bar, or no screen to tell) goes through the review page.
+        let lone = set.questions.count == 1 && set.questions[0].multiSelect
+        let submitsDirectly = lone && (screen.map { $0.tabs.isEmpty && $0.question != nil } ?? false)
         var steps: [PromptStep] = []
-        for (q, a) in zip(set.questions, answers) {
-            let asked = ScreenCheck.question(q.question)
+        for (n, (q, a)) in zip(set.questions, answers).enumerated() {
+            // The question is on screen, and (after the first) the tab before it shows as answered.
+            var asked: [ScreenCheck] = [.question(q.question)]
+            if n > 0 { asked.append(.tabAnswered(set.questions[n - 1].header)) }
+            func step(_ extra: [ScreenCheck], _ input: PromptInput) {
+                steps.append(PromptStep(check: .all(asked + extra), input: input, answer: n))
+            }
             let otherRow = ScreenCheck.row(q.otherRow, otherLabel, prefix: true)
+            // A digit pressed with the cursor already on the text row would be typed into it.
+            let notOnOther = ScreenCheck.not(.highlighted(q.otherRow))
             switch a {
             case .option(let k):
-                steps.append(PromptStep(check: .all([asked, .row(k, q.options[k - 1].label, prefix: false)]), input: .keys(["\(k)"])))
+                step([.row(k, q.options[k - 1].label, prefix: false)], .keys(["\(k)"]))
             case .other(let text):
-                steps.append(PromptStep(check: .all([asked, otherRow]), input: .keys(["\(q.otherRow)"])))
-                steps.append(PromptStep(check: .all([asked, otherRow, .highlighted(q.otherRow)]), input: .text(text)))
+                step([otherRow, notOnOther], .keys(["\(q.otherRow)"]))
+                step([otherRow, .highlighted(q.otherRow)], .text(text))
             case .multi(let picks, let other):
                 let rows = 1...q.otherRow
                 var checked: Set<Int> = []
                 for k in picks.sorted() {
-                    steps.append(PromptStep(check: .all([asked, .checked(checked, rows: rows), .row(k, q.options[k - 1].label, prefix: false)]),
-                                            input: .keys(["\(k)"])))
+                    step([.checked(checked, rows: rows), .row(k, q.options[k - 1].label, prefix: false)], .keys(["\(k)"]))
                     checked.insert(k)
                 }
                 if let other, let keys = TypedKeys.names(for: other) {
-                    steps.append(PromptStep(check: .all([asked, .checked(checked, rows: rows), otherRow]), input: .keys(["\(q.otherRow)"])))
+                    step([.checked(checked, rows: rows), otherRow, notOnOther], .keys(["\(q.otherRow)"]))
                     checked.insert(q.otherRow)
-                    // The cursor stays on row 1 until a character is typed, so no highlight is required here.
-                    steps.append(PromptStep(check: .all([asked, .checked(checked, rows: rows)]), input: .keys(keys)))
-                    steps.append(PromptStep(check: .all([asked, .checked(checked, rows: rows), .typed(q.otherRow, other), .highlighted(q.otherRow)]),
-                                            input: .keys(["down"])))
-                    steps.append(PromptStep(check: .all([asked, .checked(checked, rows: rows), .typed(q.otherRow, other), .onSubmitRow]),
-                                            input: .keys(["enter"])))
+                    // Chosen but still empty: the cursor stays on row 1 until a character is typed, and it is not
+                    // on Next / Submit.
+                    step([.checked(checked, rows: rows), otherRow, .not(.onSubmitRow), notOnOther], .keys(keys))
+                    step([.checked(checked, rows: rows), .typed(q.otherRow, other), .highlighted(q.otherRow)], .keys(["down"]))
+                    step([.checked(checked, rows: rows), .typed(q.otherRow, other), .onSubmitRow], .keys(["enter"]))
                 } else {
-                    steps.append(PromptStep(check: .all([asked, .checked(checked, rows: rows)]), input: .keys(["right"])))
+                    step([.checked(checked, rows: rows)], .keys(["right"]))
+                    if submitsDirectly { step([.checked(checked, rows: rows), .onSubmitRow], .keys(["enter"])) }
                 }
             }
         }
-        if set.hasReview {
+        if set.hasReview && !submitsDirectly {
             // 2.1.339's review page names each answer by its tab header, 2.1.337's by the question.
-            let lines = zip(set.reviewLines(answers), set.questions).map {
-                ReviewLine(question: $0.question, answer: $0.answer, header: $1.header)
-            }
-            steps.append(PromptStep(check: .all([.review(lines), .row(1, Question.submitLabel, prefix: false)]),
-                                    input: .keys(["1"])))
+            steps.append(PromptStep(check: .all([.review(set.reviewLines(answers)), .row(1, Question.submitLabel, prefix: false)]),
+                                    input: .keys(["1"]), answer: set.questions.count))
         }
         return steps
     }
