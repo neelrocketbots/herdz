@@ -54,6 +54,18 @@ private func assistant(_ n: Int) -> String {
     #expect(t.items.map(\.id) == (1...50).map { "a\($0)#0" })
 }
 
+@Test func trimSkipsWhenNoLongerAllowed() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, (1...50).map(assistant).joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil))
+    while await reader.needsBackfill { _ = try await reader.loadEarlier() }
+    await reader.trim(toItems: 10, if: { false })
+    #expect(await reader.transcript.items.count == 50)
+    #expect(await !reader.hasEarlier)
+}
+
 @Test func trimIsANoOpUnderTheLimit() async throws {
     let src = MemorySource()
     let path = "/c/projects/-r/s1.jsonl"

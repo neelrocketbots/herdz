@@ -412,11 +412,13 @@ final class ChatModel {
     func trimOffscreen() async {
         guard activeRuns == 0 else { return }
         let reader = reader
-        await reader.trim(toItems: Self.offscreenItems)
+        // Asked again once the reader is free: a re-push while an earlier read held it skips the cut, so the
+        // chat on screen never loses its pages.
+        await reader.trim(toItems: Self.offscreenItems, if: { @MainActor [weak self] in self?.activeRuns == 0 })
         let trimmed = await reader.transcript
         let earlier = await reader.hasEarlier
-        // Re-pushed during the trim: leave what is on screen; that run's next refresh publishes the reader.
-        guard activeRuns == 0, reader === self.reader else { return }
+        // Published even if re-pushed since: the reader is what that run's refreshes show anyway.
+        guard reader === self.reader else { return }
         transcript = trimmed
         hasEarlier = earlier
     }

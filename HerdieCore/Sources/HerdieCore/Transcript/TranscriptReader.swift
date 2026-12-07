@@ -129,9 +129,11 @@ public actor TranscriptReader {
     /// user may be reading old pages. No-op when the items' lines aren't known (just restored or rewritten).
     /// Like a snapshot, only calls just before the cut keep their result (it may sit on a kept line).
     /// When the current session itself needs no cut, the earlier sessions' items still go.
-    public func trim(toItems maxItems: Int) async {
+    /// `allowed` is asked once the reader is free, just before the cut: false skips it (the chat came back on screen).
+    public func trim(toItems maxItems: Int, if allowed: @Sendable () async -> Bool = { true }) async {
         await acquire()
         defer { release() }
+        guard await allowed() else { return }
         let items = transcript.items
         guard items.count > maxItems else { return }
         let sessionStart = transcript.currentSessionStart
