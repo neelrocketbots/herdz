@@ -223,4 +223,13 @@ private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: 
     #expect(resolve(subs, msg: "approve Update: /r/note.txt")?.call.id == "s1")
     #expect(resolve(subs, msg: "approve Fetch: https://example.com")?.call.id == "s2")
     #expect(resolve(subs, msg: "approve Update: https://example.com") == nil)
+    #expect(resolve(subs, msg: "approve Fetch: /r/note.txt") == nil)
+}
+
+@Test func aBuiltInSubagentsFetchResolvesWhileItsLaunchIsOpen() {
+    // The web-fetch agent: the main transcript shows only the open Agent call; the WebFetch is in the subagent's.
+    let fetcher = agent("a1", open: [("s1", "WebFetch", #"{"url":"https://example.com","prompt":"title?"}"#)])
+    let target = resolve([fetcher], main: waitingOnAgent, msg: "approve Fetch: https://example.com")
+    #expect(target?.call.id == "s1")
+    #expect(target?.source == .subagent(id: "a1", description: "Desc a1"))
 }
