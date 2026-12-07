@@ -179,10 +179,13 @@ final class ChatModel {
     private func startBackfillIfNeeded() async {
         guard activeRuns > 0, backfillTask == nil, await reader.needsBackfill else { return }
         backfillTask = Task { [weak self] in
-            await self?.backfill()
+            let finished = await self?.backfill() ?? false
+            let cancelled = Task.isCancelled
             self?.backfillTask = nil
-            // A `run` that started while this one was winding down skipped its own start.
-            await self?.startBackfillIfNeeded()
+            // A `run` that started while the cancelled one was winding down skipped its own start: pick it up.
+            // A leaving run has already dropped out of `activeRuns`, so this starts nothing for it. Not after a
+            // failed page: the poll retries, so a dead link doesn't spin.
+            if finished || cancelled { await self?.startBackfillIfNeeded() }
         }
     }
 
@@ -229,11 +232,15 @@ final class ChatModel {
     }
 
     /// After the first open: page back until about `TranscriptReader.window` lines are loaded, publishing each page.
-    func backfill() async {
+    /// True when it stopped because enough is loaded, not on a failed page or a cancel.
+    @discardableResult
+    func backfill() async -> Bool {
+        var ok = true
         while !Task.isCancelled, await reader.needsBackfill {
-            guard await loadEarlier() else { break }
+            guard await loadEarlier() else { ok = false; break }
         }
         await saveCache()
+        return ok && !Task.isCancelled
     }
 
     /// Saves the current session for the next open. Best effort.
@@ -324,7 +331,6 @@ final class ChatModel {
     /// While on screen: refresh when the terminal's turn/status changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {
         activeRuns += 1
-        defer { activeRuns -= 1 }
         // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()
@@ -334,6 +340,8 @@ final class ChatModel {
             let now = (terminal?.turn, terminal?.status?.state)
             if isWorking || now != last { await refresh(); last = now }
         }
+        // Leave before waiting, so the cancelled backfill can't see this run as active and start another.
+        activeRuns -= 1
         let filling = backfillTask
         filling?.cancel()
         await filling?.value
