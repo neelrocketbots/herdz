@@ -12,8 +12,8 @@ struct AttachmentStrip: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 if pasteboardHasImage && model.attachments.count < ImageUploadPolicy.maxImages {
-                    PasteButton(supportedContentTypes: [.image]) { providers in
-                        ImageLoading.add(providers, to: model)
+                    PasteButton(payloadType: ImagePayload.self) { payloads in
+                        ImageLoading.add(payloads, to: model)
                     }
                     .labelStyle(.iconOnly).buttonBorderShape(.circle)
                     .frame(minWidth: 44, minHeight: 44)
@@ -53,24 +53,21 @@ struct AttachmentStrip: View {
     }
 }
 
-enum ImageLoading {
-    private struct Box: @unchecked Sendable { let provider: NSItemProvider }
-
-    /// Loads each provider's picture and attaches it.
-    /// One after another, so the limit is checked in order and encodes don't pile up.
-    @MainActor static func add(_ providers: [NSItemProvider], to model: ChatModel) {
-        let boxes = providers.map(Box.init)
-        Task {
-            for box in boxes {
-                if let d = await data(from: box.provider) { await model.addImage(d) }
-            }
-        }
+/// A pasted or dropped picture's bytes, imported as any image type.
+struct ImagePayload: Transferable {
+    let data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .image) { ImagePayload(data: $0) }
     }
+}
 
-    /// The picture's bytes from a drop or paste provider.
-    private static func data(from provider: NSItemProvider) async -> Data? {
-        await withCheckedContinuation { c in
-            _ = provider.loadDataRepresentation(for: .image) { data, _ in c.resume(returning: data) }
+enum ImageLoading {
+    /// Encodes and attaches each picture, one after another, so the limit is checked in order and encodes don't
+    /// pile up. The task is returned for tests.
+    @discardableResult
+    @MainActor static func add(_ payloads: [ImagePayload], to model: ChatModel) -> Task<Void, Never> {
+        Task {
+            for p in payloads { await model.addImage(p.data) }
         }
     }
 }

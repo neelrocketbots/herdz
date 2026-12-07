@@ -11,6 +11,8 @@ struct Composer: View {
     static let bashPink = Color(red: 1, green: 0.42, blue: 0.71)
     @State private var picked: [PhotosPickerItem] = []
     @State private var pasteboardHasImage = UIPasteboard.general.hasImages
+    /// The photo button's icon follows Dynamic Type; its target stays at least 44 pt.
+    @ScaledMetric(relativeTo: .title2) private var photoSize: CGFloat = 22
     private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
         VStack(spacing: 6) {
@@ -25,8 +27,9 @@ struct Composer: View {
             }
             HStack(alignment: .bottom, spacing: 8) {
                 let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
+                let iconSize = photoSize
                 PhotosPicker(selection: $picked, maxSelectionCount: max(1, room), matching: .images) {
-                    Image(systemName: "photo").font(.system(size: 22)).frame(width: 44, height: 44).contentShape(.rect)
+                    Image(systemName: "photo").font(.system(size: iconSize)).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 }
                 .disabled(model.isBlocked || room == 0)
                 .accessibilityLabel("Add photo")
@@ -66,10 +69,10 @@ struct Composer: View {
             picked = []
             Task { for item in items { if let d = try? await item.loadTransferable(type: Data.self) { await model.addImage(d) } } }
         }
-        .onDrop(of: [.image], isTargeted: nil) { providers in
+        .dropDestination(for: ImagePayload.self) { payloads, _ in
             guard !model.isBlocked else { return false }
-            ImageLoading.add(providers, to: model)
-            return !providers.isEmpty
+            ImageLoading.add(payloads, to: model)
+            return !payloads.isEmpty
         }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in pasteboardHasImage = UIPasteboard.general.hasImages }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in pasteboardHasImage = UIPasteboard.general.hasImages }
