@@ -97,7 +97,7 @@ public enum TranscriptParser {
         for (i, block) in (content.arrayValue ?? []).enumerated() {
             switch block["type"]?.stringValue {
             case "text": if let t = block["text"]?.stringValue { out.append(.assistantText(uuid: "\(uuid)#\(i)", text: preview(t))) }
-            case "thinking": if let t = block["thinking"]?.stringValue { out.append(.thinking(uuid: "\(uuid)#\(i)", text: preview(t))) }
+            case "thinking": if let t = block["thinking"]?.stringValue, !t.allSatisfy(\.isWhitespace) { out.append(.thinking(uuid: "\(uuid)#\(i)", text: preview(t))) }
             case "tool_use":
                 guard let id = block["id"]?.stringValue, let name = block["name"]?.stringValue else { continue }
                 out.append(.toolUse(id: id, name: name, input: block["input"] ?? .object([:])))

@@ -83,3 +83,8 @@ private func records(_ name: String) throws -> [TranscriptRecord] {
     t2.append(TranscriptParser.parse(line: x) + TranscriptParser.parse(line: y))
     #expect(t2.items.count == 2)
 }
+
+@Test func emptyThinkingIsDropped() {
+    let line = #"{"type":"assistant","uuid":"a9","message":{"content":[{"type":"thinking","thinking":"","signature":"sig"},{"type":"thinking","thinking":"  \n "},{"type":"text","text":"Hi"}]}}"#
+    #expect(TranscriptParser.parse(line: line) == [.assistantText(uuid: "a9#2", text: "Hi")])
+}
