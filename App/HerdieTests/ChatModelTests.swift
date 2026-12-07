@@ -533,3 +533,46 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(ChatModel.previewContext(session: nil, foregroundCwd: nil) == nil)
     #expect(ChatModel.previewContext(session: nil, foregroundCwd: "") == nil)
 }
+
+@MainActor @Test func sendButtonModeFollowsTheInFlightSendOnly() {
+    typealias M = SendStopButton.Mode
+    #expect(SendStopButton.mode(sending: true, draft: "", working: true) == M.sending)
+    #expect(SendStopButton.mode(sending: false, draft: "hi", working: true) == M.send)
+    #expect(SendStopButton.mode(sending: false, draft: "  ", working: true) == M.stop)
+    #expect(SendStopButton.mode(sending: false, draft: "", working: false) == M.idle)
+}
+
+@MainActor @Test func tapGuardArmsOnlyForStopAndSending() {
+    typealias M = SendStopButton.Mode
+    #expect(!SendStopButton.armsTapGuard(from: .idle, to: .send))
+    #expect(!SendStopButton.armsTapGuard(from: .send, to: .idle))
+    #expect(!SendStopButton.armsTapGuard(from: .send, to: .send))
+    #expect(SendStopButton.armsTapGuard(from: .send, to: .sending))
+    #expect(SendStopButton.armsTapGuard(from: .sending, to: .stop))
+    #expect(SendStopButton.armsTapGuard(from: .stop, to: .send))
+    #expect(SendStopButton.armsTapGuard(from: .idle, to: .stop))
+}
+
+@Test func unseenBadgeCountsOnlyAssistantAndUserMessages() {
+    let items: [ChatItem] = [
+        .assistant(id: "a1", text: "x"), .tool(ToolCall(id: "t1", name: "Bash", input: .object([:]), result: nil)),
+        .thinking(id: "th", text: ""), .assistant(id: "a2", text: "y"), .user(id: "u1", text: "z", imageCount: 0),
+        .notice(id: "n", title: "t", detail: nil),
+    ]
+    #expect(ChatScroll.unseenCount(items: items, lastSeenID: "a1") == 2)
+    #expect(ChatScroll.unseenCount(items: items, lastSeenID: "n") == 0)
+    #expect(ChatScroll.unseenCount(items: items, lastSeenID: "gone") == 0)
+    #expect(ChatScroll.unseenCount(items: items, lastSeenID: nil) == 0)
+}
+
+@MainActor @Test func sendingFlagCoversOnlyTheWrite() async throws {
+    let src = MemorySource()
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: "/x.jsonl"))
+    model.draft = "hello"
+    #expect(!model.isSending)
+    await model.send()
+    #expect(!model.isSending)
+    #expect(model.pendingSends == ["hello"])   // bubble stays until the transcript shows it
+}

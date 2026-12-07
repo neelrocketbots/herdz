@@ -43,6 +43,9 @@ final class ChatModel {
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
         var baseline: Set<String>
     }
+    /// True while a send call is in flight (the network write), not until the transcript echoes it.
+    var isSending: Bool { sendsInFlight > 0 }
+    private(set) var sendsInFlight = 0
     private(set) var error: String?
     /// The approve sheet's own error, so chat errors don't show there (and vice versa).
     private(set) var approveError: String?
@@ -248,6 +251,8 @@ final class ChatModel {
         let entry = Pending(text: text, baseline: Set(userRecords().map(\.id)))
         pending.append(entry)
         draft = ""
+        sendsInFlight += 1
+        defer { sendsInFlight -= 1 }
         do {
             try await deps.send(terminalID, text)
             error = nil

@@ -28,6 +28,8 @@ struct ChatView: View {
     /// messages scroll into view; after, the top row stays put and the jump button counts new messages.
     /// (Not `!atBottom`: a reply growing the list leaves the bottom for a moment without the user moving.)
     @State private var scrolledAway = false
+    /// The last geometry had the viewport past the end of the content.
+    @State private var pastEnd = false
     @FocusState private var composerFocused: Bool
     /// The last message seen at the bottom; messages after it are counted on the jump button.
     @State private var lastSeenID: String?
@@ -51,7 +53,7 @@ struct ChatView: View {
                             Color.clear.frame(height: 32)
                                 .onScrollVisibilityChange(threshold: 0.5) { visible in
                                     atBottom = visible
-                                    if visible { scrolledAway = false; lastSeenID = model.transcript.items.last?.id }
+                                    if visible { scrolledAway = false; lastSeenID = rows.last?.id }
                                 }
                         }
                 }
@@ -69,7 +71,10 @@ struct ChatView: View {
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { userScrolled = true }
                 isScrolling = phase != .idle
-                if phase == .idle { scrolledAway = !atBottom }
+                if phase == .idle {
+                    scrolledAway = !atBottom
+                    if pastEnd { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
                 if !isScrolling, showRows { show(model.transcript.items, proxy: proxy) }
             }
             // A viewport past the end of the content is a blank screen: put it back on the end.
@@ -77,7 +82,9 @@ struct ChatView: View {
                 ChatScroll.isPastEnd(offsetY: g.contentOffset.y, contentHeight: g.contentSize.height,
                                      viewportHeight: g.containerSize.height, insetBottom: g.contentInsets.bottom)
             } action: { _, past in
-                if past { proxy.scrollTo("bottom", anchor: .bottom) }
+                pastEnd = past
+                // Only when still: a bounce at the end is past the end on purpose.
+                if past, !isScrolling { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .overlay(alignment: .top) {
                 if model.isLoadingEarlier {
@@ -94,7 +101,7 @@ struct ChatView: View {
                 }
             }
             .overlay { ChatPlaceholder(model: model) }
-            .task { rows = model.transcript.items; showRows = true }
+            .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = model.transcript.items; showRows = true } }
             .onChange(of: model.transcript.items) { _, items in if showRows, !isScrolling { show(items, proxy: proxy) } }
             .onChange(of: rows.first?.id) { old, _ in
                 // A page landed above. Scrolled up, `scrollPosition` keeps the top row in place (rows only
@@ -145,7 +152,8 @@ struct ChatView: View {
                 handoff = Task {
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
-                    showApprove = ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: openFile != nil)
+                    // Only turns it on: the user may have opened the sheet themselves meanwhile.
+                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: openFile != nil) { showApprove = true }
                 }
             }
         }
@@ -166,9 +174,7 @@ struct ChatView: View {
 
     /// Messages after the last one seen at the bottom.
     private var unseenCount: Int {
-        let items = model.transcript.items
-        guard let lastSeenID, let i = items.lastIndex(where: { $0.id == lastSeenID }) else { return 0 }
-        return items.count - 1 - i
+        ChatScroll.unseenCount(items: rows, lastSeenID: lastSeenID)
     }
 }
 
@@ -189,6 +195,7 @@ struct JumpToLatestButton: View {
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(.blue, in: .capsule).foregroundStyle(.white)
                     .offset(x: 6, y: -6)
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityLabel(unseen > 0 ? "Jump to latest, \(unseen) new" : "Jump to latest")
@@ -251,6 +258,15 @@ enum ChatScroll {
     static func replacedWholesale(trackedTopID: String?, newIDs: [String]) -> Bool {
         guard let trackedTopID else { return false }
         return !newIDs.contains(trackedTopID)
+    }
+
+    /// Messages worth a badge after the last one seen: assistant text and user messages, not tool,
+    /// thinking or notice rows.
+    static func unseenCount(items: [ChatItem], lastSeenID: String?) -> Int {
+        guard let lastSeenID, let i = items.lastIndex(where: { $0.id == lastSeenID }) else { return 0 }
+        return items[(i + 1)...].filter {
+            switch $0 { case .user, .assistant: true; default: false }
+        }.count
     }
 
     /// The viewport sits beyond the end of the content (blank screen). One point of slack for rounding.

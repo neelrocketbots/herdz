@@ -30,7 +30,7 @@ struct Composer: View {
 }
 
 /// Send and Stop in one place. Text in the input: Send (Claude queues it mid-turn). Just tapped: a
-/// spinner until the message shows in the transcript, disabled so a double tap can't become a Stop.
+/// spinner while the send call is in flight, disabled so a double tap can't become a Stop.
 /// Working with an empty input: Stop. Idle and empty: Send, disabled.
 struct SendStopButton: View {
     @Bindable var model: ChatModel
@@ -42,11 +42,19 @@ struct SendStopButton: View {
 
     enum Mode: Equatable { case send, sending, stop, idle }
 
-    private var mode: Mode {
-        if !model.pendingSends.isEmpty { return .sending }
-        if !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
-        if model.isWorking { return .stop }
+    private var mode: Mode { Self.mode(sending: model.isSending, draft: model.draft, working: model.isWorking) }
+
+    static func mode(sending: Bool, draft: String, working: Bool) -> Mode {
+        if sending { return .sending }
+        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
+        if working { return .stop }
         return .idle
+    }
+
+    /// Whether a change of mode swaps what the button does or shows (to or from Stop or the spinner). Send and
+    /// idle look the same, so typing the first character must not make a quick tap get ignored.
+    static func armsTapGuard(from old: Mode, to new: Mode) -> Bool {
+        old != new && [old, new].contains { $0 == .stop || $0 == .sending }
     }
 
     var body: some View {
@@ -77,7 +85,7 @@ struct SendStopButton: View {
         .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : "Send")
         .accessibilityValue(model.isBlocked ? "Waiting for approval" : model.isWorking ? "Claude is working" : "")
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
-        .onChange(of: mode) { changedAt = .now }
+        .onChange(of: mode) { old, new in if Self.armsTapGuard(from: old, to: new) { changedAt = .now } }
     }
 }
 
