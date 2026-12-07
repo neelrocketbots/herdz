@@ -383,6 +383,8 @@ private func liveModel(_ live: PromptStamp,
 @Test func stripSymbolsFollowContextAndPRState() {
     #expect(StatusStrip.gaugeSymbol(0) == "gauge.with.dots.needle.0percent")
     #expect(StatusStrip.gaugeSymbol(33) == "gauge.with.dots.needle.0percent")
+    #expect(StatusStrip.gaugeSymbol(66) == "gauge.with.dots.needle.33percent")
+    #expect(StatusStrip.gaugeSymbol(67) == "gauge.with.dots.needle.67percent")
     #expect(StatusStrip.gaugeSymbol(34) == "gauge.with.dots.needle.33percent")
     #expect(StatusStrip.gaugeSymbol(89) == "gauge.with.dots.needle.67percent")
     #expect(StatusStrip.gaugeSymbol(90) == "gauge.with.dots.needle.100percent")
