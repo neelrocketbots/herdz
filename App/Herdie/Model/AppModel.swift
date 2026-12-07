@@ -12,6 +12,7 @@ final class AppModel {
     let store = HerdrStore()
     private(set) var connection: ConnectionController?
     private(set) var key: SSHKey?
+    @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
     /// The delayed disconnect after going to background.
     @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
@@ -97,10 +98,40 @@ final class AppModel {
     }
 
     func stopConnection() async {
+        chatModels.removeAll()
         // Detach first so a foreground return during the await can start a fresh connection.
         let old = connection
         connection = nil
         await old?.disconnect()
+    }
+
+    func chatModel(for terminalID: String) -> ChatModel {
+        if let m = chatModels[terminalID] { return m }
+        let m = ChatModel(terminalID: terminalID, store: store, deps: chatDeps())
+        chatModels[terminalID] = m
+        return m
+    }
+
+    private func chatDeps() -> ChatDeps {
+        let connection = connection
+        return ChatDeps(
+            locate: { pid in
+                guard let client = await connection?.requests else { return nil }
+                let dirs = await connection?.configDirs ?? []
+                return try await SessionLocator(configDirs: dirs, files: HCFileReader(client: client)).locate(pid: pid)
+            },
+            source: LiveTranscriptSource { await connection?.requests },
+            send: { t, text in try await Self.actions(connection).reply(terminal: t, text: text) },
+            stop: { t in try await Self.actions(connection).stop(terminal: t) },
+            approve: { t, d, id, pending in
+                try await Self.actions(connection).approve(terminal: t, decision: d, expectedToolUseID: id, currentPending: pending)
+            }
+        )
+    }
+
+    private static func actions(_ c: ConnectionController?) async throws -> AgentActions {
+        guard let client = await c?.requests else { throw ActionError.unavailable }
+        return AgentActions(client: client)
     }
 
     /// The saved config for this target, or a new one (added and made current). Never duplicates per target.
