@@ -9,6 +9,8 @@ struct ApproveSheet: View {
     /// Re-armed whenever the request changes: a tap within `TapGuard.delay` of it is ignored.
     @State private var tapGuard = TapGuard()
     @State private var armed = false
+    /// The request the guard was armed for: a tap on any other (one frame before `.task` re-arms) is ignored.
+    @State private var guarded: ApprovalPrompt?
 
     var body: some View {
         let prompt = ApprovalPrompt(pending: model.transcript.pendingToolUse)
@@ -60,15 +62,18 @@ struct ApproveSheet: View {
         .presentationDetents(prompt.opensLarge(accessibilitySize: typeSize.isAccessibilitySize) ? [.large] : [.medium, .large])
         .task(id: prompt) {
             tapGuard = TapGuard()
+            guarded = prompt
             armed = false
             try? await Task.sleep(for: TapGuard.delay)
+            // A newer request cancelled this wait and armed its own guard.
+            guard !Task.isCancelled else { return }
             armed = true
         }
     }
 
     private func answer(_ d: ApprovalDecision) async {
         // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
-        guard tapGuard.allows() else { return }
+        guard guarded == ApprovalPrompt(pending: model.transcript.pendingToolUse), tapGuard.allows() else { return }
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
     }
