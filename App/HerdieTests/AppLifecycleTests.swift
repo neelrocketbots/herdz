@@ -151,3 +151,12 @@ struct ForegroundReturnTests {
     #expect(model.activeRuns == 0)
     #expect(model.transcript.items.count == ChatModel.offscreenItems)  // the run's end trims it
 }
+
+/// Read state now lives in Herdr's shared `herdr.seen` label; the old phone-only copy is dropped.
+@MainActor
+@Test func oldPhoneOnlySeenStoreIsDropped() throws {
+    UserDefaults.standard.set(["t1": 3], forKey: "herdie.lastSeenTurn")
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    _ = AppModel(configs: MacConfigStore(defaults: defaults))
+    #expect(UserDefaults.standard.object(forKey: "herdie.lastSeenTurn") == nil)
+}

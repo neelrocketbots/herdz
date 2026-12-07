@@ -97,6 +97,35 @@ public struct Terminal: Decodable, Sendable, Equatable, Identifiable {
 
     public var spaceID: String? { labels["herdr.space"] }
     public var tabID: String? { labels["herdr.tab"] }
+
+    /// The turn the user last saw, shared with the desktop app (`herdr.seen`). Nil when missing or not a number.
+    public var seenTurn: UInt64? { labels["herdr.seen"].flatMap { UInt64($0) } }
+
+    /// Finished a turn nobody has looked at yet, on the phone or the Mac.
+    public var isUnseen: Bool { turn > (seenTurn ?? 0) }
+
+    /// The program in the pane: foreground argv[0] without its path or login dash, else Herdr's names for it.
+    public var programName: String {
+        if let fg = foreground {
+            if let first = fg.argv.first {
+                let base = (first as NSString).lastPathComponent
+                let trimmed = base.hasPrefix("-") ? String(base.dropFirst()) : base
+                if !trimmed.isEmpty { return trimmed }
+            }
+            if !fg.name.isEmpty { return fg.name }
+        }
+        if let first = argv.first {
+            let base = (first as NSString).lastPathComponent
+            if !base.isEmpty { return base }
+        }
+        return "Terminal"
+    }
+
+    /// A pane card's title: Claude's session title, or the program name for anything else.
+    public var paneTitle: String {
+        if isClaudeAgent { return title.isEmpty ? "Claude" : title }
+        return programName
+    }
 }
 
 public struct HelloResult: Decodable, Sendable {

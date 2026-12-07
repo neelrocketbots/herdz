@@ -64,7 +64,7 @@ struct AgentsView: View {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(color).padding(.horizontal, 6)
             VStack(spacing: 0) {
                 ForEach(items) { t in
-                    Button { model.markSeen(t.address); openChat = t.address } label: {
+                    Button { openChat = t.address } label: {
                         AgentRow(terminal: t, avatar: avatar).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

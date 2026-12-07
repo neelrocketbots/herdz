@@ -63,8 +63,8 @@ final class AppModel {
         self.transcriptCache = transcriptCache
         self.keyProvider = keyProvider
         self.connect = connect
-        let saved = UserDefaults.standard.dictionary(forKey: "herdie.lastSeenTurn") as? [String: Int] ?? [:]
-        store.lastSeenTurn = saved.mapValues { UInt64($0) }
+        // Read state lives in Herdr's shared `herdr.seen` label now; drop the old phone-only copy.
+        UserDefaults.standard.removeObject(forKey: "herdie.lastSeenTurn")
         onboardingComplete = defaults.bool(forKey: "herdie.onboardingComplete")
     }
 
@@ -229,11 +229,6 @@ final class AppModel {
         await cache.clear()
         onboardingComplete = false
         defaults.set(false, forKey: "herdie.onboardingComplete")
-    }
-
-    func markSeen(_ id: String) {
-        store.markSeen(id)
-        UserDefaults.standard.set(store.lastSeenTurn.mapValues { Int($0) }, forKey: "herdie.lastSeenTurn")
     }
 
     /// On return to the foreground, whether to replace the connection rather than keep it:
