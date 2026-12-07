@@ -9,7 +9,7 @@ import Testing
         .command(uuid: "h2#h0", text: "/review PR 108"),
         .command(uuid: "h5#h0", text: "! git status --short"),
         .notice(uuid: "h6#h0", title: "Shell output", detail: "M README.md"),
-        .notice(uuid: "h7#h0", title: #"Background task finished: Background command "Run tests" completed (exit code 0)"#, detail: "All 42 tests passed."),
+        .notice(uuid: "h7#h0", title: #"Background task finished: Background command "Run tests" completed (exit code 0)"#, detail: "All 42 tests passed.", taskID: "bgq1"),
         .notice(uuid: "h8#h0", title: "Message from island-idle-drag", detail: "The build is green; waiting on review."),
         .user(uuid: "h10", text: "Fix the build", imageCount: 0),
         .user(uuid: "h11", text: "Note from my phone: ship it", imageCount: 0),

@@ -25,13 +25,13 @@ public enum ChatItem: Equatable, Sendable, Identifiable, Codable {
     case newSession(id: String)
     /// A slash command or `!` shell command, shown as a user bubble.
     case command(id: String, text: String)
-    /// A system row, expandable to `detail`.
-    case notice(id: String, title: String, detail: String?)
+    /// A system row, expandable to `detail`. `taskID` links a task notification to its subagent.
+    case notice(id: String, title: String, detail: String?, taskID: String? = nil)
 
     public var id: String {
         switch self {
         case .user(let id, _, _), .compactSummary(let id, _), .assistant(let id, _), .thinking(let id, _),
-             .command(let id, _), .notice(let id, _, _): id
+             .command(let id, _), .notice(let id, _, _, _): id
         case .tool(let call): call.id
         case .newSession(let id): "session:\(id)"
         }
@@ -93,16 +93,23 @@ public struct Transcript: Equatable, Sendable, Codable {
     /// latest divider, and not a subagent (`Task`/`Agent`), whose own calls are hidden as sidechain.
     /// Otherwise nil: parallel calls or a subagent's call could be what Claude is asking about.
     public var pendingToolUse: ToolCall? {
+        let open = openToolCalls
+        guard open.count == 1, let call = open.first, !Self.subagentTools.contains(call.name) else { return nil }
+        return call
+    }
+
+    /// Tool calls without a result since the latest divider, newest first.
+    public var openToolCalls: [ToolCall] {
         var open: [ToolCall] = []
         for item in items.reversed() {
             if case .newSession = item { break }
             if case .tool(let call) = item, call.result == nil { open.append(call) }
         }
-        guard open.count == 1, let call = open.first, !Self.subagentTools.contains(call.name) else { return nil }
-        return call
+        return open
     }
 
-    static let subagentTools: Set<String> = ["Task", "Agent"]
+    /// Tools that start a subagent. Their calls become subagent cards.
+    public static let subagentTools: Set<String> = ["Task", "Agent"]
 
     public var lastAssistantText: String? {
         for item in items.reversed() { if case .assistant(_, let text) = item { return text } }
@@ -139,7 +146,7 @@ public struct Transcript: Equatable, Sendable, Codable {
         case .assistantText(let uuid, let text): item = .assistant(id: uuid, text: text)
         case .thinking(let uuid, let text): item = .thinking(id: uuid, text: text)
         case .command(let uuid, let text): item = .command(id: uuid, text: text)
-        case .notice(let uuid, let title, let detail): item = .notice(id: uuid, title: title, detail: detail)
+        case .notice(let uuid, let title, let detail, let taskID): item = .notice(id: uuid, title: title, detail: detail, taskID: taskID)
         }
         guard !items.contains(where: { $0.id == item.id }) else { return false }
         items.insert(item, at: index)
@@ -154,7 +161,7 @@ extension TranscriptRecord {
         case .toolResult: nil
         case .toolUse(let id, _, _): id
         case .user(let uuid, _, _), .compactSummary(let uuid, _), .assistantText(let uuid, _), .thinking(let uuid, _),
-             .command(let uuid, _), .notice(let uuid, _, _): uuid
+             .command(let uuid, _), .notice(let uuid, _, _, _): uuid
         }
     }
 }

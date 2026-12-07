@@ -10,14 +10,30 @@ struct ApproveSheet: View {
     @State private var tapGuard = TapGuard()
     @State private var armed = false
     /// The request the guard was armed for: a tap on any other (one frame before `.task` re-arms) is ignored.
-    @State private var guarded: ApprovalPrompt?
+    @State private var guarded: GuardKey?
+
+    /// What the guard is armed for: the request as shown, and whose call it is. The same command from another
+    /// agent (another call id) re-arms.
+    private struct GuardKey: Equatable {
+        var prompt: ApprovalPrompt
+        var target: ApprovalTarget?
+    }
+
+    private var currentKey: GuardKey {
+        let target = model.pendingApproval
+        return GuardKey(prompt: ApprovalPrompt(pending: target?.call, isReading: model.isReadingPrompt), target: target)
+    }
 
     var body: some View {
-        let prompt = ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt)
+        let key = currentKey
+        let prompt = key.prompt
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    if case .subagent(_, let description) = key.target?.source {
+                        SubagentAskLabel(description: description)
+                    }
                     switch prompt.status {
                     case .ready:
                         ApprovalRequestCard(prompt: prompt)
@@ -62,9 +78,9 @@ struct ApproveSheet: View {
         }
         // Large whenever the request might not fit above the fold at medium.
         .presentationDetents(prompt.opensLarge(accessibilitySize: typeSize.isAccessibilitySize) ? [.large] : [.medium, .large])
-        .task(id: prompt) {
+        .task(id: key) {
             tapGuard = TapGuard()
-            guarded = prompt
+            guarded = key
             armed = false
             try? await Task.sleep(for: TapGuard.delay)
             // A newer request cancelled this wait and armed its own guard.
@@ -75,7 +91,7 @@ struct ApproveSheet: View {
 
     private func answer(_ d: ApprovalDecision) async {
         // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
-        guard guarded == ApprovalPrompt(pending: model.transcript.pendingToolUse, isReading: model.isReadingPrompt), tapGuard.allows() else { return }
+        guard guarded == currentKey, tapGuard.allows() else { return }
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
     }
@@ -118,5 +134,17 @@ struct ApprovalRequestCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+}
+
+/// Says that a subagent, not the main agent, is asking.
+struct SubagentAskLabel: View {
+    let description: String?
+    var body: some View {
+        Label(description ?? "Subagent", systemImage: "person.2.fill")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .accessibilityLabel(SubagentLabels.asked(description: description))
     }
 }

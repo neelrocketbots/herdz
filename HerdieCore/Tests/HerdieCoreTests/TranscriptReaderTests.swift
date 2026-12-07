@@ -581,3 +581,69 @@ private final class ScriptedSource: TranscriptSource, Sendable {
     for _ in 0..<3 { _ = try await reader.refresh(session: ref("s1")) }
     #expect(src.reads.withLock { $0.map(\.offset) } == [1, 10, 10])   // snapshot check (count), then one read per poll
 }
+
+@Test func readerTracksTheLatestUsage() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, try Fixture.text("status-usage.jsonl"))
+    let reader = TranscriptReader(source: src)
+    let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil)
+    try await reader.refresh(session: session)
+    #expect(await reader.usage == ModelUsage(model: "claude-opus-5-5", contextTokens: 152_000))
+    // A new file (/clear) starts with no usage until its first assistant record.
+    let next = SessionRef(configDir: "/c", sessionID: "s2", cwd: "/r", transcriptPath: "/c/projects/-r/s2.jsonl", updatedAt: nil)
+    src.set(next.transcriptPath, #"{"type":"user","uuid":"n1","message":{"content":"hi"}}"# + "\n")
+    try await reader.refresh(session: next)
+    #expect(await reader.usage == nil)
+}
+
+@Test func snapshotRoundTripKeepsUsage() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, try Fixture.text("status-usage.jsonl"))
+    let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil)
+    let first = TranscriptReader(source: src)
+    try await first.refresh(session: session)
+    let snap = try #require(await first.snapshot())
+    let reader = TranscriptReader(source: src)
+    _ = await reader.restore(snap, session: session)
+    #expect(await reader.usage == ModelUsage(model: "claude-opus-5-5", contextTokens: 152_000))
+}
+
+@Test func rewriteRestartClearsOldUsage() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, try Fixture.text("status-usage.jsonl"))
+    let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil)
+    let reader = TranscriptReader(source: src)
+    try await reader.refresh(session: session)
+    #expect(await reader.usage != nil)
+    src.set(path, #"{"type":"user","uuid":"n1","message":{"content":"hi"}}"# + "\n")
+    try await reader.refresh(session: session)
+    #expect(await reader.usage == nil)
+}
+
+@Test func usageFoundOnAnEarlierPageWhenTheTailHasNone() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let users = (1...40).map { #"{"type":"user","uuid":"u\#($0)","message":{"content":"m\#($0)"}}"# }.joined(separator: "\n")
+    src.set(path, try Fixture.text("status-usage.jsonl") + users + "\n")
+    let reader = TranscriptReader(source: src)
+    try await reader.refresh(session: SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil))
+    #expect(await reader.usage == nil)       // the first window is only user lines
+    while await reader.hasEarlier { try await reader.loadEarlier() }
+    #expect(await reader.usage?.contextTokens == 152_000)
+}
+
+@Test func subagentReaderKeepsSidechainRecords() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1/subagents/agent-a1.jsonl"
+    src.set(path, try Fixture.text("subagent-agent.jsonl"))
+    let main = TranscriptReader(source: src)
+    let sub = TranscriptReader(source: src, includeSidechain: true)
+    let ref = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil)
+    #expect(try await main.refresh(session: ref).items.isEmpty)
+    let t = try await sub.refresh(session: ref)
+    #expect(t.items.first == .user(id: "sa-u1", text: "Run the tests and report.", imageCount: 0))
+    #expect(t.openToolCalls.map(\.id) == ["toolu_sub_2"])
+}
