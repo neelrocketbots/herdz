@@ -1,0 +1,81 @@
+import Testing
+@testable import HerdleCore
+
+@Test func decodesClaudeTerminal() throws {
+    let t = try Fixture.json("terminal-claude.json").decode(Terminal.self)
+    #expect(t.address == "t16")
+    #expect(t.turn == 251)
+    #expect(t.statusMs == 1_796_618_234_731)
+    #expect(t.status?.phase == .done)
+    #expect(t.foreground?.pid == 1888)
+    #expect(t.isClaudeAgent)
+    #expect(t.displayName == "Dev / 1")
+    #expect(t.spaceID == "spae80a80b187091f89e82a46d84c31a27")
+}
+
+@Test func shellTerminalIsNotAgent() throws {
+    let t = try Fixture.json("terminal-shell.json").decode(Terminal.self)
+    #expect(!t.isClaudeAgent)
+    #expect(t.status == nil)
+}
+
+@Test func claudeByArgvWhenNoStatus() throws {
+    let v = try JSONValue(parsing: #"{"address":"t9","state":"live","labels":{},"foreground":{"argv":["/opt/bin/claude","--resume"],"cwd":"/x","name":"2.1","pid":5}}"#)
+    #expect(try v.decode(Terminal.self).isClaudeAgent)
+}
+
+@Test func finishedTerminalIsNotAgent() throws {
+    var v = try Fixture.json("terminal-claude.json")
+    v = v.merging(["state": .string("finished")])
+    #expect(!(try v.decode(Terminal.self)).isClaudeAgent)
+}
+
+@Test func statusPhases() {
+    let s = { (w: String) in AgentStatus(state: w).phase }
+    #expect(s("blocked") == .blocked)
+    #expect(s("working") == .working)
+    #expect(s("idle") == .idle)
+    #expect(s("error") == .error)
+    #expect(s("thinking") == .other("thinking"))
+}
+
+@Test func decodesLayout() throws {
+    let layout = try HerdrLayout(doc: Fixture.json("herdr-app-doc.json"))
+    #expect(layout.spaces.count == 2)
+    #expect(layout.spaces[0].displayName == "acme-web")   // empty name → folder name
+    #expect(layout.spaces[1].displayName == "Mobile")
+    #expect(layout.spaces[0].tabs[0].root.terminalIDs == ["t16", "t2v"])
+    guard case .split(_, let axis, _, let children) = layout.spaces[0].tabs[0].root else { Issue.record("root not split"); return }
+    #expect(axis == .row)
+    guard case .split(_, .column, _, let inner) = children[0] else { Issue.record("inner not column"); return }
+    guard case .pane(_, "t16", let w) = inner[0] else { Issue.record("pane"); return }
+    #expect(abs(w - 1.493) < 0.001)
+}
+
+@Test func emptyDocIsEmptyLayout() throws {
+    #expect(try HerdrLayout(doc: .null) == .empty)
+}
+
+@Test func versionCompare() {
+    #expect(HCVersion.isSupported("0.1.23"))
+    #expect(HCVersion.isSupported("0.2.0"))
+    #expect(HCVersion.isSupported("0.1.30-dev"))
+    #expect(!HCVersion.isSupported("0.1.22"))
+    #expect(!HCVersion.isSupported("0.0.99"))
+}
+
+@Test func parsesEvent() throws {
+    let e = try #require(HerdrEvent(params: Fixture.json("event-labels.json")))
+    #expect(e.type == "labels")
+    #expect(e.terminal == "t2v")
+    #expect(e.seq == 1434)
+    #expect(e.data["labels"]?["herdle.test"]?.stringValue == "1")
+}
+
+@Test func execResultDecodesBase64() throws {
+    let v = try JSONValue(parsing: #"{"code":0,"ms":3,"signal":null,"stdout":"aGkK","stderr":"","timed_out":false,"truncated":false}"#)
+    let r = try v.decode(ExecResult.self)
+    #expect(r.code == 0)
+    #expect(r.stdoutText == "hi\n")
+    #expect(!r.timedOut)
+}
