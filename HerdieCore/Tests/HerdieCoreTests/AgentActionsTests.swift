@@ -154,3 +154,25 @@ private func client(status: String, sendError: String? = nil, statusKind: String
         try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { throw CancellationError() })
     }
 }
+
+@Test func closedAndExitedChannelsMapToUnavailable() {
+    #expect(ActionError.from(HCError.closed(detail: "EOF")) as? ActionError == .unavailable)
+    #expect(ActionError.from(HCError.exited(code: 127, stderr: "hc: not found")) as? ActionError == .unavailable)
+}
+
+@Test func otherErrorsGetGenericCopy() {
+    struct Weird: Error {}
+    let malformed = ActionError.from(HCError.malformed("{bad json")) as? ActionError
+    #expect(malformed == .other(ActionError.genericMessage))
+    #expect(malformed?.message.contains("bad json") == false)
+    #expect(ActionError.from(Weird()) as? ActionError == .other(ActionError.genericMessage))
+}
+
+@Test func rpcMessageIsKeptForUnknownKinds() {
+    let e = ActionError.from(HCError.rpc(code: -1, message: "terminal is busy", kind: "busy", hint: nil)) as? ActionError
+    #expect(e == .other("terminal is busy"))
+}
+
+@Test func cancellationPassesThroughFrom() {
+    #expect(ActionError.from(CancellationError()) is CancellationError)
+}

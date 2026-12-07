@@ -245,3 +245,21 @@ private func texts(_ t: Transcript) -> [String] {
     _ = try await src.read(path: "/e", offset: 1, limit: nil)
     await #expect(throws: HCError.self) { _ = try await src.read(path: "/e", offset: 2, limit: nil) }
 }
+
+@Test func loadEarlierAfterSessionSwitchGoesAfterTheDivider() async throws {
+    let src = MemorySource()
+    src.set("/c/projects/-r/s1.jsonl", (1...3).map { line("a\($0)", "A\($0)") }.joined(separator: "\n") + "\n")
+    src.set("/c/projects/-r/s2.jsonl", (1...450).map { line("b\($0)", "B\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    _ = try await reader.refresh(session: ref("s2"))
+    let t = try await reader.loadEarlier()
+    let shown = t.items.compactMap { item -> String? in
+        switch item {
+        case .assistant(_, let s): s
+        case .newSession(let id): "--\(id)--"
+        default: nil
+        }
+    }
+    #expect(shown == ["A1", "A2", "A3", "--s2--"] + (1...450).map { "B\($0)" })
+}

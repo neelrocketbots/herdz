@@ -44,9 +44,10 @@ public struct Transcript: Equatable, Sendable {
         for record in records { insert(record, at: items.endIndex) }
     }
 
-    /// Records from an earlier page, in file order.
+    /// Records from an earlier page of the current session, in file order.
+    /// They go at the start of the current session: just after the latest divider.
     public mutating func prepend(_ records: [TranscriptRecord]) {
-        var index = 0
+        var index = items.lastIndex { if case .newSession = $0 { true } else { false } }.map { $0 + 1 } ?? 0
         for record in records where insert(record, at: index) { index += 1 }
     }
 
@@ -55,13 +56,20 @@ public struct Transcript: Equatable, Sendable {
         items.append(.newSession(id: id))
     }
 
+    /// The tool call a permission prompt is for, when that is certain: exactly one open call since the
+    /// latest divider, and not a subagent (`Task`/`Agent`), whose own calls are hidden as sidechain.
+    /// Otherwise nil: parallel calls or a subagent's call could be what Claude is asking about.
     public var pendingToolUse: ToolCall? {
+        var open: [ToolCall] = []
         for item in items.reversed() {
-            if case .newSession = item { return nil }
-            if case .tool(let call) = item, call.result == nil { return call }
+            if case .newSession = item { break }
+            if case .tool(let call) = item, call.result == nil { open.append(call) }
         }
-        return nil
+        guard open.count == 1, let call = open.first, !Self.subagentTools.contains(call.name) else { return nil }
+        return call
     }
+
+    static let subagentTools: Set<String> = ["Task", "Agent"]
 
     public var lastAssistantText: String? {
         for item in items.reversed() { if case .assistant(_, let text) = item { return text } }

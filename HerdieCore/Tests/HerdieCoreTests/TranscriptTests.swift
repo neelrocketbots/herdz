@@ -75,3 +75,43 @@ import Testing
     #expect(unknown.title == "mcp__thing__do")
     #expect(unknown.target == nil)
 }
+
+@Test func twoOpenCallsAreUnmatched() {
+    var t = Transcript()
+    t.append([.toolUse(id: "a", name: "Bash", input: .object([:])),
+              .toolUse(id: "b", name: "Write", input: .object([:]))])
+    #expect(t.pendingToolUse == nil)
+}
+
+@Test func openSubagentCallIsUnmatched() {
+    for name in ["Task", "Agent"] {
+        var t = Transcript()
+        t.append([.toolUse(id: "a", name: name, input: .object([:]))])
+        #expect(t.pendingToolUse == nil)
+    }
+}
+
+@Test func singleOpenBashCallIsMatched() {
+    var t = Transcript()
+    t.append([.toolUse(id: "a", name: "Read", input: .object([:])),
+              .toolResult(toolUseID: "a", text: "", isError: false),
+              .toolUse(id: "b", name: "Bash", input: .object(["command": .string("ls")]))])
+    #expect(t.pendingToolUse?.id == "b")
+}
+
+@Test func openCallsBeforeTheLatestDividerDoNotCount() {
+    var t = Transcript()
+    t.append([.toolUse(id: "a", name: "Bash", input: .object([:]))])
+    t.startNewSession(id: "s2")
+    t.append([.toolUse(id: "b", name: "Bash", input: .object([:]))])
+    #expect(t.pendingToolUse?.id == "b")
+}
+
+@Test func prependGoesAfterTheLatestDivider() {
+    var t = Transcript()
+    t.append([.assistantText(uuid: "a1", text: "old")])
+    t.startNewSession(id: "s2")
+    t.append([.assistantText(uuid: "b2", text: "tail")])
+    t.prepend([.assistantText(uuid: "b1", text: "earlier")])
+    #expect(t.items.map(\.id) == ["a1", "session:s2", "b1", "b2"])
+}

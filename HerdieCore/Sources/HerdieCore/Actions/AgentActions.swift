@@ -14,18 +14,24 @@ public enum ActionError: Error, Equatable, Sendable {
         }
     }
 
+    /// Copy for failures with no user-facing text of their own.
+    public static let genericMessage = "Something went wrong. Try again."
+
     static func from(_ error: Error) -> Error {
         if error is CancellationError { return error }
         if let action = error as? ActionError { return action }
-        guard let hc = error as? HCError else { return ActionError.other(String(describing: error)) }
-        switch hc.kind {
-        case "blocked": return ActionError.blocked
-        case "finished": return ActionError.finished
-        case "not_found": return ActionError.notFound
-        case "unavailable": return ActionError.unavailable
-        default:
-            if case .rpc(_, let message, _, _) = hc { return ActionError.other(message) }
-            return ActionError.other(String(describing: hc))
+        guard let hc = error as? HCError else { return ActionError.other(genericMessage) }
+        switch hc {
+        case .closed, .exited: return ActionError.unavailable
+        case .malformed: return ActionError.other(genericMessage)
+        case .rpc(_, let message, let kind, _):
+            switch kind {
+            case "blocked": return ActionError.blocked
+            case "finished": return ActionError.finished
+            case "not_found": return ActionError.notFound
+            case "unavailable": return ActionError.unavailable
+            default: return ActionError.other(message)
+            }
         }
     }
 }

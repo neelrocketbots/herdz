@@ -51,3 +51,29 @@ struct ForegroundReturnTests {
         #expect(mapped.message == "Couldn't create a key on this iPhone.")
     }
 }
+
+@MainActor
+@Test func chatModelSurvivesReconnect() async throws {
+    struct NoKey: Error {}
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: "k"))
+    let model = AppModel(configs: configs, keyProvider: { throw NoKey() })
+    model.startConnection()
+    let chat = model.chatModel(for: "t1")
+    await model.restartConnection()
+    #expect(model.chatModel(for: "t1") === chat)
+    await model.stopConnection()
+    #expect(model.chatModel(for: "t1") === chat)
+}
+
+@MainActor
+@Test func chatModelsResetWhenTheMacChanges() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "k"))
+    let model = AppModel(configs: configs)
+    let chat = model.chatModel(for: "t1")
+    _ = model.macConfig(for: SSHTarget(host: "b", username: "u"))
+    #expect(model.chatModel(for: "t1") !== chat)
+}

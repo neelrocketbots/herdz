@@ -12,7 +12,9 @@ final class AppModel {
     let store = HerdrStore()
     private(set) var connection: ConnectionController?
     private(set) var key: SSHKey?
+    /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
+    @ObservationIgnored private var chatModelsMacID: UUID?
     /// The delayed disconnect after going to background.
     @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
@@ -86,7 +88,6 @@ final class AppModel {
 
     func startConnection() {
         guard connection == nil, let mac = configs.current else { return }
-        chatModels.removeAll()
         let c = ConnectionController(store: store, makeOpener: opener(for: mac), mapError: SSHErrorMapping.map)
         connection = c
         c.connect()
@@ -99,7 +100,6 @@ final class AppModel {
     }
 
     func stopConnection() async {
-        chatModels.removeAll()
         // Detach first so a foreground return during the await can start a fresh connection.
         let old = connection
         connection = nil
@@ -107,6 +107,11 @@ final class AppModel {
     }
 
     func chatModel(for terminalID: String) -> ChatModel {
+        // Another Mac's terminals are not this Mac's: start over when the target changes.
+        if chatModelsMacID != configs.currentID {
+            chatModels.removeAll()
+            chatModelsMacID = configs.currentID
+        }
         if let m = chatModels[terminalID] { return m }
         let m = ChatModel(terminalID: terminalID, store: store, deps: chatDeps())
         chatModels[terminalID] = m

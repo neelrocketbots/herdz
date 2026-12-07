@@ -27,13 +27,17 @@ final class ChatModel {
         var baseline: Set<String>
     }
     private(set) var error: String?
+    /// The approve sheet's own error, so chat errors don't show there (and vice versa).
+    private(set) var approveError: String?
     /// True while an approval is in flight; a second approve is ignored.
     private(set) var isAnswering = false
+    /// True while a stop is in flight; a second stop is ignored.
+    private(set) var isStopping = false
     var draft = ""
 
     @ObservationIgnored private let store: HerdrStore
     @ObservationIgnored private let deps: ChatDeps
-    @ObservationIgnored private let reader: TranscriptReader
+    @ObservationIgnored private var reader: TranscriptReader
     @ObservationIgnored private var session: SessionRef?
     @ObservationIgnored private var lastPid: Int32?
 
@@ -55,13 +59,19 @@ final class ChatModel {
                 session = located
             } else if pid != lastPid {
                 // A new process with no session of its own: don't show the old process's conversation.
+                // A fresh reader too, so a later session can't bring the old conversation back.
                 session = nil
+                reader = TranscriptReader(source: deps.source)
                 transcript = Transcript()
                 hasEarlier = false
             }
             lastPid = pid
             guard let session else { return }
-            transcript = try await reader.refresh(session: session)
+            let reader = reader
+            let refreshed = try await reader.refresh(session: session)
+            // A pid change may have replaced the reader during the await: drop the stale result.
+            guard reader === self.reader else { return }
+            transcript = refreshed
             hasEarlier = await reader.hasEarlier
             resolvePending()
             error = nil
@@ -90,7 +100,10 @@ final class ChatModel {
     func loadEarlier() async {
         let before = Set(userRecords().map(\.id))
         do {
-            transcript = try await reader.loadEarlier()
+            let reader = reader
+            let loaded = try await reader.loadEarlier()
+            guard reader === self.reader else { return }
+            transcript = loaded
             hasEarlier = await reader.hasEarlier
             // Older records revealed by paging are not new sends.
             let added = Set(userRecords().map(\.id)).subtracting(before)
@@ -120,6 +133,9 @@ final class ChatModel {
     }
 
     func stop() async {
+        guard !isStopping else { return }
+        isStopping = true
+        defer { isStopping = false }
         do { _ = try await deps.stop(terminalID) } catch is CancellationError {} catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't stop."
         }
@@ -130,6 +146,7 @@ final class ChatModel {
     func approve(_ decision: ApprovalDecision) async -> Bool {
         guard !isAnswering else { return false }
         isAnswering = true
+        approveError = nil
         defer { isAnswering = false }
         let expected = transcript.pendingToolUse?.id
         do {
@@ -140,15 +157,18 @@ final class ChatModel {
             return true
         } catch ActionError.promptChanged {
             await refresh()
-            error = ActionError.promptChanged.message
+            approveError = ActionError.promptChanged.message
             return false
         } catch is CancellationError {
             return false
         } catch {
-            self.error = (error as? ActionError)?.message ?? "Couldn't answer the prompt."
+            approveError = (error as? ActionError)?.message ?? "Couldn't answer the prompt."
             return false
         }
     }
+
+    /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.
+    func clearApproveError() { approveError = nil }
 
     /// While on screen: refresh when the terminal's turn/status changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {

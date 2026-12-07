@@ -14,6 +14,7 @@ struct Composer: View {
                 if model.isWorking {
                     Button { Task { await model.stop() } } label: { Image(systemName: "stop.fill").frame(width: 36, height: 36) }
                         .buttonStyle(.glass).accessibilityLabel("Stop")
+                        .disabled(model.isStopping)
                 }
                 Button { Task { await model.send() } } label: { Image(systemName: "arrow.up").frame(width: 36, height: 36) }
                     .buttonStyle(.glassProminent).accessibilityLabel("Send")

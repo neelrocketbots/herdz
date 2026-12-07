@@ -38,7 +38,8 @@ struct ChatView: View {
         }
         .navigationTitle(model.terminal?.displayName ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.run { if model.isBlocked { showApprove = true } } }
+        // Keyed on the instance: a different model for this screen restarts the loop.
+        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked { showApprove = true } } }
         .onChange(of: model.isBlocked) { _, blocked in showApprove = blocked }
         .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
     }

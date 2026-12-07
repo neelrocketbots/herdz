@@ -35,12 +35,13 @@ struct ApproveSheet: View {
                     Text(content.title).font(.title3.weight(.semibold))
                     if let target = content.target { Text(target).font(.callout.monospaced()).textSelection(.enabled) }
                     if !content.diff.isEmpty { DiffView(lines: content.diff).padding(10).card() }
-                    if let error = model.error { Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange) }
+                    if let error = model.approveError { Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
-            .onChange(of: model.error) { _, error in
+            .onAppear { model.clearApproveError() }
+            .onChange(of: model.approveError) { _, error in
                 if let error { AccessibilityNotification.Announcement(error).post() }
             }
             .safeAreaInset(edge: .bottom) {
@@ -62,7 +63,7 @@ struct ApproveSheet: View {
     }
 
     private func answer(_ d: ApprovalDecision) async {
-        // false: the prompt changed; stay open to show the refreshed request and model.error.
+        // false: the prompt changed; stay open to show the refreshed request and model.approveError.
         if await model.approve(d) { dismiss() }
     }
 }
