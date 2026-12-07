@@ -8,11 +8,21 @@ struct HerdleApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-herdlePreviewAgents") {
+                    AgentsView().environment(AgentsPreviewData.model())
+                } else if model.isOnboarded {
+                    AgentsView()
+                } else {
+                    OnboardingFlow()
+                }
+                #else
                 if model.isOnboarded {
                     AgentsView()
                 } else {
                     OnboardingFlow()
                 }
+                #endif
             }
             .environment(model)
             .preferredColorScheme(.dark)
