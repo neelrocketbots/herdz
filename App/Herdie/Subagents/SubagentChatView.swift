@@ -4,6 +4,8 @@ import HerdieCore
 /// A subagent's conversation, read-only: the same rows as the chat, no composer.
 struct SubagentChatView: View {
     let model: SubagentChatModel
+    /// Which disclosure rows are open, by item id (the rows are recycled).
+    @State private var open: Set<String> = []
 
     var body: some View {
         ScrollView {
@@ -34,6 +36,11 @@ struct SubagentChatView: View {
                 .accessibilityLabel(model.error ?? "Nothing yet")
             }
         }
+        .environment(\.rowExpansion, RowExpansion(open: open, set: { id, isOpen in
+            if isOpen { open.insert(id) } else { open.remove(id) }
+        }))
+        .environment(\.agentWorking, model.agent?.phase == .running)
+        .environment(\.awaitingToolID, model.awaitingToolID)
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.run() }
@@ -44,12 +51,9 @@ struct SubagentChatView: View {
 struct SubagentHeader: View {
     let agent: SubagentState
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             SubagentPhaseBadge(phase: agent.phase)
-            if let type = agent.meta?.agentType { Label(type, systemImage: "tag").accessibilityLabel("Type \(type)") }
-            if let model = agent.meta?.model {
-                Label(ModelContext.displayName(model), systemImage: "cpu").accessibilityLabel("Model \(ModelContext.displayName(model))")
-            }
+            SubagentTypeModel(type: agent.meta?.agentType, model: agent.meta?.model)
             Spacer()
         }
         .font(.caption).foregroundStyle(.secondary)

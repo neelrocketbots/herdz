@@ -82,19 +82,16 @@ struct NoticeRow: View {
     @Environment(\.openSubagent) private var openSubagent
     var body: some View {
         if let id = NoticeLink.target(taskID: taskID, in: subagents) {
-            // The whole row opens the subagent: one control, at least 44 pt tall.
-            Button { openSubagent(id) } label: {
-                HStack {
-                    label
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
+            // The disclosure keeps the detail; a separate 44 pt button opens the subagent.
+            HStack(alignment: .top, spacing: 0) {
+                notice.frame(maxWidth: .infinity, alignment: .leading)
+                Button { openSubagent(id) } label: {
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        .frame(width: 44, height: 44).contentShape(.rect)
                 }
-                .frame(minHeight: 44)
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open subagent")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
-            .accessibilityHint("Opens the subagent")
         } else {
             notice
         }
