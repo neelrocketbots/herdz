@@ -9,8 +9,8 @@ import Testing
     }
 }
 
-@Test func changedHostKeyOffersTrustFirst() {
-    #expect(ConnectionError.hostKeyChanged(expected: "a", received: "b").recoveries == [.trustNewKey, .tryAgain, .forgetMac])
+@Test func changedHostKeyOffersTryAgainBeforeTrust() {
+    #expect(ConnectionError.hostKeyChanged(expected: "a", received: "b").recoveries == [.tryAgain, .trustNewKey, .forgetMac])
 }
 
 @Test func refusedKeyOffersSetUpAgainFirst() {

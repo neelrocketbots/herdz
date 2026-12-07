@@ -36,7 +36,7 @@ public enum ConnectionError: Error, Equatable, Sendable {
     /// What the user can do about this error, most useful first.
     public var recoveries: [ConnectionRecovery] {
         switch self {
-        case .hostKeyChanged: [.trustNewKey, .tryAgain, .forgetMac]
+        case .hostKeyChanged: [.tryAgain, .trustNewKey, .forgetMac]
         case .authRefused: [.setUpKeyAgain, .tryAgain, .forgetMac]
         case .hcNotFound, .hcTooOld: [.tryAgain, .forgetMac]
         case .keyUnavailable, .unreachable, .localNetworkBlocked, .remoteLoginOff, .other: [.tryAgain]

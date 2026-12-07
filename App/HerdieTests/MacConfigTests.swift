@@ -117,3 +117,50 @@ private let newKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHo2VZbXz0fjCgr3hMrO5r
     #expect(model.chatModel(for: "t1") !== chat)
     #expect(!AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults).isOnboarded)
 }
+
+private let thirdKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGl0aGlyZGtleXRoaXJka2V5dGhpcmRrZXl0aGlyZGtleQ"
+
+@MainActor
+@Test func trustingAShownKeyRefusesWhenAThirdKeyAppeared() async throws {
+    struct NoKey: Error {}
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    let mac = MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: oldKey)
+    configs.add(mac)
+    let model = AppModel(configs: configs, defaults: defaults, keyProvider: { throw NoKey() })
+    model.noteHostKey(macID: mac.id, seen: newKey)
+    model.noteHostKey(macID: mac.id, seen: thirdKey)
+    #expect(await !model.trustNewHostKey(fingerprint: HostKeyFingerprint.sha256(openSSH: newKey)))
+    #expect(configs.current?.pinnedHostKey == oldKey)
+}
+
+private final class MemoryStorage: CacheStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var files: [String: Data] = [:]
+    func data(named name: String) -> Data? { lock.withLock { files[name] } }
+    func write(_ data: Data, named name: String) { lock.withLock { files[name] = data } }
+    func remove(named name: String) { lock.withLock { _ = files.removeValue(forKey: name) } }
+    var count: Int { lock.withLock { files.count } }
+}
+
+@MainActor
+@Test func forgetMacClearsSavedChatsButKeepsThePhoneKey() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let storage = MemoryStorage()
+    let cache = TranscriptCache(storage: storage)
+    var t = Transcript()
+    t.append([.assistantText(uuid: "a", text: "hi")])
+    await cache.save(TranscriptSnapshot(sessionID: "s1", transcriptPath: "/p.jsonl", transcript: t, itemLines: ["a": 11],
+                                        earliestLine: 11, nextLine: 12, fileLines: 11, sizer: PageSizer()))
+    #expect(await cache.load(sessionID: "s1", transcriptPath: "/p.jsonl") != nil)
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: oldKey))
+    var loads = 0
+    let model = AppModel(configs: configs, defaults: defaults, transcriptCache: cache,
+                         keyProvider: { loads += 1; return SSHKey.p256(P256.Signing.PrivateKey()) })
+    _ = try model.ensureKey()
+    await model.forgetCurrentMac()
+    #expect(await cache.load(sessionID: "s1", transcriptPath: "/p.jsonl") == nil)
+    _ = try model.ensureKey()
+    #expect(loads == 1)   // the phone's key is kept, not recreated
+}

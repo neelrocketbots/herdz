@@ -20,7 +20,7 @@ final class AppModel {
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
     @ObservationIgnored private var chatModelsMacID: UUID?
     /// Saved transcripts (Library/Caches/Transcripts), shared by every chat.
-    @ObservationIgnored private let transcriptCache = TranscriptCache(storage: DirectoryCacheStorage.caches())
+    @ObservationIgnored private let transcriptCache: TranscriptCache
     /// The delayed disconnect after going to background.
     @ObservationIgnored private var pendingStop: Task<Void, Never>?
     @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
@@ -44,6 +44,7 @@ final class AppModel {
     init(
         configs: MacConfigStore = MacConfigStore(),
         defaults: UserDefaults = .standard,
+        transcriptCache: TranscriptCache = TranscriptCache(storage: DirectoryCacheStorage.caches()),
         keyProvider: @escaping KeyProvider = { try KeyStore.loadOrCreate() },
         connect: @escaping Connect = { target, key, pinned, onHostKey in
             try await SSHHCOpener.connect(
@@ -56,6 +57,7 @@ final class AppModel {
     ) {
         self.configs = configs
         self.defaults = defaults
+        self.transcriptCache = transcriptCache
         self.keyProvider = keyProvider
         self.connect = connect
         let saved = UserDefaults.standard.dictionary(forKey: "herdie.lastSeenTurn") as? [String: Int] ?? [:]
