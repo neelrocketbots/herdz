@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Herdle — your Claude Code agents, on your iPhone</title>
+<meta name="description" content="Herdle is a native iPhone app for Herdr. Follow the Claude Code agents running on your Mac, approve their prompts, reply, and ship their changes, over plain SSH on your tailnet. In development.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="Herdle — your Claude Code agents, on your iPhone">
+<meta property="og:description" content="Follow, approve and steer the Claude Code agents in Herdr on your Mac. Plain SSH over Tailscale. No server, no account.">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.add('js')</script>
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top" aria-label="Herdle home">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="20" cy="22" r="8" fill="#F5A524"/><circle cx="44" cy="22" r="8" fill="#5AA2FF"/><circle cx="20" cy="44" r="8" fill="#4BE0A4"/><circle cx="44" cy="44" r="8" fill="#6B7280"/></svg>
+      <span>Herdle</span>
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#siri">Siri</a>
+      <a href="#connection">Privacy</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-primary btn-sm" href="#">Join the TestFlight</a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- HERO -->
+<section class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="dot dot-amber" aria-hidden="true"></span>iPhone app for Herdr · in development</p>
+      <h1>Your agents keep working. <span class="dim">Now you can leave the desk.</span></h1>
+      <p class="lede">Herdle puts the Claude Code agents running in <a href="https://herdr.dev">Herdr</a> on your Mac into your pocket. Read what they did, approve what they ask, send the next step, and ship the change, all from your iPhone.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#">Join the TestFlight</a>
+        <a class="btn btn-ghost" href="#connection">How it connects</a>
+      </div>
+      <p class="fine">TestFlight soon · Not on the App Store yet · iOS 26</p>
+    </div>
+
+    <div class="hero-visual">
+      <div class="glow glow-hero" aria-hidden="true"></div>
+      <figure class="phone phone-hero" role="img" aria-label="Herdle's Agents screen: one agent needs you and wants to run a database migration, two are working, one is done and one is idle.">
+        <div class="screen" aria-hidden="true">
+          <div class="sb"><span>9:41</span><span class="sb-r"><i></i><i></i><b></b></span></div>
+          <div class="pad">
+            <div class="scr-head">
+              <h3 class="scr-title">Agents</h3>
+              <span class="conn"><span class="dot dot-green"></span>studio-mac · connected</span>
+            </div>
+            <span class="grp amber">Needs you</span>
+            <div class="needs">
+              <div class="row-top"><div><b>ledger-api</b><small>migrations · Claude</small></div><small>1m</small></div>
+              <p>Wants to run <b>npm run migrate</b></p>
+              <span class="review">Review</span>
+            </div>
+            <span class="grp blue">Working</span>
+            <div class="list">
+              <div class="item"><span class="av av-blue"></span><div><b>tidepool<small>4m</small></b><span>Running tests · 41 passed so far</span></div></div>
+              <div class="item"><span class="av av-blue"></span><div><b>docs-site<small>12m</small></b><span>Writing the install guide</span></div></div>
+            </div>
+            <span class="grp green">Done</span>
+            <div class="list">
+              <div class="item"><span class="av av-green"></span><div><b>pixel-ci<small>20m</small></b><span>Opened PR #212 · CI passing</span></div></div>
+            </div>
+            <span class="grp grey">Idle</span>
+            <div class="list">
+              <div class="item"><span class="av av-violet"></span><div><b>sketchbook</b><span>Waiting for your next message</span></div></div>
+            </div>
+          </div>
+          <div class="fade-bottom"></div>
+          <div class="tabbar glass">
+            <span class="tab on"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Agents</span>
+            <span class="tab"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Spaces</span>
+            <span class="tab"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>Settings</span>
+          </div>
+          <span class="search glass"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg></span>
+        </div>
+      </figure>
+      <div class="banner glass" aria-hidden="true">
+        <span class="av av-amber"></span>
+        <div><b>ledger-api needs you</b><span>Run npm run migrate?</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PROMISE STRIP -->
+<section class="strip" aria-label="At a glance">
+  <ul class="wrap strip-list">
+    <li><b>Native SwiftUI</b><span>Liquid Glass on pitch black</span></li>
+    <li><b>Plain SSH</b><span>over your own tailnet</span></li>
+    <li><b>Nothing to install</b><span>on the Mac besides Herdr</span></li>
+    <li><b>No account</b><span>no server, no analytics</span></li>
+  </ul>
+</section>
+
+<!-- FEATURES -->
+<section class="feature" id="features" aria-labelledby="f0">
+  <div class="wrap split">
+    <div class="copy reveal">
+      <p class="eyebrow">Agents</p>
+      <h2 id="f0">Who needs you, who's busy, who's done.</h2>
+      <p>Every Claude Code agent in Herdr, sorted into <span class="amber">Needs you</span>, <span class="blue">Working</span>, <span class="green">Done</span> and Idle. Each row shows its space and tab, the agent's last line, and how long ago it happened.</p>
+      <ul class="ticks">
+        <li>Agents that finished since you last looked stay in Done until you read them.</li>
+        <li>A banner slides in while the app is open when an agent gets blocked or finishes.</li>
+        <li>Shell panes stay out of the list. You'll find them under Spaces.</li>
+      </ul>
+    </div>
+    <div class="visual reveal">
+      <div class="board" role="img" aria-label="Agents grouped by status: one needs you, two working, one done, two idle.">
+        <div class="tile tile-amber" aria-hidden="true"><span class="n">1</span><b>Needs you</b><small>ledger-api wants to run a migration</small></div>
+        <div class="tile tile-blue" aria-hidden="true"><span class="n">2</span><b>Working</b><small>tidepool · running tests</small></div>
+        <div class="tile tile-green" aria-hidden="true"><span class="n">1</span><b>Done</b><small>pixel-ci · opened PR #212</small></div>
+        <div class="tile tile-grey" aria-hidden="true"><span class="n">2</span><b>Idle</b><small>waiting for your next message</small></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="feature" aria-labelledby="f1">
+  <div class="wrap split">
+    <div class="copy reveal">
+      <p class="eyebrow">Chat</p>
+      <h2 id="f1">Read the session like a conversation. No terminal required.</h2>
+      <p>Herdle reads Claude Code's own session file and lays it out as a chat: your messages, Claude's replies in Markdown, thinking folded away, and each tool call collapsed into one row. Edits open into a diff.</p>
+      <ul class="ticks">
+        <li>A status strip shows the model, context used, and the git branch and PR.</li>
+        <li>Reply with text, paste, on-device dictation, photos or a quick camera shot.</li>
+        <li>Stop an agent mid-turn with one tap.</li>
+      </ul>
+    </div>
+    <div class="visual reveal">
+      <figure class="phone" role="img" aria-label="Herdle's chat screen for the tidepool agent: the user asked for retries with backoff, Claude edited checker.ts with a diff shown, ran the tests (41 passed) and asks a follow-up question.">
+        <div class="screen" aria-hidden="true">
+          <div class="sb"><span>9:41</span><span class="sb-r"><i></i><i></i><b></b></span></div>
+          <div class="chat">
+            <div class="bubble-me">Add retry with backoff to the uptime checker, and cover it with tests</div>
+            <p class="say">I'll add exponential backoff in <code>checker.ts</code> and test the timing with fake timers.</p>
+            <div class="tools">
+              <div class="tool"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>Read 3 files</div>
+              <div class="tool tool-open">
+                <span class="tool-line"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span class="grow">Edited src/checker.ts</span><span class="plus">+24</span><span class="minus">−6</span></span>
+                <div class="diff"><div class="minus">− const res = await fetch(url)</div><div class="plus">+ const res = await retry(() =&gt; fetch(url),</div><div class="plus">+   { tries: 4, baseMs: 500 })</div></div>
+              </div>
+              <div class="tool"><svg viewBox="0 0 24 24"><path d="M5 4l14 8-14 8z"/></svg><span class="grow">Ran npm test</span><span class="plus">41 passed</span></div>
+            </div>
+            <p class="say">All 41 tests pass. Should I add the same retry to the webhook sender? It calls <code>fetch</code> in two places.</p>
+            <span class="thinking">Checking the webhook sender…</span>
+          </div>
+          <div class="fade-top"></div>
+          <div class="chat-head">
+            <span class="round glass"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <span class="who"><b>tidepool</b><small><span class="dot dot-blue"></span>Claude · working</small></span>
+            <span class="round glass panes"><i></i><i></i><i></i></span>
+          </div>
+          <div class="statusline glass"><span>Opus 5.5</span><span>ctx <em>42%</em></span><span>5h <em>31%</em></span><span class="branch">main ↑2</span></div>
+          <div class="fade-bottom"></div>
+          <div class="composer">
+            <span class="round glass"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+            <span class="field glass">Message Claude<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="feature" aria-labelledby="f2">
+  <div class="wrap split">
+    <div class="copy reveal">
+      <p class="eyebrow">Approve</p>
+      <h2 id="f2">Say yes from the coffee line.</h2>
+      <p>When an agent stops to ask permission, Herdle shows exactly what it wants to do: the tool, the file or command, and a preview of the diff. Allow it, deny it, or tell Claude what to do instead.</p>
+      <ul class="ticks">
+        <li>Before your tap is sent, Herdle checks the agent is still waiting on that same request. If anything changed, the sheet refreshes instead.</li>
+        <li>If a prompt can't be read, you only get Deny and Open chat. Herdle won't approve something you can't see.</li>
+      </ul>
+    </div>
+    <div class="visual reveal">
+      <figure class="phone" role="img" aria-label="Herdle's approval sheet: Claude wants to edit session.ts in src/auth, plus 18 and minus 4 lines, with a diff preview and buttons for Deny, Allow, and Allow all edits this session.">
+        <div class="screen" aria-hidden="true">
+          <div class="sb"><span>9:41</span><span class="sb-r"><i></i><i></i><b></b></span></div>
+          <div class="chat chat-dim">
+            <div class="bubble-me">Sessions expire too early on mobile. Find out why.</div>
+            <p class="say">The refresh token is read before the cookie is parsed, so it's always empty on first load. I'll read it after the parse.</p>
+            <div class="tools"><div class="tool"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>Read session.ts, cookies.ts</div></div>
+          </div>
+          <div class="chat-head">
+            <span class="round glass"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <span class="who"><b>ledger-api</b><small><span class="dot dot-amber"></span>Claude · needs you</small></span>
+            <span class="round glass panes"><i></i><i></i></span>
+          </div>
+          <div class="scrim"></div>
+          <div class="sheet">
+            <span class="grabber"></span>
+            <span class="sheet-k">Claude needs you</span>
+            <span class="sheet-t">Edit session.ts?</span>
+            <span class="sheet-s">src/auth · <span class="plus">+18</span> <span class="minus">−4</span></span>
+            <div class="diff diff-lg"><div class="minus">− const token = req.cookies.rt</div><div class="plus">+ const jar = parseCookies(req)</div><div class="plus">+ const token = jar.get('rt')</div><div class="plus">+ if (!token) return refreshLater()</div></div>
+            <div class="sheet-btns"><span class="b-deny glass">Deny</span><span class="b-allow">Allow</span></div>
+            <span class="b-session">Allow all edits this session</span>
+            <span class="instead glass">Or tell Claude what to do instead</span>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="feature" aria-labelledby="f3">
+  <div class="wrap split">
+    <div class="copy reveal">
+      <p class="eyebrow">Files &amp; Changes</p>
+      <h2 id="f3">Review the work. Then ship it.</h2>
+      <p>Each space opens onto its git worktree. Browse files with Markdown rendered and code highlighted, read every uncommitted diff, and point Claude at a file or a hunk with a note.</p>
+      <ul class="ticks">
+        <li>Discard, commit, or push and open a pull request with <code>gh</code>.</li>
+        <li>Every write shows a confirm sheet listing the exact files first.</li>
+        <li>Write actions are locked while an agent in that worktree is still working.</li>
+      </ul>
+    </div>
+    <div class="visual reveal">
+      <figure class="phone" role="img" aria-label="Herdle's Changes screen for tidepool on main: three changed files, checker.ts expanded with a diff, and Discard, Commit and Open PR buttons.">
+        <div class="screen" aria-hidden="true">
+          <div class="sb"><span>9:41</span><span class="sb-r"><i></i><i></i><b></b></span></div>
+          <div class="chat-head">
+            <span class="round glass"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
+            <span class="who"><b>Changes</b><small>tidepool · main ↑2</small></span>
+            <span class="round glass"><svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2.2h8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></span>
+          </div>
+          <div class="changes">
+            <p class="sum">3 files not committed · <span class="plus">+31</span> <span class="minus">−8</span></p>
+            <div class="mat cfile open">
+              <div class="crow"><span class="st st-m">M</span><span class="grow"><b>checker.ts</b><small>src</small></span><span class="plus">+24</span><span class="minus">−6</span></div>
+              <div class="hunk">
+                <div class="hh">@@ -12,7 +12,9 @@ export async function check(</div>
+                <div>   const started = Date.now()</div>
+                <div class="del">−  const res = await fetch(url)</div>
+                <div class="add">+  const res = await retry(() =&gt; fetch(url),</div>
+                <div class="add">+    { tries: 4, baseMs: 500 })</div>
+                <div>   return toResult(res, started)</div>
+              </div>
+            </div>
+            <div class="mat cfile"><div class="crow"><span class="st st-a">A</span><span class="grow"><b>checker.test.ts</b><small>tests</small></span><span class="plus">+5</span><span class="minus"></span></div></div>
+            <div class="mat cfile"><div class="crow"><span class="st st-m">M</span><span class="grow"><b>README.md</b><small>project root</small></span><span class="plus">+2</span><span class="minus">−2</span></div></div>
+            <div class="cmsg"><small>Commit message</small><span>Retry uptime checks with backoff</span></div>
+            <span class="ask glass"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Ask Claude about these changes</span>
+          </div>
+          <div class="fade-bottom"></div>
+          <div class="actions">
+            <span class="a-discard glass">Discard</span>
+            <span class="a-commit glass">Commit</span>
+            <span class="a-pr">Open PR</span>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+
+<!-- MORE GRID -->
+<section class="more" aria-labelledby="more-h">
+  <div class="wrap">
+    <h2 id="more-h" class="center reveal">The rest of the herd.</h2>
+    <div class="cards">
+      <article class="card reveal">
+        <div class="mini-map" aria-hidden="true"><span class="c-blue big"></span><span class="c-grey"></span><span class="c-grey"></span></div>
+        <h3>Spaces, as split on your Mac</h3>
+        <p>Every Herdr space and tab, drawn as a map of its pane splits. Tap an agent pane to open its chat.</p>
+      </article>
+      <article class="card reveal">
+        <div class="mini-shell" aria-hidden="true"><span>npm run dev</span><em>Running · :5173</em></div>
+        <h3>Shell panes too</h3>
+        <p>Dev servers and test watchers get a card with their command, status and last line, plus Stop and Restart.</p>
+      </article>
+      <article class="card reveal">
+        <div class="mini-photo" aria-hidden="true"><span></span><span></span></div>
+        <h3>Show, don't type</h3>
+        <p>Attach a screenshot or a photo of the whiteboard. Herdle compresses it and drops the path into your message.</p>
+      </article>
+      <article class="card reveal">
+        <div class="mini-bgs" aria-hidden="true"><span class="bg-black"></span><span class="bg-aurora"></span><span class="bg-ocean"></span><span class="bg-ember"></span></div>
+        <h3>Black by default</h3>
+        <p>Pure #000 behind Liquid Glass, kind to OLED at night. Aurora, Ocean, Ember and Plain if you want colour.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- SIRI -->
+<section class="siri" id="siri" aria-labelledby="siri-h">
+  <div class="glow glow-siri" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="siri-head reveal">
+      <p class="eyebrow">Siri &amp; CarPlay voice</p>
+      <h2 id="siri-h">Hands on the wheel. Agents still moving.</h2>
+      <p>Ask what's waiting, hear the request read back, and answer it by voice. It works through Siri on the phone and in CarPlay. Approving, denying and replying always need a spoken confirmation.</p>
+    </div>
+    <ol class="voice">
+      <li class="reveal"><q>What's waiting in Herdle?</q><span>Reads out the agents that need you and what they're asking, then the ones that finished.</span></li>
+      <li class="reveal"><q>Approve ledger-api in Herdle.</q><span>Reads the pending request aloud, asks you to confirm, then says yes.</span></li>
+      <li class="reveal"><q>Deny ledger-api in Herdle.</q><span>Confirms, then turns the request down.</span></li>
+      <li class="reveal"><q>Tell tidepool in Herdle to run the tests.</q><span>Confirms, then sends the message to that agent.</span></li>
+    </ol>
+    <p class="fine center">If the request changed since you asked, or your Mac can't be reached in time, Siri says so and does nothing.</p>
+  </div>
+</section>
+
+<!-- CONNECTION -->
+<section class="connection" id="connection" aria-labelledby="conn-h">
+  <div class="wrap">
+    <div class="conn-head reveal">
+      <p class="eyebrow">How it connects</p>
+      <h2 id="conn-h">Your phone. Your Mac. Nothing in between.</h2>
+      <p>Herdle talks to Herdr's own command-line client over SSH. Your tailnet carries the connection, so it works from anywhere without opening a port to the internet.</p>
+    </div>
+
+    <figure class="diagram reveal" role="img" aria-label="Diagram: Herdle on iPhone connects over SSH, through Tailscale, to your Mac running Herdr and your Claude Code agents. No cloud server in between.">
+      <div class="node" aria-hidden="true">
+        <span class="node-ico"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+        <b>Herdle</b><small>iPhone · key in the Secure Enclave</small>
+      </div>
+      <div class="link" aria-hidden="true">
+        <span class="wire"><i></i></span>
+        <span class="link-label">SSH · Tailscale</span>
+      </div>
+      <div class="node" aria-hidden="true">
+        <span class="node-ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+        <b>Your Mac</b><small>Herdr · Claude Code agents</small>
+      </div>
+    </figure>
+
+    <div class="cards cards-3">
+      <article class="card reveal">
+        <h3>Nothing extra on the Mac</h3>
+        <p>No helper, no daemon, no agent to update. Turn on Remote Login and keep Herdr running. That's the whole setup on the desk side.</p>
+      </article>
+      <article class="card reveal">
+        <h3>A key that can't leave the phone</h3>
+        <p>Herdle makes its SSH key inside the Secure Enclave, where it can't be exported. Add it once with your Mac password (never stored) or one pasted command.</p>
+      </article>
+      <article class="card reveal">
+        <h3>No cloud, no account</h3>
+        <p>Traffic goes straight from phone to Mac. There's no Herdle server, no sign-up, no analytics and no crash reporting.</p>
+      </article>
+      <article class="card reveal">
+        <h3>Pinned host keys</h3>
+        <p>Your Mac's fingerprint is saved on first connect. If it ever changes, Herdle stops and shows you both before going any further.</p>
+      </article>
+      <article class="card reveal">
+        <h3>Errors that tell you what to do</h3>
+        <p>“Can't reach Mac. Is Tailscale on?” “Remote Login is off.” Setup checks each step for real and says which one to fix.</p>
+      </article>
+      <article class="card reveal">
+        <h3>More than one Mac</h3>
+        <p>Save several Macs and switch between them in Settings. One is connected at a time.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- REQUIREMENTS + HONESTY -->
+<section class="needs-sec" aria-labelledby="req-h">
+  <div class="wrap two">
+    <div class="panel reveal">
+      <h2 id="req-h">What you'll need</h2>
+      <ul class="checklist">
+        <li>An iPhone on iOS 26</li>
+        <li>A Mac running <a href="https://herdr.dev">Herdr</a>, with Claude Code agents in it</li>
+        <li>Remote Login turned on in the Mac's sharing settings</li>
+        <li>Tailscale on both the phone and the Mac</li>
+      </ul>
+    </div>
+    <div class="panel panel-quiet reveal">
+      <h2>Not in the first version</h2>
+      <ul class="xlist">
+        <li>Alerts while the app is closed. Banners show only while Herdle is open.</li>
+        <li>Agents other than Claude Code</li>
+        <li>Android, iPad and Mac versions</li>
+        <li>Creating or closing spaces and tabs</li>
+        <li>A terminal view. Herdle is chat first, on purpose.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="faq" id="faq" aria-labelledby="faq-h">
+  <div class="wrap narrow">
+    <h2 id="faq-h" class="reveal">Questions</h2>
+    <details class="reveal">
+      <summary>Is Herdle made by the Herdr team?</summary>
+      <p>No. Herdle is an independent, unofficial companion app. It uses the client that ships with Herdr and doesn't change anything about how Herdr works.</p>
+    </details>
+    <details class="reveal">
+      <summary>Do I have to install anything on my Mac?</summary>
+      <p>Only Herdr, which you already have. Herdle connects with the SSH server built into macOS. There's an optional status line hook for extra details like rate limits and cost; Herdle shows you the change before installing it, and keeps your own status line command.</p>
+    </details>
+    <details class="reveal">
+      <summary>Does anything go through a server?</summary>
+      <p>No. The connection runs straight from your iPhone to your Mac over SSH, carried by your tailnet. Herdle has no backend, no accounts and no analytics.</p>
+    </details>
+    <details class="reveal">
+      <summary>Will it notify me when the app is closed?</summary>
+      <p>Not in the first version. That needs a push service and a helper on the Mac, and Herdle starts without either. While the app is open you get a banner when an agent needs you or finishes, and Siri can tell you what's waiting at any time.</p>
+    </details>
+    <details class="reveal">
+      <summary>When can I try it?</summary>
+      <p>Herdle is in development. A TestFlight beta is coming soon, and the App Store comes after that. Use the button below to hear when it opens.</p>
+    </details>
+  </div>
+</section>
+
+<!-- FINAL CTA -->
+<section class="final" aria-labelledby="final-h">
+  <div class="glow glow-final" aria-hidden="true"></div>
+  <div class="wrap center reveal">
+    <h2 id="final-h">Step away. Stay in the loop.</h2>
+    <p>Herdle is in development. Join the TestFlight list and we'll tell you when the beta opens.</p>
+    <div class="cta-row center-row">
+      <a class="btn btn-primary" href="#">Join the TestFlight</a>
+    </div>
+    <p class="fine">TestFlight soon · iPhone only · Claude Code agents in Herdr</p>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div class="foot-brand">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="20" cy="22" r="8" fill="#F5A524"/><circle cx="44" cy="22" r="8" fill="#5AA2FF"/><circle cx="20" cy="44" r="8" fill="#4BE0A4"/><circle cx="44" cy="44" r="8" fill="#6B7280"/></svg>
+      <span>Herdle</span>
+    </div>
+    <p>Herdle is an unofficial companion app for <a href="https://herdr.dev">Herdr</a>, a separate terminal workspace app. It is not made by, affiliated with, or endorsed by the Herdr project. Claude Code is a product of Anthropic. Herdle is in development and not yet available on the App Store.</p>
+    <p class="fine">© 2026 Herdle · No cookies, no trackers on this site.</p>
+  </div>
+</footer>
+</body>
+</html>
