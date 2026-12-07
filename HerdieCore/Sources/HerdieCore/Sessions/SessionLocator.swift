@@ -24,6 +24,10 @@ public struct SessionRef: Equatable, Sendable {
     public var cwd: String
     public var transcriptPath: String
     public var updatedAt: Int64?
+    public init(configDir: String, sessionID: String, cwd: String, transcriptPath: String, updatedAt: Int64?) {
+        self.configDir = configDir; self.sessionID = sessionID; self.cwd = cwd
+        self.transcriptPath = transcriptPath; self.updatedAt = updatedAt
+    }
 }
 
 /// Finds a Claude Code session file from a process id, with no hook:

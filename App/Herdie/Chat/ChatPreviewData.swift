@@ -1,0 +1,59 @@
+#if DEBUG
+import SwiftUI
+import HerdieCore
+
+/// In-memory transcript for `-herdiePreviewChat` and #Preview.
+struct PreviewTranscriptSource: TranscriptSource {
+    static let basic = #"""
+{"type":"permission-mode","permissionMode":"default","sessionId":"s1"}
+{"type":"user","uuid":"u1","sessionId":"s1","message":{"role":"user","content":"Add a README"}}
+{"type":"user","uuid":"u1m","isMeta":true,"sessionId":"s1","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
+{"type":"assistant","uuid":"a1","sessionId":"s1","message":{"model":"claude-opus-4-8","content":[{"type":"thinking","thinking":"Plan it."},{"type":"text","text":"I'll write it."},{"type":"tool_use","id":"toolu_1","name":"Write","input":{"file_path":"/r/README.md","content":"# R\n"}}]}}
+{"type":"user","uuid":"u2","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"File created"}]}}
+{"type":"assistant","uuid":"a2","sessionId":"s1","isSidechain":true,"message":{"content":[{"type":"text","text":"subagent chatter"}]}}
+{"type":"assistant","uuid":"a3","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"server_tool_use","id":"x"}]}}
+{"type":"user","uuid":"u3","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","is_error":true,"content":[{"type":"text","text":"denied"}]},{"type":"text","text":"try again"},{"type":"image","source":{}}]}}
+{"type":"system","subtype":"turn_duration","sessionId":"s1"}
+"""#
+    func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        let lines = Self.basic.split(separator: "\n").map { String($0) + "\n" }
+        let first = max(offset, 1)
+        let end = limit.map { min(lines.count, first - 1 + $0) } ?? lines.count
+        let slice = first <= end ? lines[(first - 1)..<end].joined() : ""
+        return FileReadResult(first: first, last: first - 1 + (first <= end ? end - first + 1 : 0), lines: lines.count, text: slice)
+    }
+}
+
+@MainActor
+enum ChatPreviewData {
+    static func model() -> ChatModel {
+        let store = HerdrStore()
+        store.applySnapshot(seq: 1, terminals: [
+            .object([
+                "address": .string("t1"), "state": .string("live"), "turn": .int(3),
+                "status_ms": .int(Int64(Date().timeIntervalSince1970 * 1000)),
+                "labels": .object(["where": .string("acme-web / 1")]),
+                "status": .object(["app": .string("claude-code"), "state": .string("blocked"), "msg": .string("Wants to run rm -rf build")]),
+                "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
+            ]),
+        ])
+        let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: "/preview.jsonl", updatedAt: nil)
+        let deps = ChatDeps(
+            locate: { _ in session },
+            source: PreviewTranscriptSource(),
+            send: { _, _ in },
+            stop: { _ in "" },
+            approve: { _, _, _, _ in }
+        )
+        return ChatModel(terminalID: "t1", store: store, deps: deps)
+    }
+}
+
+/// Holds one model across body re-evaluations (the app's body runs again on scene-phase changes).
+struct ChatPreviewScreen: View {
+    @State private var model = ChatPreviewData.model()
+    var body: some View { NavigationStack { ChatView(model: model) } }
+}
+
+#Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.preferredColorScheme(.dark) }
+#endif

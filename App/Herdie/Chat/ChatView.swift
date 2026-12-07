@@ -1,0 +1,44 @@
+import SwiftUI
+import HerdieCore
+
+struct ChatView: View {
+    @Bindable var model: ChatModel
+    @State private var showApprove = false
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if model.hasEarlier {
+                        Button("Load earlier") { Task { await model.loadEarlier() } }.frame(maxWidth: .infinity)
+                    }
+                    ForEach(model.transcript.items) { ChatItemRow(item: $0).id($0.id) }
+                    ForEach(model.pendingSends, id: \.self) { text in
+                        HStack { Spacer(); Text(text).padding(10).background(.blue.opacity(0.2), in: .rect(cornerRadius: 16)).overlay(alignment: .bottomTrailing) { Text("Sending…").font(.caption2).foregroundStyle(.secondary).offset(y: 14) } }
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                }
+                .padding(.horizontal, 16)
+            }
+            .background(AppBackground())
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: model.transcript.items.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                if model.isBlocked {
+                    Button { showApprove = true } label: {
+                        Label("Needs your approval", systemImage: "hand.raised.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.orange).padding(.horizontal, 12)
+                }
+                Composer(model: model)
+            }
+        }
+        .navigationTitle(model.terminal?.displayName ?? "Chat")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await model.run() }
+        .onChange(of: model.isBlocked) { _, blocked in if blocked { showApprove = true } }
+        .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }   // Task 7
+    }
+}

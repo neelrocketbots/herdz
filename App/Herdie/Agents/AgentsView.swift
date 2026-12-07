@@ -3,6 +3,7 @@ import HerdieCore
 
 struct AgentsView: View {
     @Environment(AppModel.self) private var model
+    @State private var openChat: String?
 
     var body: some View {
         NavigationStack {
@@ -25,6 +26,7 @@ struct AgentsView: View {
             .background(AppBackground())
             .safeAreaInset(edge: .top) { reconnectingBar }
             .navigationTitle("Agents")
+            .navigationDestination(item: $openChat) { id in ChatView(model: model.chatModel(for: id)) }
         }
     }
 
@@ -79,7 +81,7 @@ struct AgentsView: View {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(color).padding(.horizontal, 6)
             VStack(spacing: 0) {
                 ForEach(items) { t in
-                    Button { model.markSeen(t.address) } label: {
+                    Button { model.markSeen(t.address); openChat = t.address } label: {
                         AgentRow(terminal: t, avatar: avatar).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

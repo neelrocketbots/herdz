@@ -1,0 +1,74 @@
+import SwiftUI
+import HerdieCore
+
+struct ChatItemRow: View {
+    let item: ChatItem
+    var body: some View {
+        switch item {
+        case .user(_, let text, let images):
+            HStack { Spacer(minLength: 40)
+                VStack(alignment: .trailing, spacing: 4) {
+                    if images > 0 { Label("\(images) photo\(images == 1 ? "" : "s")", systemImage: "photo").font(.caption).foregroundStyle(.secondary) }
+                    if !text.isEmpty { Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
+                }
+            }
+        case .assistant(_, let text):
+            Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case .thinking(_, let text):
+            DisclosureGroup("Thinking") { Text(text).font(.footnote).foregroundStyle(.secondary) }
+                .font(.footnote).foregroundStyle(.secondary)
+        case .compactSummary(_, let text):
+            DisclosureGroup("Conversation compacted") { Text(text).font(.footnote) }.font(.footnote)
+        case .tool(let call):
+            ToolRow(call: call)
+        case .newSession:
+            HStack { VStack { Divider() }; Text("New session").font(.caption).foregroundStyle(.secondary); VStack { Divider() } }
+        }
+    }
+}
+
+struct ToolRow: View {
+    let call: ToolCall
+    @State private var open = false
+    var body: some View {
+        let s = ToolSummary(call)
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 6) {
+                if !s.diff.isEmpty { DiffView(lines: s.diff) }
+                if let result = call.result {
+                    Text(String(result.text.prefix(TranscriptParser.previewLimit))).font(.caption.monospaced()).foregroundStyle(result.isError ? .red : .secondary).lineLimit(40)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(call.result?.isError == true ? .red : .secondary)
+                VStack(alignment: .leading) {
+                    Text(s.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                    if let target = s.target { Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                Spacer()
+                if call.result == nil { ProgressView().controlSize(.mini) }
+            }
+        }
+        .tint(.secondary)
+        .padding(10).card()
+        .accessibilityElement(children: .combine)
+    }
+    private var icon: String { call.result == nil ? "hourglass" : (call.result!.isError ? "xmark.circle" : "checkmark.circle") }
+}
+
+struct DiffView: View {
+    let lines: [DiffLine]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.prefix(200).enumerated()), id: \.offset) { _, line in
+                Text((line.kind == .added ? "+ " : line.kind == .removed ? "- " : "  ") + line.text)
+                    .font(.caption.monospaced())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(line.kind == .added ? Color.green.opacity(0.18) : line.kind == .removed ? Color.red.opacity(0.18) : .clear)
+            }
+            if lines.count > 200 { Text("… \(lines.count - 200) more lines").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
