@@ -59,8 +59,8 @@ final class ChatModel {
     var pendingSends: [String] { pending.map(\.text) }
     /// Same sends with a stable unique id each (the same text can be pending twice).
     /// `queued` only while the turn runs: the buttons go as soon as it ends (the queue went with it).
-    var pendingItems: [PendingItem] { pending.map { PendingItem(id: $0.token, text: $0.text, images: $0.images, queued: $0.queued && isWorking) } }
-    struct PendingItem: Identifiable { let id: UUID; let text: String; let images: Int; let queued: Bool }
+    var pendingItems: [PendingItem] { pending.map { PendingItem(id: $0.token, text: $0.text, images: $0.images, queued: $0.queued && isWorking, stale: $0.stale) } }
+    struct PendingItem: Identifiable { let id: UUID; let text: String; let images: Int; let queued: Bool; var stale = false }
     private var pending: [Pending] = []
     private struct Pending {
         let token = UUID()
@@ -74,6 +74,10 @@ final class ChatModel {
         var files: [ComposerAttachment] = []
         /// Sent while Claude worked: it waits in Claude Code's queue (Edit and Send now apply).
         var queued = false
+        /// When it went, for `PendingTimeout`.
+        var sentAt = ContinuousClock.now
+        /// No record matched in time: the bubble offers Retry and Remove.
+        var stale = false
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
         var baseline: Set<String>
     }
@@ -179,6 +183,8 @@ final class ChatModel {
     @ObservationIgnored private var earlierLoad: Task<Bool, Never>?
     /// When this chat first saw the agent blocked (nil while not blocked).
     @ObservationIgnored private var blockedSince: ContinuousClock.Instant?
+    /// When the last turn ended (working or blocked to anything else).
+    @ObservationIgnored private var idleSince: ContinuousClock.Instant?
     /// The single background backfill, started by `refresh` while `run` is active.
     @ObservationIgnored private var backfillTask: Task<Void, Never>?
     /// Overlapping `run` calls (a quick pop and re-push) each count: one ending must not stop the other.
@@ -331,15 +337,17 @@ final class ChatModel {
     }
 
     /// Takes the store's current view of the terminal, if it changed.
-    func syncAgent() {
-        setAgent(ChatAgentState(store.terminal(terminalID)))
+    func syncAgent(now: ContinuousClock.Instant = .now) {
+        setAgent(ChatAgentState(store.terminal(terminalID)), now: now)
         syncBlockedPrompt()
     }
 
-    private func setAgent(_ new: ChatAgentState) {
+    private func setAgent(_ new: ChatAgentState, now: ContinuousClock.Instant = .now) {
         guard new != agent else { return }
         let old = agent
         agent = new
+        // Any change into idle (also from unknown or a vanished terminal) gives the records a moment to land.
+        if !new.isWorking, !new.isBlocked, new.state != old.state || !old.exists || old.pid != new.pid { idleSince = now }
         // A turn only starts once the Mac's input was submitted: whatever a queue action left there is gone.
         // Not blocked to working: that is the answered prompt's turn going on.
         if new.isWorking, !old.isWorking, !old.isBlocked, macInputSuspect { clearMacInputFlag() }
@@ -458,7 +466,7 @@ final class ChatModel {
     /// about 4 s. Esc is pressed again (up to `SendGate.maxEscapes`) while the dialog stays: Config's first Esc
     /// only goes back. A screen that never changed gets no second press: the sheet shows it instead.
     func pressDialogKey(_ key: TerminalKey) async {
-        guard let composer = deps.composer, !isPressingDialogKey else { return }
+        guard let composer = deps.composer, !isPressingDialogKey, !isPressingKey else { return }
         isPressingDialogKey = true
         defer { isPressingDialogKey = false }
         let presses = key == .esc ? SendGate.maxEscapes : 1
@@ -772,8 +780,8 @@ final class ChatModel {
 
     /// One order for every composer feature: resolve the text, guard, gate, snapshot, capture, upload, send, follow up.
     func send() async {
-        // Not while Edit or Send now works the Mac's input: hc would wait on (or merge into) what is there.
-        guard !isGating, !isQueueActionBusy else { return }
+        // Not while Edit, Send now or a Retry works the Mac's input: hc would wait on (or merge into) what is there.
+        guard !isGating, !isQueueActionBusy, !isPressingKey, !isRetrying else { return }
         if suggestion != nil, suggestionIsStale { suggestion = nil }
         // 1. Text: the trimmed draft; an empty one sends the visible suggestion.
         func resolve() -> String {
@@ -836,11 +844,17 @@ final class ChatModel {
 
     /// Steps 5-9 of `send`, for text and pictures already taken from the composer. On failure they go back to the
     /// draft: ahead of anything typed since when `merging` (Send now's withdrawn message), else only into an empty one.
-    private func deliver(text: String, files: [ComposerAttachment], mayQueue: Bool, merging: Bool = false) async {
+    /// A Retry's failure (`restoring`) puts its stale bubble back where it was instead.
+    private func deliver(text: String, files: [ComposerAttachment], mayQueue: Bool, merging: Bool = false,
+                         restoring stale: (entry: Pending, index: Int)? = nil) async {
         let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)))
         pending.append(entry)
         func putBack() {
             pending.removeAll { $0.token == entry.token }
+            if let stale {
+                pending.insert(stale.entry, at: min(stale.index, pending.count))
+                return
+            }
             if draft.isEmpty { draft = text } else if merging { draft = QueueEdit.merge(queued: text, draft: draft) }
             attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
         }
@@ -889,6 +903,125 @@ final class ChatModel {
         }
     }
 
+    // MARK: Key row
+
+    /// ctrl and alt from the key row: they apply to the next key, or the next character typed into the draft.
+    var modifiers = ModifierLatch()
+    /// True while a key-row press runs; the row waits for it.
+    private(set) var isPressingKey = false
+    /// A key may go now: nothing else is working the Mac's input (a key press, a send, a queue action, a dialog key).
+    var canPressKey: Bool {
+        deps.composer != nil && !isPressingKey && !isQueueActionBusy && !isGating && !isSending && !isPressingDialogKey && !isRetrying
+    }
+
+    /// A key-row tap: a modifier arms; a key goes out with whatever is armed.
+    func tapKeyBarItem(_ item: KeyBarItem) async {
+        if case .key = item, !canPressKey { return }           // keep what is armed for the next key
+        guard let combo = modifiers.tap(item) else { return }
+        await pressKey(combo)
+    }
+
+    /// The draft changed from `old` to `new`. With ctrl or alt armed, one character typed at the end is a key:
+    /// it comes back out of the draft and is returned for `pressKey`. Not while a key can't go (`canPressKey`):
+    /// it would be dropped, so the character stays typed and the modifier stays armed. The same while blocked.
+    func interceptTyped(from old: String, to new: String) -> KeyCombo? {
+        guard canPressKey, !isBlocked, let hit = modifiers.intercept(old: old, new: new) else { return nil }
+        draft = hit.draft
+        isPressingKey = true                                   // claimed: the caller presses with `claimed: true`
+        return hit.combo
+    }
+
+    /// One key from the key row, bound to the status the phone shows, like the queue keys:
+    /// never while blocked (by the store or a fresh `terminal.get`), and only while `terminal.get` still says
+    /// what the store says (state and `status_ms`; unknown refuses). A plain Enter or digit picks an option in a
+    /// picker, so with a dialog open (known, or seen by a fresh read) the dialog sheet opens instead; a failed or
+    /// impossible read refuses. After a press the Mac's input may hold text (Up recalls history, Tab takes the
+    /// suggestion): the next send reads it first.
+    /// `claimed`: `interceptTyped` already took the pressing slot for this combo, so it can't be dropped.
+    func pressKey(_ combo: KeyCombo, claimed: Bool = false) async {
+        guard claimed || canPressKey else { return }
+        isPressingKey = true
+        defer { isPressingKey = false }
+        guard let c = deps.composer else { return }
+        syncAgent()
+        guard !isBlocked else { return }
+        let shown = LiveStatus(stored: terminal)
+        guard shown.isKnown else { error = "Couldn't check the Mac."; return }
+        if combo.selects {
+            if dialog != nil { dialogShown += 1; return }
+            guard let read = await readDialogScreen() else { error = "Couldn't check the Mac."; return }
+            if read.open { dialogShown += 1; return }
+        }
+        do {
+            guard try await mayPress(since: shown, c) else { error = "Claude's status changed."; return }
+            // Before the call: it may land and still throw, and a later send must read the Mac's input first.
+            macInputSuspect = true
+            ghostSinceFlag = nil
+            try await c.keys(terminalID, [combo.hcName])
+        } catch is CancellationError {
+        } catch {
+            self.error = (error as? ActionError)?.message ?? "Couldn't press that key."
+        }
+    }
+
+    // MARK: Stale sends
+
+    /// Marks sends no record matched in time (`PendingTimeout`). The poll calls this; tests pass `now`.
+    func markStalePending(now: ContinuousClock.Instant = .now) {
+        guard isOnline, agent.exists, agent.pid != nil else { return }
+        for i in pending.indices where !pending[i].stale {
+            if PendingTimeout.isStale(sentAt: pending[i].sentAt, idleSince: idleSince, now: now,
+                                      queued: pending[i].queued, working: isWorking, blocked: isBlocked) {
+                pending[i].stale = true
+            }
+        }
+    }
+
+    /// The link to the Mac. Nothing goes stale while it is down, and a reconnect gives the records a moment to land.
+    func setOnline(_ online: Bool, now: ContinuousClock.Instant = .now) {
+        guard online != isOnline else { return }
+        isOnline = online
+        if online { idleSince = now }
+    }
+    private(set) var isOnline = true
+
+    func removePending(_ id: UUID) { pending.removeAll { $0.token == id } }
+
+    /// Whether the stale buttons may act: not while a send, key, queue action or any retry is under way
+    /// (one retry at a time).
+    func canActOnStale(_ id: UUID) -> Bool { !isSending && !isPressingKey && !isQueueActionBusy && !isRetrying }
+    private(set) var retrying: Set<UUID> = []
+    /// A Retry runs from its first read to its send: keys, sends, queue actions and other retries wait for it.
+    var isRetrying: Bool { !retrying.isEmpty }
+
+    /// Re-reads first: if a record since the send holds the text (whitespace aside), it arrived changed, so the
+    /// bubble goes with "Sent". Otherwise it is sent again through the same gate as any send. One retry at a
+    /// time; a failed read sends nothing, and a failed send keeps the stale bubble.
+    func retryPending(_ id: UUID) async {
+        guard let entry = pending.first(where: { $0.token == id && $0.stale }),
+              !isGating, !isQueueActionBusy, !isPressingKey, !isRetrying else { return }
+        retrying.insert(id)
+        defer { retrying.remove(id) }
+        /// true: no longer to send (it arrived or the bubble is gone). nil: the transcript couldn't be read.
+        func arrived() async -> Bool? {
+            syncAgent()
+            guard await reload() else { error = "Couldn't check the Mac."; return nil }
+            guard pending.contains(where: { $0.token == id }) else { return true }      // the read matched it
+            let since = userRecords().filter { !entry.baseline.contains($0.id) }.map(\.text)
+            guard PendingTimeout.looselyDelivered(entry.sent, paths: entry.paths, in: since) else { return false }
+            removePending(id)
+            queueNote = "Sent"
+            return true
+        }
+        guard await arrived() == false else { return }
+        guard await passesGate() else { return }
+        // The record may have landed while the gate ran.
+        guard await arrived() == false, let index = pending.firstIndex(where: { $0.token == id }) else { return }
+        let stale = pending[index]
+        removePending(id)
+        await deliver(text: entry.text, files: entry.files, mayQueue: true, restoring: (stale, index))
+    }
+
     // MARK: Queue
 
     /// A read a key press is bound to: the live status (`terminal.get`), then the screen.
@@ -903,10 +1036,17 @@ final class ChatModel {
     /// Right before a key (or the interrupt): not blocked by the store or a fresh `terminal.get`, and the status
     /// (state and `status_ms`) unchanged since `read`, like an approval is bound to its prompt.
     private func mayPress(after read: QueueRead, _ c: ComposerDeps) async throws -> Bool {
+        try await mayPress(since: read.live, c)
+    }
+
+    /// The one status check before any key: not blocked by the store (before and after the call) or a fresh
+    /// `terminal.get`, and that call still says `shown` (state and `status_ms`, both known).
+    private func mayPress(since shown: LiveStatus, _ c: ComposerDeps) async throws -> Bool {
         syncAgent()
         guard !isBlocked else { return false }
         let now = try await c.status(terminalID)
-        return now.canPress(since: read.live)
+        syncAgent()
+        return !isBlocked && now.canPress(since: shown)
     }
 
     /// A queue action failed after Up: what it pulled may be in the Mac's input, or still queued. The bubbles stay
@@ -1007,7 +1147,7 @@ final class ChatModel {
 
     /// Pulls the queued messages back into the draft (ahead of what is typed), leaving the Mac's input empty.
     func editQueued() async {
-        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey, !isRetrying else { return }
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
@@ -1026,7 +1166,7 @@ final class ChatModel {
     /// Withdraws the queued messages (as Edit), interrupts the turn the way Stop does, then sends them as a new
     /// message through the usual gate. No ctrl+enter: on an approval picker it would approve. The view confirms first.
     func sendQueuedNow() async {
-        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
+        guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating, !isPressingKey, !isRetrying else { return }
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
@@ -1269,6 +1409,7 @@ final class ChatModel {
             await refreshStatus(force: false)
             // Ten seconds on, a prompt still unread is given up even without a refresh.
             updatePromptRead()
+            markStalePending()
         }
     }
 }

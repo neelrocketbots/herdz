@@ -74,7 +74,7 @@ private final class Log: @unchecked Sendable {
 @MainActor @Test func keyBarSendsHcKeyNames() async {
     let log = Log()
     var d = TerminalDeps.noop
-    d.keys = { _, keys in log.add(keys.map(\.hcName).joined(separator: ",")) }
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
     let m = screenModel(d)
     await m.press(.ctrlC)
     await m.press(.down)
@@ -85,12 +85,12 @@ private final class Log: @unchecked Sendable {
 }
 
 @MainActor @Test func keyBarOrderSymbolsAndSpokenNames() {
-    #expect(TerminalKey.allCases == [.esc, .ctrlC, .tab, .shiftTab, .left, .up, .down, .right, .enter])
-    #expect(TerminalKey.allCases.map(\.symbol) == [nil, nil, "arrow.right.to.line", nil, "arrow.left", "arrow.up", "arrow.down", "arrow.right", "return"])
-    #expect(TerminalKey.allCases.map(\.spokenName) == [
+    #expect(TerminalKey.classic == [.esc, .ctrlC, .tab, .shiftTab, .left, .up, .down, .right, .enter])
+    #expect(TerminalKey.classic.map(\.symbol) == [nil, nil, "arrow.right.to.line", nil, "arrow.left", "arrow.up", "arrow.down", "arrow.right", "return"])
+    #expect(TerminalKey.classic.map(\.spokenName) == [
         "Escape", "Control C", "Tab", "Shift Tab", "Left arrow", "Up arrow", "Down arrow", "Right arrow", "Return",
     ])
-    #expect(TerminalKey.allCases.filter { $0.symbol == nil }.map(\.label) == ["esc", "^C", "⇧tab"])
+    #expect(TerminalKey.classic.filter { $0.symbol == nil }.map(\.label) == ["esc", "^C", "⇧tab"])
 }
 
 @MainActor @Test func keyFailureShowsTerminalCopy() async {
@@ -252,4 +252,85 @@ private final class Log: @unchecked Sendable {
     let m = TerminalScreenModel(terminalID: "t2", store: store, deps: d)
     await m.run(every: .milliseconds(5))   // returns by itself
     #expect(log.all.count == 1)
+}
+
+@MainActor @Test func terminalModifiersCombineWithTheNextKey() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    let m = screenModel(d)
+    await m.tap(.alt)
+    await m.tap(.key(.left))
+    await m.tap(.key(.left))
+    #expect(log.all == ["alt+left", "left"])
+}
+
+@MainActor @Test func terminalTypedCharacterWithCtrlIsAKey() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    let m = screenModel(d)
+    await m.tap(.ctrl)
+    m.draft = "r"
+    let combo = m.interceptTyped(from: "", to: "r")
+    #expect(m.draft == "")
+    if let combo { await m.press(combo, claimed: true) }
+    #expect(log.all == ["ctrl+r"])
+}
+
+@MainActor private func armedAndBusy(_ m: TerminalScreenModel) async {
+    await m.tap(.ctrl)
+    #expect(!m.canPress)
+    await m.tap(.key(.left))                              // refused: the latch stays armed
+    #expect(m.modifiers.ctrl)
+    await m.tap(.alt)                                     // modifiers still toggle
+    #expect(m.modifiers.alt)
+    m.draft = "r"
+    #expect(m.interceptTyped(from: "", to: "r") == nil)
+    #expect(m.draft == "r" && m.modifiers.ctrl && m.modifiers.alt)
+}
+
+@MainActor @Test func busyKeyPressKeepsLatchAndTypedCharacter() async {
+    let gate = AsyncStream<Void>.makeStream()
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); for await _ in gate.stream { break } }
+    let m = screenModel(d)
+    let first = Task { await m.press(.esc) }
+    while log.all.isEmpty { await Task.yield() }
+    await armedAndBusy(m)
+    #expect(log.all == ["esc"])
+    gate.continuation.yield()
+    await first.value
+}
+
+@MainActor @Test func sendingKeepsLatchAndTypedCharacter() async {
+    let gate = AsyncStream<Void>.makeStream()
+    let started = Log()
+    var d = TerminalDeps.noop
+    d.send = { _, _ in started.add("s"); for await _ in gate.stream { break } }
+    let m = screenModel(d)
+    m.draft = "ls"
+    let sending = Task { await m.send() }
+    while started.all.isEmpty { await Task.yield() }
+    #expect(m.isSending)
+    m.draft = ""
+    await armedAndBusy(m)
+    gate.continuation.yield()
+    await sending.value
+}
+
+@MainActor @Test func interceptedComboIsNotDroppedByAQueuedTap() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    let m = screenModel(d)
+    await m.tap(.ctrl)
+    m.draft = "r"
+    let combo = m.interceptTyped(from: "", to: "r")
+    #expect(combo != nil && !m.canPress)                  // the slot is claimed synchronously
+    await m.tap(.key(.enter))                             // a bar tap that runs first is refused
+    if let combo { await m.press(combo, claimed: true) }
+    #expect(log.all == ["ctrl+r"])
+    #expect(m.canPress)
 }

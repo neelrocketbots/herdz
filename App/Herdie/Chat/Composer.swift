@@ -5,6 +5,7 @@ import HerdieCore
 
 struct Composer: View {
     @Bindable var model: ChatModel
+    @Environment(Preferences.self) private var prefs
     var focused: FocusState<Bool>.Binding
     /// False while the link to the Mac is down: Send waits (the draft stays).
     var isOnline = true
@@ -12,8 +13,8 @@ struct Composer: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var showPicker = false
     @State private var pasteboardHasImage = UIPasteboard.general.hasImages
-    /// The + button's icon follows Dynamic Type; its target stays at least 44 pt.
-    @ScaledMetric(relativeTo: .title2) private var photoSize: CGFloat = 22
+    /// The Keys and + icons follow Dynamic Type up to this size, so the input keeps room; targets stay at least 44 pt.
+    private static let iconSizeCap = DynamicTypeSize.accessibility2
     private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
         VStack(spacing: 6) {
@@ -26,9 +27,23 @@ struct Composer: View {
             if !model.attachments.isEmpty {
                 AttachmentStrip(model: model)
             }
+            if prefs.chatKeyRowShown {
+                ChatKeyRow(model: model, items: prefs.keyBar)
+                    .disabled(!isOnline)
+                    .transition(.opacity)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
-                let iconSize = photoSize
+                Button {
+                    prefs.chatKeyRowShown.toggle()
+                    if !prefs.chatKeyRowShown { model.modifiers = ModifierLatch() }
+                } label: {
+                    Image(systemName: prefs.chatKeyRowShown ? "keyboard.fill" : "keyboard")
+                        .font(.title2).dynamicTypeSize(...Self.iconSizeCap)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
+                .accessibilityLabel("Keys")
+                .accessibilityAddTraits(prefs.chatKeyRowShown ? .isSelected : [])
                 // One + for pictures: the photo library, and a paste item while the clipboard holds an image.
                 Menu {
                     Button { showPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
@@ -38,7 +53,7 @@ struct Composer: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "plus").font(.system(size: iconSize))
+                    Image(systemName: "plus").font(.title2).dynamicTypeSize(...Self.iconSizeCap)
                         .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 }
                 .disabled(model.isBlocked || room == 0)
@@ -78,6 +93,12 @@ struct Composer: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: model.slashMatches.isEmpty)
+        .animation(.easeOut(duration: 0.15), value: prefs.chatKeyRowShown)
+        // ctrl or alt armed: the next character typed is a key, not text (online only, or it would be dropped).
+        .onChange(of: model.draft) { old, new in
+            guard isOnline, let combo = model.interceptTyped(from: old, to: new) else { return }
+            Task { await model.pressKey(combo, claimed: true) }
+        }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
@@ -166,7 +187,7 @@ struct SendStopButton: View {
         .buttonStyle(.plain)
         .disabled(!isOnline || model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
         .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : model.visibleSuggestion != nil ? "Send suggestion" : "Send")
-        .sensoryFeedback(.impact(weight: .medium), trigger: stops)
+        .haptic(.impact(weight: .medium), trigger: stops)
         .onChange(of: mode) { old, new in if Self.armsTapGuard(from: old, to: new) { changedAt = .now } }
     }
 }

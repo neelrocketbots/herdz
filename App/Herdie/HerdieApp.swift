@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct HerdieApp: App {
-    @State private var model = AppModel()
+    @State private var model = AppModel.forApp()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -35,8 +35,12 @@ struct HerdieApp: App {
                 #endif
             }
             .environment(model)
-            .preferredColorScheme(.dark)
-            .onChange(of: scenePhase, initial: true) { _, phase in model.scenePhaseChanged(phase) }
+            .environment(model.preferences)
+            .onChange(of: model.preferences.appearance, initial: true) { _, appearance in AppearanceApplier.apply(appearance) }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { AppearanceApplier.apply(model.preferences.appearance) }   // the window exists by now
+                model.scenePhaseChanged(phase)
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 model.trimChatModels()
             }

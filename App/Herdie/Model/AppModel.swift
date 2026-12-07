@@ -10,6 +10,12 @@ import UIKit
 final class AppModel {
     let configs: MacConfigStore
     let store = HerdrStore()
+    /// Settings. On the same defaults as the rest of the model (tests pass their own suite).
+    let preferences: Preferences
+    /// Banners for other agents; follows the store from the first connection on.
+    let banners = AgentBanners()
+    /// Lives for the app's lifetime: started once, never cancelled.
+    @ObservationIgnored private var bannerTask: Task<Void, Never>?
     private(set) var connection: ConnectionController?
     /// What screens show for the link to the Mac.
     var connectionState: ConnectionState? { previewConnectionState ?? connection?.state }
@@ -19,6 +25,8 @@ final class AppModel {
     var hcVersion: String? { previewHcVersion ?? connection?.hcVersion }
     var previewHcVersion: String?
     private(set) var key: SSHKey?
+    /// Bumped each time the current Mac changes (switch or forget): open screens belong to the old one.
+    private(set) var macGeneration = 0
     /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
     @ObservationIgnored private var chatModelsMacID: UUID?
@@ -32,6 +40,18 @@ final class AppModel {
     @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
     /// Keeps iOS from suspending the app before `pendingStop` runs.
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var pathTask: Task<Void, Never>?
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPath: NetworkPath?
+    @ObservationIgnored private var lastPathRestart: ContinuousClock.Instant?
+    /// `stopConnection`s still awaiting the old connection (a path change must not start one meanwhile).
+    @ObservationIgnored private var stopsInFlight = 0
+    /// A switch or forget is under way: nothing connects (a foreground return would reach the old Mac).
+    @ObservationIgnored private var changingMac = false
+    @ObservationIgnored private var pendingPathCheck: Task<Void, Never>?
+    @ObservationIgnored private var pendingBaseline: NetworkPath?
+    @ObservationIgnored var pathSettleDelay = PathReconnect.settle
+    @ObservationIgnored var pathMinimumGap = PathReconnect.minimumGap
 
     /// How long a backgrounded app keeps its connection (quick app switches keep the session).
     nonisolated static let backgroundGrace: Duration = .seconds(5)
@@ -44,13 +64,24 @@ final class AppModel {
     @ObservationIgnored private let keyProvider: KeyProvider
     @ObservationIgnored private let connect: Connect
     @ObservationIgnored private let defaults: UserDefaults
+    /// False in the app hosted by tests: a foreground return neither connects nor watches the network.
+    @ObservationIgnored private let autoConnects: Bool
     /// The host key each Mac last presented, pinned or not: what "Trust new key" pins after confirmation.
     private(set) var seenHostKeys: [UUID: String] = [:]
+
+    /// A screen to show, applied by `RootView`.
+    private(set) var navigationRequest: NavigationRequest?
+    /// On the tab in use (a menu's Terminal or Space).
+    func push(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: false) }
+    /// Inbox, on a fresh stack (a banner's tap).
+    func open(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: true) }
 
     init(
         configs: MacConfigStore = MacConfigStore(),
         defaults: UserDefaults = .standard,
+        preferences: Preferences? = nil,
         transcriptCache: TranscriptCache = TranscriptCache(storage: DirectoryCacheStorage.caches()),
+        autoConnects: Bool = true,
         keyProvider: @escaping KeyProvider = { try KeyStore.loadOrCreate() },
         connect: @escaping Connect = { target, key, pinned, onHostKey in
             try await SSHHCOpener.connect(
@@ -63,12 +94,17 @@ final class AppModel {
     ) {
         self.configs = configs
         self.defaults = defaults
+        self.preferences = preferences ?? Preferences(defaults: defaults)
         self.transcriptCache = transcriptCache
         self.keyProvider = keyProvider
         self.connect = connect
+        self.autoConnects = autoConnects
         // Read state lives in Herdr's shared `herdr.seen` label now; drop the old phone-only copy.
         UserDefaults.standard.removeObject(forKey: "herdie.lastSeenTurn")
         onboardingComplete = defaults.bool(forKey: "herdie.onboardingComplete")
+        // Add Mac saves a Mac before its key is trusted; one left over (the app was killed mid-sheet) goes.
+        // The current Mac stays even untrusted: onboarding is still checking it.
+        for mac in configs.macs where mac.pinnedHostKey == nil && mac.id != configs.currentID { configs.remove(id: mac.id) }
     }
 
     /// Set only by "Open Herdie" on the Checking screen — pinning the host key mid-check must not switch screens.
@@ -106,7 +142,11 @@ final class AppModel {
     }
 
     func startConnection() {
-        guard connection == nil, let mac = configs.current else { return }
+        guard connection == nil, !changingMac, let mac = configs.current else { return }
+        if bannerTask == nil {
+            let banners = banners, store = store
+            bannerTask = Task { await banners.run(store: store) }
+        }
         let c = ConnectionController(store: store, makeOpener: opener(for: mac), mapError: SSHErrorMapping.map)
         connection = c
         c.connect()
@@ -119,9 +159,12 @@ final class AppModel {
     }
 
     func stopConnection() async {
+        stopsInFlight += 1
+        defer { stopsInFlight -= 1 }
         // Detach first so a foreground return during the await can start a fresh connection.
         let old = connection
         connection = nil
+        banners.reset(baseline: AgentAlerts.snapshot(store.terminals))
         await old?.disconnect()
     }
 
@@ -155,46 +198,59 @@ final class AppModel {
         for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
     }
 
-    @ObservationIgnored private lazy var slashCatalog = SlashCatalog(runner: LiveCommandRunner { [weak self] in await self?.connection?.requests })
+    /// One per Mac (its folders' commands), bound to that Mac like the deps.
+    @ObservationIgnored private var slashCatalogStore: (mac: UUID?, catalog: SlashCatalog)?
+    /// The current Mac's catalog, rebuilt at use whenever the Mac differs (switch, forget, onboarding another).
+    private var slashCatalog: SlashCatalog {
+        let mac = configs.currentID
+        if let s = slashCatalogStore, s.mac == mac { return s.catalog }
+        let catalog = SlashCatalog(runner: LiveCommandRunner { [weak self] in await self?.requests(for: mac) })
+        slashCatalogStore = (mac, catalog)
+        return catalog
+    }
 
-    private func chatDeps() -> ChatDeps {
+    /// The live connection's request client, only while `mac` is still the current Mac. hc addresses repeat
+    /// across Macs (both have a `t1`), so anything built for one Mac must never reach another.
+    func requests(for mac: UUID?) -> HCClient? {
+        guard configs.currentID == mac else { return nil }
+        return connection?.requests
+    }
+
+    func chatDeps() -> ChatDeps {
         // Read the connection when each call runs: a model made before connecting (or across a restart) stays live.
-        ChatDeps(
+        // Bound to the Mac current now: after a switch every call throws `.offline`.
+        let mac = configs.currentID
+        let client: @Sendable () async -> HCClient? = { [weak self] in await self?.requests(for: mac) }
+        return ChatDeps(
             locate: { [weak self] pid in
                 // No link is "not connected", not "no session": the chat must not say the conversation is missing.
-                guard let connection = await self?.connection, let client = await connection.requests else { throw ActionError.offline }
+                guard let self, let client = await requests(for: mac), let connection = await connection else { throw ActionError.offline }
                 let dirs = await connection.configDirs
                 return try await SessionLocator(configDirs: dirs, files: HCFileReader(client: client)).locate(pid: pid)
             },
-            source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
-            send: { [weak self] t, text in try await Self.actions(self).reply(terminal: t, text: text) },
-            stop: { [weak self] t in try await Self.actions(self).stop(terminal: t) },
-            approve: { [weak self] t, d, expected, pending in
-                try await Self.actions(self).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
+            source: LiveTranscriptSource(client: client),
+            send: { t, text in try await AgentActions(client: Self.require(client)).reply(terminal: t, text: text) },
+            stop: { t in try await AgentActions(client: Self.require(client)).stop(terminal: t) },
+            approve: { t, d, expected, pending in
+                try await AgentActions(client: Self.require(client)).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
             },
-            markSeen: { [weak self] t in try await Self.terminalActions(self).markSeen(t) },
+            markSeen: { t in try await TerminalActions(client: Self.require(client)).markSeen(t) },
             cache: transcriptCache,
-            files: FilePreviewDeps(
-                source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
-                runner: LiveCommandRunner { [weak self] in await self?.connection?.requests }
-            ),
-            runner: LiveCommandRunner { [weak self] in await self?.connection?.requests },
-            screen: { [weak self] terminal in
-                guard let client = await self?.connection?.requests else { throw ActionError.offline }
-                return try await TerminalFooter.read(terminal: terminal, client: client)
-            },
+            files: FilePreviewDeps(source: LiveTranscriptSource(client: client), runner: LiveCommandRunner(client: client)),
+            runner: LiveCommandRunner(client: client),
+            screen: { terminal in try await TerminalFooter.read(terminal: terminal, client: Self.require(client)) },
             composer: ComposerDeps(
-                keys: { [weak self] t, k in try await Self.terminalActions(self).keys(t, names: k) },
-                put: { [weak self] t, name, data in try await Self.terminalActions(self).put(t, name: name, data: data) },
+                keys: { t, k in try await TerminalActions(client: Self.require(client)).keys(t, names: k) },
+                put: { t, name, data in try await TerminalActions(client: Self.require(client)).put(t, name: name, data: data) },
                 catalog: slashCatalog,
-                status: { [weak self] t in try await Self.terminalActions(self).status(t) }
+                status: { t in try await TerminalActions(client: Self.require(client)).status(t) }
             )
         )
     }
 
-    private static func actions(_ model: AppModel?) async throws -> AgentActions {
-        guard let client = await model?.connection?.requests else { throw ActionError.offline }
-        return AgentActions(client: client)
+    private static func require(_ client: @Sendable () async -> HCClient?) async throws -> HCClient {
+        guard let c = await client() else { throw ActionError.offline }
+        return c
     }
 
     /// Previews and tests replace the live deps.
@@ -202,41 +258,33 @@ final class AppModel {
 
     var terminalDeps: TerminalDeps { terminalDepsOverride ?? liveTerminalDeps() }
 
-    /// Reads the connection when each call runs, like `chatDeps()`. Placement follows the plan 3 spike.
-    private func liveTerminalDeps() -> TerminalDeps {
-        TerminalDeps(
-            screen: { [weak self] t, history in try await Self.terminalActions(self).screen(t, history: history) },
-            send: { [weak self] t, text in try await Self.terminalActions(self).send(t, text: text) },
-            keys: { [weak self] t, keys in try await Self.terminalActions(self).keys(t, keys) },
-            interrupt: { [weak self] t in try await Self.terminalActions(self).interrupt(t) },
-            close: { [weak self] t in try await Self.terminalActions(self).close(t) },
-            restart: { [weak self] t in
-                do { _ = try await Self.layoutActions(self).restart(t, recipe: LayoutCapabilities.newTerminal) }
+    /// Reads the connection when each call runs, like `chatDeps()`, and is bound to the Mac current now the same
+    /// way. Placement follows the plan 3 spike.
+    func liveTerminalDeps() -> TerminalDeps {
+        let mac = configs.currentID
+        let client: @Sendable () async -> HCClient? = { [weak self] in await self?.requests(for: mac) }
+        @Sendable func terminal() async throws -> TerminalActions { TerminalActions(client: try await Self.require(client)) }
+        @Sendable func layout() async throws -> LayoutActions { LayoutActions(client: try await Self.require(client)) }
+        return TerminalDeps(
+            screen: { t, history in try await terminal().screen(t, history: history) },
+            send: { t, text in try await terminal().send(t, text: text) },
+            keys: { t, keys in try await terminal().keys(t, names: keys) },
+            interrupt: { t in try await terminal().interrupt(t) },
+            close: { t in try await terminal().close(t) },
+            restart: { t in
+                do { _ = try await layout().restart(t, recipe: LayoutCapabilities.newTerminal) }
                 catch let error as RestartError { throw error.surfaced }
             },
-            newTerminal: { [weak self] request in
-                _ = try await Self.layoutActions(self).newTerminal(request, recipe: LayoutCapabilities.newTerminal)
+            newTerminal: { request in
+                _ = try await layout().newTerminal(request, recipe: LayoutCapabilities.newTerminal)
             },
-            newTab: { [weak self] space, folder in
-                try await Self.layoutActions(self).createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
+            newTab: { space, folder in
+                try await layout().createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
             },
-            newSpace: { [weak self] folder in
-                _ = try await Self.layoutActions(self).createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
+            newSpace: { folder in
+                _ = try await layout().createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
             }
         )
-    }
-
-    private static func requestClient(_ model: AppModel?) async throws -> HCClient {
-        guard let client = await model?.connection?.requests else { throw ActionError.offline }
-        return client
-    }
-
-    private static func terminalActions(_ model: AppModel?) async throws -> TerminalActions {
-        TerminalActions(client: try await requestClient(model))
-    }
-
-    private static func layoutActions(_ model: AppModel?) async throws -> LayoutActions {
-        LayoutActions(client: try await requestClient(model))
     }
 
     /// The saved config for this target, or a new one (added and made current). Never duplicates per target.
@@ -248,6 +296,72 @@ final class AppModel {
         let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil)
         configs.add(mac)
         return mac
+    }
+
+    /// Settings › Add Mac: the saved config for `target`, or a new one, **without** making it current.
+    /// `created`: this call saved it (the sheet discards it again on Cancel).
+    func draftMac(for target: SSHTarget) -> (mac: MacConfig, created: Bool) {
+        if let existing = configs.macs.first(where: { $0.target == target }) { return (existing, false) }
+        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil)
+        configs.add(mac, makeCurrent: false)
+        return (mac, true)
+    }
+
+    /// Removes a Mac that Add Mac saved but never finished. Never the current one.
+    func discardDraftMac(_ id: UUID) {
+        guard id != configs.currentID else { return }
+        removeSaved(id)
+    }
+
+    /// Add Mac closing: the Macs it saved go, except `keeping` (one whose checks passed: saved, not current).
+    func discardDrafts(_ ids: Set<UUID>, keeping: UUID?) {
+        for id in ids where id != keeping { discardDraftMac(id) }
+    }
+
+    /// Makes a saved, trusted Mac current: the old Mac's terminals, chats and saved transcripts go, then it connects.
+    func switchMac(to id: UUID) async {
+        guard id != configs.currentID, !changingMac, configs.macs.first(where: { $0.id == id })?.pinnedHostKey != nil else { return }
+        await changeMac { configs.select(id) }
+        startConnection()
+    }
+
+    /// Stops the connection, applies `change` to the saved Macs, then clears what was the old Mac's. No connection
+    /// starts meanwhile (a foreground return or a path change during the stop): the caller starts the new one.
+    private func changeMac(_ change: () -> Void) async {
+        changingMac = true
+        defer { changingMac = false }
+        await stopConnection()
+        change()
+        await clearMacState()
+    }
+
+    /// Forgets a saved Mac. The current one goes through `forgetCurrentMac` (another takes over, or onboarding).
+    func forgetMac(_ id: UUID) async {
+        if id == configs.currentID { await forgetCurrentMac(); return }
+        removeSaved(id)
+    }
+
+    /// A Mac that isn't current: its config and the host key it last presented.
+    private func removeSaved(_ id: UUID) {
+        configs.remove(id: id)
+        seenHostKeys[id] = nil
+    }
+
+    /// What belonged to the Mac that was current: its terminals and layout, chats, saved transcripts and banners.
+    /// Banners start over with no baseline: the next Mac's first snapshot is not diffed against this one's.
+    private func clearMacState() async {
+        store.applySnapshot(seq: 0, terminals: [])
+        store.setLayout(.empty)
+        chatModels.removeAll()
+        recentChats.removeAll()
+        chatModelsMacID = nil
+        lastPathRestart = nil
+        lastPath = nil
+        cancelPendingPathCheck()
+        banners.reset()
+        banners.visibleChatID = nil
+        macGeneration += 1
+        await transcriptCache.clear()
     }
 
     /// The key pinned for `target`'s Mac; nil for a Mac not saved yet. Never another Mac's (the current one may be).
@@ -287,18 +401,86 @@ final class AppModel {
     /// Removes the current Mac. Its saved chats go too; the phone's key stays. With another Mac saved, that
     /// one becomes current and connects; with none left, back to onboarding.
     func forgetCurrentMac() async {
-        guard let id = configs.currentID else { return }
-        await stopConnection()
-        configs.remove(id: id)
-        seenHostKeys[id] = nil
-        chatModels.removeAll()
-        recentChats.removeAll()
-        chatModelsMacID = nil
-        let cache = transcriptCache
-        await cache.clear()
-        if !configs.macs.isEmpty { await restartConnection(); return }
+        guard let id = configs.currentID, !changingMac else { return }
+        await changeMac {
+            configs.remove(id: id)
+            seenHostKeys[id] = nil
+        }
+        // Only a trusted Mac takes over; half-added ones (no host key) go with it rather than reopen setup on them.
+        if configs.current?.pinnedHostKey != nil { await restartConnection(); return }
+        for mac in configs.macs { removeSaved(mac.id) }
         onboardingComplete = false
         defaults.set(false, forKey: "herdie.onboardingComplete")
+    }
+
+    /// While in the foreground: a Wi-Fi to cellular switch (or a return from no network) reconnects at once.
+    func startWatchingNetwork(_ paths: () -> AsyncStream<NetworkPath> = NetworkWatcher.paths) {
+        guard pathTask == nil else { return }
+        let stream = paths()
+        pathTask = Task { [weak self] in for await path in stream { self?.pathChanged(path) } }
+    }
+
+    /// `lastPath` stays, so a brief background while the network changes is compared with the path before it.
+    func stopWatchingNetwork() {
+        pathTask?.cancel(); pathTask = nil
+        settleTask?.cancel(); settleTask = nil
+        cancelPendingPathCheck()
+    }
+
+    private func cancelPendingPathCheck() {
+        pendingPathCheck?.cancel(); pendingPathCheck = nil
+        pendingBaseline = nil
+    }
+
+    /// Acts once the path has held for `pathSettleDelay`; a newer path restarts the wait.
+    func pathChanged(_ path: NetworkPath) {
+        settleTask?.cancel()
+        let delay = pathSettleDelay
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.pathSettled(path, now: .now)
+        }
+    }
+
+    /// Only the current connection is ever replaced; with none (switched away, forgotten, stopped) a path
+    /// change just records the path. A change inside `pathMinimumGap` of the last restart is deferred to the
+    /// end of the gap, then judged against the path from before it.
+    func pathSettled(_ path: NetworkPath, now: ContinuousClock.Instant) async {
+        let previous = lastPath
+        lastPath = path
+        pendingPathCheck?.cancel(); pendingPathCheck = nil
+        let baseline = pendingBaseline ?? previous
+        pendingBaseline = nil
+        guard isOnboarded, pathTask != nil else { return }
+        // Watching and onboarded with a trusted Mac but no connection, and no stop under way: bring it back.
+        if connection == nil {
+            if stopsInFlight == 0, configs.current?.pinnedHostKey != nil { startConnection() }
+            return
+        }
+        guard PathReconnect.shouldReconnect(from: baseline, to: path, state: connection?.state, sinceLast: nil) else { return }
+        if let last = lastPathRestart, now - last < pathMinimumGap {
+            pendingBaseline = baseline
+            let wait = pathMinimumGap - (now - last)
+            pendingPathCheck = Task { [weak self] in
+                try? await Task.sleep(for: wait)
+                guard !Task.isCancelled, let self else { return }
+                pendingPathCheck = nil      // this task is running; don't let pathSettled cancel it
+                await pathSettled(path, now: .now)
+            }
+            return
+        }
+        await restartForPath(now: now)
+    }
+
+    /// A restart that checks, after the stop, that nothing moved on meanwhile: backgrounded, forgotten, switched.
+    private func restartForPath(now: ContinuousClock.Instant) async {
+        let mac = configs.currentID
+        lastPathRestart = now
+        await stopConnection()
+        // Not `Task.isCancelled`: a newer path cancels the settle that runs this, and the connection must still come back.
+        guard pathTask != nil, isOnboarded, configs.currentID == mac, connection == nil else { return }
+        startConnection()
     }
 
     /// On return to the foreground, whether to replace the connection rather than keep it:
@@ -319,6 +501,8 @@ final class AppModel {
             pendingStop?.cancel()
             pendingStop = nil
             endBackgroundTask()
+            guard autoConnects else { return }
+            startWatchingNetwork()
             guard isOnboarded else { return }
             if Self.shouldRestart(backgroundedAt: away, now: .now, state: connection?.state) {
                 Task { await restartConnection() }
@@ -326,6 +510,7 @@ final class AppModel {
                 startConnection()
             }
         case .background:
+            stopWatchingNetwork()
             backgroundedAt = .now
             scheduleBackgroundStop()
         default:

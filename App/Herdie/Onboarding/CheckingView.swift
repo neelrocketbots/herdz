@@ -6,6 +6,10 @@ struct CheckingView: View {
     let draft: MacDraft
     /// Set when re-checking an onboarded Mac (Set up key again): called instead of finishing onboarding.
     var onDone: (() -> Void)? = nil
+    /// Settings › Add Mac: check this Mac without making it current.
+    var adding = false
+    /// Settings › Add Mac: the checks passed for this Mac (its id), before Done is tapped.
+    var onPassed: ((UUID) -> Void)? = nil
     @Environment(AppModel.self) private var model
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
@@ -50,7 +54,7 @@ struct CheckingView: View {
                 }
                 .buttonStyle(.glassProminent).controlSize(.large)
                 .padding(.horizontal, 20).padding(.vertical, 8)
-                .background(Color.black, ignoresSafeAreaEdges: .bottom)
+                .background(Color.appBackground, ignoresSafeAreaEdges: .bottom)
             }
         }
         .onChange(of: failure) { _, new in
@@ -85,12 +89,13 @@ struct CheckingView: View {
         started = true
         failure = nil
         defer { running = false }
-        let mac = model.macConfig(for: draft.target)
+        let mac = adding ? model.draftMac(for: draft.target).mac : model.macConfig(for: draft.target)
         var opener: (any HCChannelOpener)?
         do {
             let o = try await model.opener(for: mac)()
             opener = o
             report = try await ConnectionProbe.run(opener: o)
+            onPassed?(mac.id)
         } catch {
             failure = SSHErrorMapping.map(error)
         }

@@ -25,10 +25,7 @@ struct FindMacView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Your Mac's Tailscale name or IP, and the account you log in with.")
-                    if hostEdited, !draft.target.host.isEmpty, !TailscaleHost.isTailscale(draft.target.host) {
-                        Label("Herdie connects over Tailscale only (100.x or .ts.net).", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                    }
+                    if hostEdited { TailscaleOnlyWarning(host: draft.target.host) }
                 }
             }
         }
@@ -43,7 +40,20 @@ struct FindMacView: View {
                 .buttonStyle(.glassProminent).controlSize(.large)
                 .disabled(!draft.isValid)
                 .padding(.horizontal, 20).padding(.vertical, 8)
-                .background(Color.black, ignoresSafeAreaEdges: .bottom)
+                .background(Color.appBackground, ignoresSafeAreaEdges: .bottom)
+        }
+    }
+}
+
+/// An address that isn't a Tailscale name or 100.64.0.0/10 IP: the installed key (`from="100.64.0.0/10…"`) refuses it,
+/// so the first connect would fail as a misleading auth error. Warns; doesn't block.
+struct TailscaleOnlyWarning: View {
+    let host: String
+
+    var body: some View {
+        if !host.isEmpty, !TailscaleHost.isTailscale(host) {
+            Label("The key works over Tailscale only (100.x or .ts.net).", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
         }
     }
 }

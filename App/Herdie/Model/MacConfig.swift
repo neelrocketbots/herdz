@@ -29,9 +29,10 @@ final class MacConfigStore {
 
     var current: MacConfig? { macs.first { $0.id == currentID } }
 
-    func add(_ mac: MacConfig) {
+    /// Saves a Mac. `makeCurrent: false` keeps the one in use (Settings › Add Mac, until the user switches).
+    func add(_ mac: MacConfig, makeCurrent: Bool = true) {
         macs.append(mac)
-        currentID = mac.id
+        if makeCurrent || currentID == nil { currentID = mac.id }
         persist()
     }
 
@@ -54,10 +55,10 @@ final class MacConfigStore {
         persist()
     }
 
-    /// Removes a Mac. Another saved Mac, if any, becomes current.
+    /// Removes a Mac. Another saved Mac, if any, becomes current: a trusted one first (a half-added one has no host key).
     func remove(id: UUID) {
         macs.removeAll { $0.id == id }
-        if currentID == id { currentID = macs.first?.id }
+        if currentID == id { currentID = (macs.first { $0.pinnedHostKey != nil } ?? macs.first)?.id }
         persist()
     }
 

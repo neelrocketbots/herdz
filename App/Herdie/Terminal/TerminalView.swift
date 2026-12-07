@@ -5,6 +5,7 @@ import HerdieCore
 /// a command field and a key bar.
 struct TerminalView: View {
     @State private var model: TerminalScreenModel
+    @Environment(Preferences.self) private var prefs
 
     init(model: TerminalScreenModel) { _model = State(initialValue: model) }
 
@@ -17,7 +18,8 @@ struct TerminalView: View {
             ScrollView([.vertical, .horizontal]) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.lines.joined(separator: "\n"))
-                        .font(.system(.caption, design: .monospaced))
+                        .terminalFont()
+                        .foregroundStyle(prefs.terminalTheme.foregroundColor)
                         .fixedSize()
                         .textSelection(.enabled)
                     Color.clear.frame(width: 1, height: 1).id("bottom")
@@ -34,11 +36,15 @@ struct TerminalView: View {
         }
         .overlay(alignment: .bottom) { errorBanner }
         .animation(.default, value: model.error)
-        .background(AppBackground())
+        .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) { controls }
         .navigationTitle(model.terminal?.programName ?? "Terminal")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
         .task(id: model.terminalID) { await model.run() }
+        .onChange(of: model.draft) { old, new in
+            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
+        }
         .onChange(of: model.error) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
         }
@@ -59,7 +65,7 @@ struct TerminalView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
-            KeyBar { key in Task { await model.press(key) } }
+            KeyBar(items: prefs.keyBar, latch: model.modifiers) { item in Task { await model.tap(item) } }
             HStack(spacing: 8) {
                 TextField("Run a command…", text: $model.draft)
                     .font(.system(.body, design: .monospaced))
@@ -80,76 +86,65 @@ struct TerminalView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        // Sits on the theme's background, so it reads in the theme's scheme.
+        .environment(\.colorScheme, prefs.terminalTheme.isLight ? .light : .dark)
     }
 }
 
-/// esc, ctrl-c, tab, shift-tab, arrows, enter: sent with `terminal.keys`. Scrolls sideways when it overflows.
+/// A row of keys and sticky modifiers, sent with `terminal.keys`. Scrolls sideways when it overflows.
+/// Armed modifiers are tinted and read as selected.
 struct KeyBar: View {
-    var keys: [TerminalKey] = TerminalKey.allCases
+    let items: [KeyBarItem]
+    var latch = ModifierLatch()
     /// Esc as the `escape` symbol instead of "esc" (the dialog sheet).
     var escapeSymbol = false
-    let press: (TerminalKey) -> Void
+    let press: (KeyBarItem) -> Void
+
+    init(items: [KeyBarItem], latch: ModifierLatch = ModifierLatch(), escapeSymbol: Bool = false, press: @escaping (KeyBarItem) -> Void) {
+        self.items = items; self.latch = latch; self.escapeSymbol = escapeSymbol; self.press = press
+    }
+
+    /// Plain keys only (the dialog sheet, the Terminal screen until it reads the user's bar).
+    init(keys: [TerminalKey] = TerminalKey.classic, escapeSymbol: Bool = false, press: @escaping (TerminalKey) -> Void) {
+        self.init(items: keys.map(KeyBarItem.key), escapeSymbol: escapeSymbol) { item in
+            if case .key(let key) = item { press(key) }
+        }
+    }
 
     /// A Claude Code dialog's keys: no ctrl-c (twice quits Claude) and no shift-tab (the input's mode switch).
-    static let dialogKeys = TerminalKey.allCases.filter { $0 != .ctrlC && $0 != .shiftTab }
+    static let dialogKeys: [TerminalKey] = [.esc, .tab, .left, .up, .down, .right, .enter]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(keys, id: \.self) { key in
-                    Button { press(key) } label: { keyLabel(key) }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel(key.spokenName)
+                ForEach(items, id: \.self) { item in
+                    let armed = latch.isArmed(item)
+                    Button { press(item) } label: {
+                        KeyCap(item: item, escapeSymbol: escapeSymbol)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(armed ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+                    .accessibilityLabel(item.spokenName)
+                    .accessibilityAddTraits(armed ? .isSelected : [])
                 }
             }
         }
         .scrollClipDisabled()
     }
-
-    @ViewBuilder private func keyLabel(_ key: TerminalKey) -> some View {
-        if let symbol = key == .esc && escapeSymbol ? "escape" : key.symbol {
-            Image(systemName: symbol).frame(minWidth: 22)
-        } else {
-            Text(key.label).font(.system(.footnote, design: .monospaced).weight(.semibold))
-        }
-    }
 }
 
-extension TerminalKey {
-    /// Text for keys with no good symbol.
-    var label: String {
-        switch self {
-        case .esc: "esc"
-        case .ctrlC: "^C"
-        case .shiftTab: "⇧tab"
-        default: spokenName
-        }
-    }
+/// A key's face: its symbol, or its text in monospace. The bar and the key bar editor both draw keys with it.
+struct KeyCap: View {
+    let item: KeyBarItem
+    var escapeSymbol = false
 
-    /// SF Symbol, where one reads clearly.
-    var symbol: String? {
-        switch self {
-        case .tab: "arrow.right.to.line"
-        case .left: "arrow.left"
-        case .up: "arrow.up"
-        case .down: "arrow.down"
-        case .right: "arrow.right"
-        case .enter: "return"
-        case .esc, .ctrlC, .shiftTab: nil
-        }
-    }
-
-    var spokenName: String {
-        switch self {
-        case .esc: "Escape"
-        case .ctrlC: "Control C"
-        case .tab: "Tab"
-        case .shiftTab: "Shift Tab"
-        case .left: "Left arrow"
-        case .up: "Up arrow"
-        case .down: "Down arrow"
-        case .right: "Right arrow"
-        case .enter: "Return"
+    var body: some View {
+        if let symbol = item == .key(.esc) && escapeSymbol ? "escape" : item.symbol {
+            Image(systemName: symbol).padding(.horizontal, 8)
+        } else {
+            Text(item.label).font(.system(.footnote, design: .monospaced).weight(.semibold)).lineLimit(1).fixedSize().padding(.horizontal, 10)
         }
     }
 }

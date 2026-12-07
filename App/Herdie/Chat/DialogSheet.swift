@@ -59,6 +59,7 @@ private struct RereadKey: Equatable { let active: Bool; let since: ContinuousClo
 /// lined up. Wider still: it scrolls sideways.
 private struct DialogText: View {
     let lines: [String]
+    @Environment(Preferences.self) private var prefs
     @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 13
     @State private var natural: CGFloat = 0
     @State private var available: CGFloat = 0
@@ -78,19 +79,21 @@ private struct DialogText: View {
                     Text(line.isEmpty ? " " : line).lineLimit(1)
                 }
             }
-            .font(.system(size: size * scale, design: .monospaced))
+            .font(TerminalFonts.font(family: prefs.terminalFont, size: size * scale))
+            .foregroundStyle(prefs.terminalTheme.foregroundColor)
             .textSelection(.enabled)
             .fixedSize()
             .padding(Self.padding)
             .background(alignment: .topLeading) {
                 // The widest line at full size, measured.
-                Text(widest).font(.system(size: size, design: .monospaced)).lineLimit(1).fixedSize().hidden()
+                Text(widest).font(TerminalFonts.font(family: prefs.terminalFont, size: size)).lineLimit(1).fixedSize().hidden()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { natural = $0 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(lines.filter { !$0.allSatisfy(\.isWhitespace) }.joined(separator: ". "))
         }
         .defaultScrollAnchor(.topLeading)
+        .background(prefs.terminalTheme.backgroundColor)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 - 2 * Self.padding }
     }
 }

@@ -75,7 +75,7 @@ struct ApproveSheet: View {
             .onChange(of: model.approveError) { _, error in
                 if let error { AccessibilityNotification.Announcement(error).post() }
             }
-            .sensoryFeedback(.error, trigger: model.approveError) { _, error in error != nil }
+            .haptic(.error, trigger: model.approveError) { _, error in error != nil }
             .navigationTitle("Claude needs you")
             .navigationSubtitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -132,7 +132,7 @@ struct ApprovalRequestCard: View {
                             .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel(copies > 0 ? "Copied" : "Copy").buttonStyle(.borderless)
-                    .sensoryFeedback(.success, trigger: copies)
+                    .haptic(.success, trigger: copies)
                 }
             }
             if let target = prompt.target {

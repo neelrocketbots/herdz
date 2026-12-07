@@ -7,14 +7,32 @@ public struct RPCCall: Equatable, Sendable {
     public init(_ method: String, _ params: [String: JSONValue]) { self.method = method; self.params = params }
 }
 
-/// The Terminal screen's key bar.
+/// Keys the key bars can press. `classic` is the Terminal screen's original nine.
 public enum TerminalKey: String, CaseIterable, Sendable {
     case esc, ctrlC, tab, shiftTab, left, up, down, right, enter
-    /// hc's key names. Verified live: shift+tab sends ESC[Z, left ESC[D, right ESC[C.
+    case home, end, pageUp, pageDown, backspace
+    case ctrlR, ctrlO, ctrlT, ctrlU, ctrlD, ctrlL, ctrlZ
+    case one, two, three
+
+    public static let classic: [TerminalKey] = [.esc, .ctrlC, .tab, .shiftTab, .left, .up, .down, .right, .enter]
+
+    /// hc's key names. Verified live: shift+tab sends ESC[Z, left ESC[D, right ESC[C. The rest: Task 0 of plan 4.
     public var hcName: String {
         switch self {
         case .ctrlC: "ctrl+c"
         case .shiftTab: "shift+tab"
+        case .pageUp: "pageup"
+        case .pageDown: "pagedown"
+        case .ctrlR: "ctrl+r"
+        case .ctrlO: "ctrl+o"
+        case .ctrlT: "ctrl+t"
+        case .ctrlU: "ctrl+u"
+        case .ctrlD: "ctrl+d"
+        case .ctrlL: "ctrl+l"
+        case .ctrlZ: "ctrl+z"
+        case .one: "1"
+        case .two: "2"
+        case .three: "3"
         default: rawValue
         }
     }
@@ -41,10 +59,6 @@ public enum TerminalCalls {
 
     public static func send(_ terminal: String, text: String) -> RPCCall {
         RPCCall("terminal.send", ["terminal": .string(terminal), "text": .string(text)])
-    }
-
-    public static func keys(_ terminal: String, _ keys: [TerminalKey]) -> RPCCall {
-        RPCCall("terminal.keys", ["terminal": .string(terminal), "keys": .array(keys.map { .string($0.hcName) })])
     }
 
     /// Any hc key names (`ctrl+u`, `ctrl+enter`, …), not just the key bar's.
@@ -129,10 +143,6 @@ public struct TerminalActions: Sendable {
 
     public func send(_ terminal: String, text: String) async throws {
         _ = try await perform(TerminalCalls.send(terminal, text: text))
-    }
-
-    public func keys(_ terminal: String, _ keys: [TerminalKey]) async throws {
-        _ = try await perform(TerminalCalls.keys(terminal, keys))
     }
 
     public func keys(_ terminal: String, names: [String]) async throws {

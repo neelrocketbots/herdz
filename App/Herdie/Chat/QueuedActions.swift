@@ -21,8 +21,8 @@ struct QueuedActions: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.blue)
-        .disabled(model.isQueueActionBusy)
-        .opacity(model.isQueueActionBusy ? 0.4 : 1)
+        .disabled(model.isQueueActionBusy || model.isRetrying)
+        .opacity(model.isQueueActionBusy || model.isRetrying ? 0.4 : 1)
         .confirmationDialog("Interrupt and send now?", isPresented: $confirmSendNow, titleVisibility: .visible) {
             Button("Send now", role: .destructive) { Task { await model.sendQueuedNow() } }
         }

@@ -126,7 +126,7 @@ enum ChatPreviewData {
     nonisolated static let transcriptPath = "/preview.jsonl"
 
     static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
-                      dialog: Bool = false, queued: Bool = false, suggestion: Bool = false) -> ChatModel {
+                      dialog: Bool = false, queued: Bool = false, suggestion: Bool = false, stale: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
@@ -134,7 +134,7 @@ enum ChatPreviewData {
                 // A whole second, like the listing's clock: the block began no later than the first listing.
                 "status_ms": .int(Int64(Date().timeIntervalSince1970) * 1000),
                 "labels": .object(["where": .string("acme-web / 1")]),
-                "status": .object(["app": .string("claude-code"), "state": .string(queued ? "working" : blocked ? "blocked" : "idle"), "msg": .string("Wants to run rm -rf build")]),
+                "status": .object(["app": .string("claude-code"), "state": .string(queued ? "working" : blocked && !stale ? "blocked" : "idle"), "msg": .string("Wants to run rm -rf build")]),
                 "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
             ]),
         ])
@@ -174,6 +174,15 @@ enum ChatPreviewData {
         if suggestion { Task { try? await Task.sleep(for: .seconds(1)); await model.lookForSuggestion() } }
         // Sent while working, so it waits in the queue (seeded through the real send, ruling 19), once the rows are up, like a real send.
         if queued { Task { try? await Task.sleep(for: .seconds(1.5)); model.draft = "after that, say bye"; await model.send() } }
+        // Sent through the real send, then past the timeout (`-herdiePreviewStale`): one bubble with Retry and Remove.
+        if stale {
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                model.draft = "run the tests again please"
+                await model.send()
+                model.markStalePending(now: .now + .seconds(60))
+            }
+        }
         if slash { model.draft = "/co" }
         if attachments {
             for color in [UIColor.systemTeal, .systemOrange] {
@@ -205,6 +214,7 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewDialog`: `/cost`'s dialog is open on the Mac (with `-herdiePreviewDialogSheet`, its sheet too).
     /// `-herdiePreviewQueued`: Claude works and one message waits in its queue (`-herdiePreviewQueuedConfirm`: Send now asks).
     /// `-herdiePreviewSuggestion`: the Mac shows a prompt suggestion, so the placeholder carries it.
+    /// `-herdiePreviewStale`: a sent message no record matched, so its bubble offers Retry and Remove.
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
     @State private var model = ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
@@ -216,7 +226,8 @@ struct ChatPreviewScreen: View {
             attachments: ProcessInfo.processInfo.arguments.contains("-herdiePreviewAttachments"),
             dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"),
             queued: ProcessInfo.processInfo.arguments.contains("-herdiePreviewQueued"),
-            suggestion: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSuggestion"))
+            suggestion: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSuggestion"),
+            stale: ProcessInfo.processInfo.arguments.contains("-herdiePreviewStale"))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.
@@ -234,5 +245,5 @@ struct ChatPreviewScreen: View {
     }
 }
 
-#Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.environment(ChatPreviewData.appModel()).preferredColorScheme(.dark) }
+#Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.environment(ChatPreviewData.appModel()).environment(Preferences()).preferredColorScheme(.dark) }
 #endif

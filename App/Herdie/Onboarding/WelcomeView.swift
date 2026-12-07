@@ -33,7 +33,7 @@ struct WelcomeView: View {
                 .buttonStyle(.glassProminent).controlSize(.large)
                 .padding(.horizontal, 20).padding(.vertical, 8)
                 // Fully opaque: scrolled text never shows beside the pill's rounded ends at AX5.
-                .background(Color.black, ignoresSafeAreaEdges: .bottom)
+                .background(Color.appBackground, ignoresSafeAreaEdges: .bottom)
         }
         .background(AppBackground())
     }

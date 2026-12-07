@@ -93,14 +93,43 @@ final class TerminalScreenModel {
         }
     }
 
-    func press(_ key: TerminalKey) async {
+    /// True while a key press runs; the bar and typed keys wait for it.
+    private(set) var isPressing = false
+    /// A key may go now: no other press or send is running. Otherwise it would be dropped, so what is armed stays.
+    var canPress: Bool { !isPressing && !isSending }
+
+    /// ctrl and alt from the key bar: they apply to the next key or typed character.
+    var modifiers = ModifierLatch()
+
+    func tap(_ item: KeyBarItem) async {
+        if case .key = item, !canPress { return }
+        guard let combo = modifiers.tap(item) else { return }
+        await press(combo)
+    }
+
+    func press(_ key: TerminalKey) async { await press(KeyCombo(key)) }
+
+    /// `claimed`: `interceptTyped` already took the pressing slot for this combo, so it can't be dropped.
+    func press(_ combo: KeyCombo, claimed: Bool = false) async {
+        guard claimed || canPress else { return }
+        isPressing = true
+        defer { isPressing = false }
         do {
-            try await deps.keys(terminalID, [key])
+            try await deps.keys(terminalID, [combo.hcName])
             await refresh()
         } catch is CancellationError {
         } catch {
             show(Self.message(error, fallback: "Couldn't press that key."))
         }
+    }
+
+    /// With ctrl or alt armed, one character typed at the end of the command is a key, not text.
+    /// Not while a key can't go: the character stays typed and the modifier stays armed.
+    func interceptTyped(from old: String, to new: String) -> KeyCombo? {
+        guard canPress, let hit = modifiers.intercept(old: old, new: new) else { return nil }
+        draft = hit.draft
+        isPressing = true                                      // claimed: the caller presses with `claimed: true`
+        return hit.combo
     }
 
     /// hc failures in terminal words; anything else gets `fallback`.

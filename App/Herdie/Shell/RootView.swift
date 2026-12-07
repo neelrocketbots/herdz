@@ -2,36 +2,36 @@ import SwiftUI
 
 /// Two tabs: Inbox (agents by what needs you) and Spaces (the Mac's layout).
 struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @State private var tab = RootTab.inbox
     @State private var inboxPath: [Route] = []
     @State private var spacesPath: [Route] = []
 
     var body: some View {
-        TabView {
-            SwiftUI.Tab("Inbox", systemImage: "tray") {
-                NavigationStack(path: $inboxPath) {
-                    InboxView().routeDestinations(path: inboxPath)
-                }
-                .environment(\.pushRoute, PushRouteAction { inboxPath.append($0) })
+        ZStack(alignment: .top) {
+        TabView(selection: $tab) {
+            SwiftUI.Tab("Inbox", systemImage: "tray", value: RootTab.inbox) {
+                NavigationStack(path: $inboxPath) { InboxView().routeDestinations(path: inboxPath) }
             }
-            SwiftUI.Tab("Spaces", systemImage: "square.grid.2x2") {
-                NavigationStack(path: $spacesPath) {
-                    SpacesView().routeDestinations(path: spacesPath)
-                }
-                .environment(\.pushRoute, PushRouteAction { spacesPath.append($0) })
+            SwiftUI.Tab("Spaces", systemImage: "square.grid.2x2", value: RootTab.spaces) {
+                NavigationStack(path: $spacesPath) { SpacesView().routeDestinations(path: spacesPath) }
             }
         }
+        AgentBannerOverlay()
+        }
+        .onChange(of: model.navigationRequest) { _, request in
+            guard let request else { return }
+            let next = RootNavigation.apply(request, to: .init(tab: tab, inbox: inboxPath, spaces: spacesPath))
+            tab = next.tab
+            inboxPath = next.inbox
+            spacesPath = next.spaces
+        }
+        // Another Mac: every open chat, space and terminal was the old one's (addresses repeat across Macs).
+        .onChange(of: model.macGeneration) {
+            inboxPath = []
+            spacesPath = []
+        }
     }
-}
-
-/// Pushes a route on the stack a screen sits in, for screens that can't use a `NavigationLink` (a sheet's button).
-struct PushRouteAction {
-    let push: (Route) -> Void
-    func callAsFunction(_ route: Route) { push(route) }
-}
-
-extension EnvironmentValues {
-    /// Nil outside a tab's stack (previews): nothing can be pushed.
-    @Entry var pushRoute: PushRouteAction? = nil
 }
 
 extension View {

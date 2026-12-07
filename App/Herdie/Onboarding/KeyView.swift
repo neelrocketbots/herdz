@@ -5,6 +5,8 @@ import HerdieSSH
 struct KeyView: View {
     let draft: MacDraft
     let next: () -> Void
+    /// Settings › Add Mac: the key goes to this Mac without making it current.
+    var adding = false
     @Environment(AppModel.self) private var model
     @State private var password = ""
     @State private var publicKey = ""
@@ -74,7 +76,7 @@ struct KeyView: View {
         errorDetails = nil
         defer { working = false; password = "" }
         do {
-            let mac = model.macConfig(for: draft.target)
+            let mac = adding ? model.draftMac(for: draft.target).mac : model.macConfig(for: draft.target)
             let model = model
             try await KeyInstaller.install(
                 publicKey: publicKey, target: draft.target, password: password, pinnedHostKey: mac.pinnedHostKey,

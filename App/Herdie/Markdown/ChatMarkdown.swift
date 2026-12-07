@@ -16,17 +16,20 @@ extension EnvironmentValues {
 struct ChatMarkdown: View, Equatable {
     let text: String
     var repo: GitHubRepo? = nil
+    var selectable = true
+    var codeTheme: TerminalTheme = .herdie
 
     /// Compared on text and repo, so `.equatable()` at the call site skips re-parsing when only other state changes.
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo && a.selectable == b.selectable && a.codeTheme == b.codeTheme }
 
-    var body: some View {
-        Markdown(BreakableLinks.rewrite(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo)))
-            .markdownTheme(.herdie)
-            .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter())
+    @ViewBuilder var body: some View {
+        let md = Markdown(BreakableLinks.rewrite(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo)))
+            .markdownTheme(.herdie(code: codeTheme))
+            .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter(theme: codeTheme))
             .markdownImageProvider(NoRemoteImages())
             .markdownInlineImageProvider(NoRemoteInlineImages())
-            .textSelection(.enabled)
+        // Chat rows keep long press for Copy / Share / Select; the file preview selects in place.
+        if selectable { md.textSelection(.enabled) } else { md }
     }
 }
 
@@ -44,24 +47,35 @@ struct NoRemoteInlineImages: InlineImageProvider {
 }
 
 struct HerdieCodeHighlighter: CodeSyntaxHighlighter {
+    var theme: TerminalTheme = .herdie
     func highlightCode(_ code: String, language: String?) -> Text {
         let body = code.hasSuffix("\n") ? String(code.dropLast()) : code
         let lines = SyntaxHighlighter.highlight(body.components(separatedBy: "\n"), SyntaxLanguage.named(language))
         var out = AttributedString()
         for (i, line) in lines.enumerated() {
             if i > 0 { out += AttributedString("\n") }
-            out += SyntaxStyle.attributed(line)
+            out += theme.attributed(line)
         }
         return Text(out)
     }
 }
 
 extension Theme {
-    /// Dark Glass look: light text on black, translucent code backgrounds, blue links.
-    @MainActor static let herdie: Theme =
+    /// Glass look: system text colours, translucent code backgrounds, blue links. Works dark and light.
+    @MainActor private static var built: [String: Theme] = [:]
+
+    /// One built theme per terminal theme (building a MarkdownUI theme per row would add up).
+    @MainActor static func herdie(code: TerminalTheme) -> Theme {
+        if let t = built[code.id] { return t }
+        let t = make(code: code)
+        built[code.id] = t
+        return t
+    }
+
+    @MainActor private static func make(code: TerminalTheme) -> Theme {
         Theme()
-            .text { ForegroundColor(Color(rgb: 0xF2F3F5)) }
-            .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(.white.opacity(0.09)) }
+            .text { ForegroundColor(.primary) }
+            .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(Color.primary.opacity(0.09)) }
             .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
             .strong { FontWeight(.semibold) }
             .heading1 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
@@ -71,27 +85,33 @@ extension Theme {
                 c.label.fixedSize(horizontal: false, vertical: true).relativeLineSpacing(.em(0.2)).markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .codeBlock { c in
-                ScrollView(.horizontal) {
-                    c.label.fixedSize(horizontal: false, vertical: true)
-                        .markdownTextStyle { FontFamilyVariant(.monospaced); FontSize(.em(0.82)) }
-                        .padding(12)
+                ZStack(alignment: .topTrailing) {
+                    ScrollView(.horizontal) {
+                        c.label.fixedSize(horizontal: false, vertical: true)
+                            .markdownTextStyle { FontFamilyVariant(.monospaced); FontSize(.em(0.82)); ForegroundColor(code.foregroundColor) }
+                            .padding(12)
+                    }
+                    // The scroll area stops short of the copy button, so code never runs under it.
+                    .padding(.trailing, 44)
+                    // One element that reads the code itself; a bare label here would replace the code for VoiceOver.
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Code block")
+                    CodeCopyButton(code: c.content, tint: code.lineNumberColor)
                 }
-                // One element that reads the code itself; a bare label here would replace the code for VoiceOver.
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Code block")
-                .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 12))
+                .background(code.backgroundColor, in: .rect(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
                 .markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .blockquote { c in
                 HStack(spacing: 0) {
-                    RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.24)).frame(width: 3)
-                    c.label.markdownTextStyle { ForegroundColor(Color(rgb: 0xA9AEB6)) }.padding(.leading, 10)
+                    RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.24)).frame(width: 3)
+                    c.label.markdownTextStyle { ForegroundColor(.secondary) }.padding(.leading, 10)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
             .table { c in
                 c.label.fixedSize(horizontal: false, vertical: true)
-                    .markdownTableBorderStyle(.init(color: .white.opacity(0.16)))
+                    .markdownTableBorderStyle(.init(color: Color.primary.opacity(0.16)))
                     .markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .tableCell { c in
@@ -99,5 +119,6 @@ extension Theme {
                     .padding(.vertical, 4).padding(.horizontal, 8)
             }
             .listItem { c in c.label.markdownMargin(top: .em(0.2)) }
-            .thematicBreak { Divider().overlay(Color.white.opacity(0.16)).markdownMargin(top: .em(0.75), bottom: .em(0.75)) }
+            .thematicBreak { Divider().overlay(Color.primary.opacity(0.16)).markdownMargin(top: .em(0.75), bottom: .em(0.75)) }
+}
 }

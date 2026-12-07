@@ -183,3 +183,265 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     _ = try model.ensureKey()
     #expect(loads == 1)   // the phone's key is kept, not recreated
 }
+
+@MainActor private func twoMacs() throws -> (UserDefaults, MacConfigStore, MacConfig, MacConfig) {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    let a = MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA")
+    let b = MacConfig(id: UUID(), name: "b", target: SSHTarget(host: "b", username: "u"), pinnedHostKey: "ssh-ed25519 BBBB")
+    configs.add(a)
+    configs.add(b, makeCurrent: false)
+    return (defaults, configs, a, b)
+}
+
+@MainActor @Test func addCanLeaveTheCurrentMacAlone() throws {
+    let (_, configs, a, b) = try twoMacs()
+    #expect(configs.currentID == a.id)
+    #expect(configs.macs.map(\.id) == [a.id, b.id])
+}
+
+@MainActor @Test func draftMacDoesNotChangeCurrent() throws {
+    let (defaults, configs, a, _) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults)
+    let r = app.draftMac(for: SSHTarget(host: "c", username: "u"))
+    #expect(r.created)
+    #expect(configs.currentID == a.id)
+    #expect(app.isOnboarded)                             // the app doesn't flip to onboarding
+    let again = app.draftMac(for: SSHTarget(host: "c", username: "u"))
+    #expect(!again.created && again.mac.id == r.mac.id)
+    #expect(!app.draftMac(for: a.target).created)
+}
+
+@MainActor @Test func discardDraftMacRemovesOnlyTheDraft() throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults)
+    let c = app.draftMac(for: SSHTarget(host: "c", username: "u")).mac
+    app.discardDraftMac(c.id)
+    #expect(configs.macs.map(\.id) == [a.id, b.id])
+    app.discardDraftMac(a.id)                            // never the current one
+    #expect(configs.macs.map(\.id) == [a.id, b.id])
+}
+
+@MainActor @Test func switchMacClearsTheStoreAndChats() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let cache = TranscriptCache(storage: MemoryStorage())
+    var t = Transcript()
+    t.append([.assistantText(uuid: "a", text: "hi")])
+    await cache.save(TranscriptSnapshot(sessionID: "s1", transcriptPath: "/p.jsonl", transcript: t, itemLines: ["a": 11],
+                                        earliestLine: 11, nextLine: 12, fileLines: 11, sizer: PageSizer()))
+    #expect(await cache.load(sessionID: "s1", transcriptPath: "/p.jsonl") != nil)
+    let app = AppModel(configs: configs, defaults: defaults, transcriptCache: cache,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    app.store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"foreground":{"pid":1,"argv":["claude"]}}"#)])
+    app.store.setLayout(try HerdrLayout(doc: JSONValue(parsing: #"{"spaces":[{"id":"s","name":"web","panes":[]}]}"#)))
+    #expect(!app.store.layout.spaces.isEmpty)
+    app.banners.previewShow(.blocked("t1"), heading: "web", title: "x")
+    let before = app.chatModel(for: "t1")
+    await app.switchMac(to: b.id)
+    #expect(configs.currentID == b.id)
+    #expect(app.store.terminals.isEmpty)
+    #expect(app.store.layout == .empty)
+    #expect(app.banners.current == nil)
+    #expect(await cache.load(sessionID: "s1", transcriptPath: "/p.jsonl") == nil)
+    #expect(app.chatModel(for: "t1") !== before)
+    #expect(app.connection != nil)
+    await app.switchMac(to: a.id)
+    #expect(configs.currentID == a.id)
+    await app.stopConnection()
+}
+
+@MainActor @Test func switchRefusesAnUnpinnedMac() async throws {
+    let (defaults, configs, a, _) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults)
+    let c = app.draftMac(for: SSHTarget(host: "c", username: "u")).mac
+    await app.switchMac(to: c.id)
+    #expect(configs.currentID == a.id)
+}
+
+@MainActor @Test func forgetAnotherMacKeepsTheCurrentOne() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults)
+    await app.forgetMac(b.id)
+    #expect(configs.macs.map(\.id) == [a.id])
+    #expect(configs.currentID == a.id)
+    #expect(app.isOnboarded)
+}
+
+@Test func macDraftPort() {
+    #expect(MacDraft(host: "m", username: "u").target.port == 22)
+    #expect(MacDraft(host: "m", username: "u", port: "2222").target.port == 2222)
+    #expect(MacDraft(host: "m", username: "u", port: " 2222 ").isValid)
+    #expect(!MacDraft(host: "m", username: "u", port: "0").isValid)
+    #expect(!MacDraft(host: "m", username: "u", port: "70000").isValid)
+    #expect(!MacDraft(host: "m", username: "u", port: "ssh").isValid)
+}
+
+@Test func machineStatusDots() {
+    let a = UUID(), b = UUID()
+    #expect(MachineStatus.of(macID: a, currentID: a, state: .connected) == .connected)
+    #expect(MachineStatus.of(macID: a, currentID: a, state: .connecting) == .connecting)
+    #expect(MachineStatus.of(macID: a, currentID: a, state: .reconnecting(attempt: 2, lastError: nil)) == .connecting)
+    #expect(MachineStatus.of(macID: a, currentID: a, state: .failed(.authRefused)) == .failed)
+    #expect(MachineStatus.of(macID: a, currentID: a, state: nil) == .offline)
+    #expect(MachineStatus.of(macID: a, currentID: a, state: .idle) == .offline)
+    #expect(MachineStatus.of(macID: b, currentID: a, state: .connected) == .other)
+}
+
+@MainActor @Test func forgetCurrentWithTwoPinnedSwitchesAndClears() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    app.store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"foreground":{"pid":1,"argv":["claude"]}}"#)])
+    await app.forgetMac(a.id)
+    #expect(configs.macs.map(\.id) == [b.id])
+    #expect(configs.currentID == b.id)
+    #expect(app.store.terminals.isEmpty)
+    #expect(app.isOnboarded)
+    await app.stopConnection()
+}
+
+@MainActor @Test func discardDraftsKeepsAPassedMac() throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults)
+    let c = app.draftMac(for: SSHTarget(host: "c", username: "u")).mac
+    let d = app.draftMac(for: SSHTarget(host: "d", username: "u")).mac
+    app.discardDrafts([c.id, d.id], keeping: d.id)
+    #expect(configs.macs.map(\.id) == [a.id, b.id, d.id])
+    #expect(configs.currentID == a.id)
+}
+
+@MainActor @Test func halfAddedMacsArePrunedAtLaunch() throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    configs.add(MacConfig(id: UUID(), name: "c", target: SSHTarget(host: "c", username: "u"), pinnedHostKey: nil), makeCurrent: false)
+    _ = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    #expect(MacConfigStore(defaults: defaults).macs.map(\.id) == [a.id, b.id])
+}
+
+@MainActor @Test func onboardingMacIsNotPrunedAtLaunch() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    let m = MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: nil)
+    configs.add(m)
+    let app = AppModel(configs: configs, defaults: defaults)
+    #expect(app.configs.macs.map(\.id) == [m.id])
+}
+
+@MainActor @Test func forgetCurrentPromotesAPinnedMacNotAnUnpinnedOne() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    let a = MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: oldKey)
+    let b = MacConfig(id: UUID(), name: "b", target: SSHTarget(host: "b", username: "u"), pinnedHostKey: newKey)
+    configs.add(a)
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let draft = app.draftMac(for: SSHTarget(host: "c", username: "u")).mac   // half-added, before b
+    configs.add(b, makeCurrent: false)
+    await app.forgetMac(a.id)
+    #expect(configs.currentID == b.id)
+    #expect(app.isOnboarded)
+    #expect(configs.macs.map(\.id) == [draft.id, b.id])
+    await app.stopConnection()
+}
+
+@MainActor @Test func forgetCurrentWithOnlyAnUnpinnedMacLeftReturnsToOnboarding() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    let a = MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: oldKey)
+    configs.add(a)
+    let app = AppModel(configs: configs, defaults: defaults)
+    _ = app.draftMac(for: SSHTarget(host: "c", username: "u"))
+    await app.forgetMac(a.id)
+    #expect(!app.isOnboarded)
+    #expect(configs.macs.isEmpty)
+    #expect(app.connection == nil)
+}
+
+@MainActor private func waitConnected(_ app: AppModel) async throws {
+    for _ in 0..<500 where app.connectionState != .connected || app.connection?.requests == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(app.connectionState == .connected)
+}
+
+/// hc addresses repeat across Macs (both have a `t1`): what was built for Mac A must never reach Mac B.
+@MainActor @Test func depsBuiltForOneMacNeverReachAnother() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let macA = RecordingOpener(), macB = RecordingOpener()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { target, _, _, _ in target.host == "a" ? macA : macB })
+    app.startConnection()
+    try await waitConnected(app)
+    let chat = app.chatDeps()
+    let terminal = app.liveTerminalDeps()
+    _ = try? await chat.send("t1", "on a")               // still Mac A: goes there
+    #expect(macA.actions == ["terminal.send"])
+    await app.switchMac(to: b.id)
+    #expect(configs.currentID == b.id)
+    try await waitConnected(app)
+    await #expect(throws: ActionError.offline) { _ = try await chat.send("t1", "hi") }
+    await #expect(throws: ActionError.offline) { _ = try await chat.stop("t1") }
+    await #expect(throws: ActionError.offline) { _ = try await chat.screen?("t1") }
+    await #expect(throws: ActionError.offline) { _ = try await chat.locate(42) }
+    await #expect(throws: (any Error).self) { try await chat.composer?.keys("t1", ["Up"]) }
+    await #expect(throws: (any Error).self) { _ = try await chat.composer?.status("t1") }
+    await #expect(throws: (any Error).self) { _ = try await chat.source.read(path: "/p", offset: 1, limit: 10) }
+    await #expect(throws: ActionError.offline) { _ = try await chat.runner?.run("ls", timeout: 1) }
+    await #expect(throws: ActionError.offline) { try await terminal.keys("t1", ["Up"]) }
+    await #expect(throws: ActionError.offline) { try await terminal.send("t1", "hi") }
+    await #expect(throws: ActionError.offline) { _ = try await terminal.screen("t1", 0) }
+    #expect(macB.actions.isEmpty)
+    // Deps built now are Mac B's.
+    _ = try? await app.chatDeps().send("t1", "on b")
+    #expect(macB.actions == ["terminal.send"])
+    await app.stopConnection()
+}
+
+@MainActor @Test func aMacChangeBumpsTheGeneration() async throws {
+    let (defaults, configs, _, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let g0 = app.macGeneration
+    app.banners.visibleChatID = "t7"
+    await app.switchMac(to: b.id)
+    #expect(app.macGeneration == g0 + 1)
+    #expect(app.banners.visibleChatID == nil)
+    app.banners.visibleChatID = "t7"
+    await app.forgetCurrentMac()
+    #expect(app.macGeneration == g0 + 2)
+    #expect(app.banners.visibleChatID == nil)
+    await app.stopConnection()
+}
+
+/// Forget the last Mac, onboard another: the slash catalog follows the new Mac (no relaunch needed).
+@MainActor @Test func theSlashCatalogFollowsAMacOnboardedAfterForgettingTheLast() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA"))
+    let macA = RecordingOpener(), macC = RecordingOpener()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { target, _, _, _ in target.host == "a" ? macA : macC })
+    app.startConnection()
+    try await waitConnected(app)
+    _ = app.chatDeps()                                   // the catalog exists, bound to Mac A
+    await app.forgetCurrentMac()
+    #expect(!app.isOnboarded)
+    let c = app.macConfig(for: SSHTarget(host: "c", username: "u"))
+    app.pinHostKeyIfNeeded(macID: c.id, seen: "ssh-ed25519 CCCC")
+    app.finishOnboarding()
+    try await waitConnected(app)
+    let execs = macC.log.all.filter { $0 == "machine.exec" }.count
+    let catalog = try #require(app.chatDeps().composer?.catalog)
+    _ = await catalog.load(configDir: "/c", cwd: "/r")
+    #expect(macC.log.all.filter { $0 == "machine.exec" }.count > execs)
+    await app.stopConnection()
+}

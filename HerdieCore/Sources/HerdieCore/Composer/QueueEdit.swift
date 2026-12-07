@@ -81,3 +81,8 @@ public struct LiveStatus: Equatable, Sendable {
         isKnown && read.isKnown && !isBlocked && self == read
     }
 }
+
+extension LiveStatus {
+    /// The status as the phone shows it (the store's copy). A key is bound to this: `terminal.get` must still match.
+    public init(stored t: Terminal?) { self.init(state: t?.status?.state, statusMs: t?.statusMs) }
+}

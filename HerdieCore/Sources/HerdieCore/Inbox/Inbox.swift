@@ -16,6 +16,9 @@ public struct InboxRow: Equatable, Sendable, Identifiable {
         self.id = id; self.spaceKey = spaceKey; self.spaceName = spaceName; self.ordinal = ordinal
         self.title = title; self.isWorking = isWorking; self.statusMs = statusMs
     }
+
+    /// "acme-web / 2": the number only when the space has more than one agent.
+    public var heading: String { ordinal.map { "\(spaceName) / \($0)" } ?? spaceName }
 }
 
 public struct InboxSections: Equatable, Sendable {
@@ -23,7 +26,12 @@ public struct InboxSections: Equatable, Sendable {
     public var working: [InboxRow] = []
     public var done: [InboxRow] = []
     public var idle: [InboxRow] = []
+    public init() {}
+    public init(needsYou: [InboxRow], working: [InboxRow], done: [InboxRow], idle: [InboxRow]) {
+        self.needsYou = needsYou; self.working = working; self.done = done; self.idle = idle
+    }
     public var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && done.isEmpty && idle.isEmpty }
+    public func row(id: String) -> InboxRow? { (needsYou + working + done + idle).first { $0.id == id } }
 }
 
 public enum Inbox {
@@ -80,5 +88,27 @@ public enum Inbox {
     public static func idleRows(_ idle: [InboxRow], expanded: Bool, searching: Bool) -> (shown: [InboxRow], hidden: Int) {
         guard !expanded, !searching, idle.count > idlePreviewCount else { return (idle, 0) }
         return (Array(idle.prefix(idlePreviewCount)), idle.count - idlePreviewCount)
+    }
+}
+
+/// What the inbox shows depends on: the terminals, with a titled agent's progress message blanked (it changes on
+/// nearly every event and isn't shown), and the layout. Equal inputs mean equal sections.
+public struct InboxInputs: Equatable, Sendable {
+    public var terminals: [Terminal]
+    public var layout: HerdrLayout
+    public init(terminals: [Terminal], layout: HerdrLayout) { self.terminals = terminals; self.layout = layout }
+}
+
+extension Inbox {
+    public static func inputs(terminals: [Terminal], layout: HerdrLayout) -> InboxInputs {
+        InboxInputs(terminals: terminals.map { t in
+            var t = t
+            if !t.title.isEmpty { t.status?.msg = nil }
+            return t
+        }, layout: layout)
+    }
+
+    public static func sections(_ inputs: InboxInputs, query: String = "") -> InboxSections {
+        sections(terminals: inputs.terminals, layout: inputs.layout, query: query)
     }
 }

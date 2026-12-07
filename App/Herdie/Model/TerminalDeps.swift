@@ -5,7 +5,7 @@ import HerdieCore
 struct TerminalDeps: Sendable {
     var screen: @Sendable (_ terminal: String, _ history: Int) async throws -> String
     var send: @Sendable (_ terminal: String, _ text: String) async throws -> Void
-    var keys: @Sendable (_ terminal: String, _ keys: [TerminalKey]) async throws -> Void
+    var keys: @Sendable (_ terminal: String, _ keys: [String]) async throws -> Void
     var interrupt: @Sendable (_ terminal: String) async throws -> String
     var close: @Sendable (_ terminal: String) async throws -> Void
     var restart: @Sendable (_ terminal: Terminal) async throws -> Void

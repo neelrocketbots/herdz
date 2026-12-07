@@ -7,8 +7,8 @@ struct ChatView: View {
     /// it would only deepen the stack.
     var routeBelow: Route?
     @Environment(AppModel.self) private var app
+    @Environment(Preferences.self) private var prefs
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.pushRoute) private var pushRoute
     @State private var showApprove = false
     /// Pushed once the approve sheet is gone (its Terminal button).
     @State private var routeAfterApprove: Route?
@@ -152,9 +152,10 @@ struct ChatView: View {
                 }
                 .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.25), value: showJump)
             }
-            .overlay { ChatPlaceholder(model: model) }
-            .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = model.transcript.items; showRows = true } }
+            .overlay { ChatPlaceholder(model: model, showThinking: prefs.showThinking) }
+            .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = ChatRowFilter.visible(model.transcript.items, showThinking: prefs.showThinking); showRows = true } }
             .onChange(of: repinTick) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: prefs.showThinking) { _, _ in if showRows, !isScrolling { show(model.transcript.items, proxy: proxy) } }
             .onChange(of: model.transcript.items) { _, items in
                 if holdAnchor, !scrolledAway { repinPending = true }
                 if showRows, !isScrolling { show(items, proxy: proxy) } }
@@ -249,7 +250,10 @@ struct ChatView: View {
             }
         }
         // Back online: read again at once, which also clears the "Not connected" error.
-        .onChange(of: app.connectionState?.isOnline) { _, online in if online == true { Task { await model.refresh() } } }
+        .onChange(of: app.connectionState?.isOnline, initial: true) { _, online in
+            model.setOnline(online ?? false)
+            if online == true { Task { await model.refresh() } }
+        }
         .toolbar {
             // A small spinner before the title, only while Claude works.
             ToolbarItem(placement: .principal) {
@@ -271,11 +275,17 @@ struct ChatView: View {
                         .accessibilityLabel(SubagentLabels.running(model.subagents.runningCount))
                 }
             }
-            if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: Route.space(spaceID)) { Image(systemName: "square.grid.2x2") }
-                        .accessibilityLabel("Open space")
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    // The raw terminal, for anything the chat can't show.
+                    Button("Terminal", systemImage: "apple.terminal") { app.push(.terminal(model.terminalID)) }
+                    if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
+                        Button("Space", systemImage: "square.grid.2x2") { app.push(.space(spaceID)) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
                 }
+                .accessibilityLabel("More")
             }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
@@ -283,8 +293,8 @@ struct ChatView: View {
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
         // Edit put the queued text in the draft: carry on typing.
         .onChange(of: model.focusTick) { _, _ in composerFocused = true }
-        .sensoryFeedback(.warning, trigger: model.isBlocked) { _, blocked in blocked }
-        .sensoryFeedback(.success, trigger: model.answerNote?.id) { _, id in id != nil }
+        .haptic(.warning, trigger: model.isBlocked) { _, blocked in blocked }
+        .haptic(.success, trigger: model.answerNote?.id) { _, id in id != nil }
         .onChange(of: model.isBlocked) { _, blocked in blockedChanged(blocked) }
         // Prompt B straight after A, with no unblock between: the same once-per-prompt path.
         .onChange(of: model.blockedPrompt) { old, new in
@@ -294,13 +304,15 @@ struct ChatView: View {
         .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
         .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
+        .onAppear { app.banners.visibleChatID = model.terminalID }
+        .onDisappear { if app.banners.visibleChatID == model.terminalID { app.banners.visibleChatID = nil } }
         .sheet(isPresented: $showApprove, onDismiss: {
-            if let route = routeAfterApprove { routeAfterApprove = nil; pushRoute?(route) }
+            if let route = routeAfterApprove { routeAfterApprove = nil; app.push(route) }
         }) {
-            ApproveSheet(model: model, openTerminal: pushRoute.map { _ in {
+            ApproveSheet(model: model, openTerminal: {
                 routeAfterApprove = .terminal(model.terminalID)
                 showApprove = false
-            } })
+            })
         }
     }
 
@@ -314,7 +326,8 @@ struct ChatView: View {
         // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
         // Offline the answer couldn't go: the bar says it, and other sheets stay.
         if blocked, !online { return }
-        switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
+        switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen, autoOpen: prefs.autoOpenApprove) {
+        case .stay: break
         case .present: if claimAutoPresent() { showApprove = true }
         case .dismiss: showApprove = false
         case .closePreviewThenPresent:
@@ -333,8 +346,8 @@ struct ChatView: View {
 
     private var online: Bool { app.connectionState?.isOnline ?? false }
 
-    /// The sheet opens by itself once per prompt, and only online (see `ChatModel.claimAutoPresent`).
-    private func claimAutoPresent() -> Bool { model.claimAutoPresent(online: online) }
+    /// The sheet opens by itself once per prompt, only online, and only with Settings › Open Approve on (see `ChatModel.claimAutoPresent`).
+    private func claimAutoPresent() -> Bool { prefs.autoOpenApprove && model.claimAutoPresent(online: online) }
 
     /// A sheet that would block the approve sheet's presentation.
     private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter }
@@ -345,6 +358,7 @@ struct ChatView: View {
 
     /// Puts new rows on screen (only while the list is still).
     private func show(_ items: [ChatItem], proxy: ScrollViewProxy) {
+        let items = ChatRowFilter.visible(items, showThinking: prefs.showThinking)
         guard rows != items else { return }
         let replaced = ChatScroll.replacedWholesale(trackedTopID: topRowID, newIDs: items.map(\.id))
         if !scrolledAway || replaced { topRowID = nil }
@@ -374,15 +388,19 @@ struct PendingBubble: View {
             VStack(alignment: .trailing, spacing: 2) {
                 if !pending.text.isEmpty {
                     Text(pending.text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                        .messageActions(pending.text)
                 }
                 HStack(spacing: 4) {
+                    if pending.stale { StaleActions(model: model, id: pending.id) }
                     if pending.queued && showsActions { QueuedActions(model: model) }
                     HStack(spacing: 4) {
                         if pending.images > 0 {
                             Image(systemName: "photo")
                             Text("\(pending.images)").accessibilityHidden(true)
                         }
-                        if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
+                        if busy { ProgressView().controlSize(.mini) }
+                        else if pending.stale { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
+                        else { Image(systemName: "clock") }
                     }
                     .font(.caption2).foregroundStyle(.secondary)
                     .accessibilityElement(children: .combine)
@@ -395,8 +413,30 @@ struct PendingBubble: View {
     private var busy: Bool { pending.queued && model.isQueueActionBusy }
 
     private var label: String {
-        let state = pending.queued ? (busy ? "Working" : "Queued") : "Sending"
+        let state = pending.stale ? "Not confirmed" : pending.queued ? (busy ? "Working" : "Queued") : "Sending"
         return pending.images > 0 ? "\(state), \(pending.images) \(pending.images == 1 ? "image" : "images")" : state
+    }
+}
+
+/// Beside a bubble no record matched: send again (after checking it didn't arrive), or drop it.
+struct StaleActions: View {
+    @Bindable var model: ChatModel
+    let id: UUID
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { Task { await model.retryPending(id) } } label: {
+                Image(systemName: "arrow.clockwise").font(.body).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("Retry")
+            Button { model.removePending(id) } label: {
+                Image(systemName: "xmark").font(.body).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("Remove")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.blue)
+        .disabled(!model.canActOnStale(id))
     }
 }
 
@@ -433,9 +473,10 @@ struct JumpToLatestButton: View {
 /// What the chat shows instead of an empty screen: loading, no session, a failed first read, or no messages.
 struct ChatPlaceholder: View {
     let model: ChatModel
+    var showThinking = true
 
     var body: some View {
-        if model.transcript.items.isEmpty && model.pendingItems.isEmpty {
+        if ChatRowFilter.visible(model.transcript.items, showThinking: showThinking).isEmpty && model.pendingItems.isEmpty {
             switch model.phase {
             case .loading:
                 DelayedProgress().accessibilityLabel("Loading conversation")
@@ -503,12 +544,21 @@ enum ChatScroll {
     }
 }
 
+/// The rows Settings lets through.
+enum ChatRowFilter {
+    static func visible(_ items: [ChatItem], showThinking: Bool) -> [ChatItem] {
+        showThinking ? items : items.filter { if case .thinking = $0 { false } else { true } }
+    }
+}
+
 /// What to do with the approve sheet when the blocked state changes, given a file preview that may be open.
 enum ApproveHandoff {
-    enum Action: Equatable { case present, dismiss, closePreviewThenPresent }
+    enum Action: Equatable { case present, dismiss, closePreviewThenPresent, stay }
 
-    static func decide(blocked: Bool, previewOpen: Bool) -> Action {
+    /// `autoOpen` off (Settings): a block leaves the sheet shut; the bar and the haptic say it.
+    static func decide(blocked: Bool, previewOpen: Bool, autoOpen: Bool = true) -> Action {
         guard blocked else { return .dismiss }
+        guard autoOpen else { return .stay }
         return previewOpen ? .closePreviewThenPresent : .present
     }
 
