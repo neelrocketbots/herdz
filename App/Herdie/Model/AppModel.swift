@@ -10,6 +10,8 @@ import UIKit
 final class AppModel {
     let configs: MacConfigStore
     let store = HerdrStore()
+    /// Settings. On the same defaults as the rest of the model (tests pass their own suite).
+    let preferences: Preferences
     private(set) var connection: ConnectionController?
     /// What screens show for the link to the Mac.
     var connectionState: ConnectionState? { previewConnectionState ?? connection?.state }
@@ -50,6 +52,7 @@ final class AppModel {
     init(
         configs: MacConfigStore = MacConfigStore(),
         defaults: UserDefaults = .standard,
+        preferences: Preferences? = nil,
         transcriptCache: TranscriptCache = TranscriptCache(storage: DirectoryCacheStorage.caches()),
         keyProvider: @escaping KeyProvider = { try KeyStore.loadOrCreate() },
         connect: @escaping Connect = { target, key, pinned, onHostKey in
@@ -63,6 +66,7 @@ final class AppModel {
     ) {
         self.configs = configs
         self.defaults = defaults
+        self.preferences = preferences ?? Preferences(defaults: defaults)
         self.transcriptCache = transcriptCache
         self.keyProvider = keyProvider
         self.connect = connect

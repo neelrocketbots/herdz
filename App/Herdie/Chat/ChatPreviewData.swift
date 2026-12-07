@@ -224,5 +224,5 @@ struct ChatPreviewScreen: View {
     }
 }
 
-#Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.environment(ChatPreviewData.appModel()).preferredColorScheme(.dark) }
+#Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.environment(ChatPreviewData.appModel()).environment(Preferences()).preferredColorScheme(.dark) }
 #endif

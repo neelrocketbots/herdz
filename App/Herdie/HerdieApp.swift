@@ -35,6 +35,7 @@ struct HerdieApp: App {
                 #endif
             }
             .environment(model)
+            .environment(model.preferences)
             .preferredColorScheme(.dark)
             .onChange(of: scenePhase, initial: true) { _, phase in model.scenePhaseChanged(phase) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in

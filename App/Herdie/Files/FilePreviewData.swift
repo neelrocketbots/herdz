@@ -97,6 +97,6 @@ struct FilePreviewDebugScreen: View {
     var body: some View { NavigationStack { FilePreviewScreen(model: FilePreviewData.model(mode)) } }
 }
 
-#Preview("Code") { FilePreviewDebugScreen(mode: "jump").preferredColorScheme(.dark) }
-#Preview("Markdown") { FilePreviewDebugScreen(mode: "markdown").preferredColorScheme(.dark) }
+#Preview("Code") { FilePreviewDebugScreen(mode: "jump").environment(Preferences()).preferredColorScheme(.dark) }
+#Preview("Markdown") { FilePreviewDebugScreen(mode: "markdown").environment(Preferences()).preferredColorScheme(.dark) }
 #endif

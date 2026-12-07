@@ -31,6 +31,7 @@ struct PreviewScreen: View {
             }
         }
         .environment(model)
+        .environment(model.preferences)
     }
 }
 
