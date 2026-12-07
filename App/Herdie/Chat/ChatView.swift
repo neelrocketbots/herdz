@@ -3,6 +3,7 @@ import HerdieCore
 
 struct ChatView: View {
     @Bindable var model: ChatModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showApprove = false
     @State private var openFile: FileRef?
     /// The delayed approve-sheet presentation after a file preview is closed for an approval.
@@ -87,7 +88,7 @@ struct ChatView: View {
             .overlay(alignment: .bottomTrailing) {
                 if showRows && scrolledAway {
                     JumpToLatestButton(unseen: unseenCount) {
-                        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                     .padding(16)
                 }
@@ -106,13 +107,13 @@ struct ChatView: View {
                 if old == nil {
                     proxy.scrollTo("bottom", anchor: .bottom)       // first content: straight to the end
                 } else if !scrolledAway {
-                    withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
                     lastSeenID = rows.last?.id
                 }
             }
             .onChange(of: model.pendingItems.count) { old, new in
                 // Your own send always goes to the end.
-                if new > old { withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) } }
+                if new > old { withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
         }
         .environment(\.openFile, OpenFileAction { openFile = $0 })
@@ -191,7 +192,7 @@ struct JumpToLatestButton: View {
             }
         }
         .accessibilityLabel(unseen > 0 ? "Jump to latest, \(unseen) new" : "Jump to latest")
-        .transition(.scale.combined(with: .opacity))
+        .transition(.opacity)
     }
 }
 
