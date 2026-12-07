@@ -144,7 +144,7 @@ enum ChatPreviewData {
         if dialog {
             let mac = PreviewDialogScreen()
             deps.screen = mac.screen
-            deps.composer = ComposerDeps(keys: mac.keys)
+            deps.composer = ComposerDeps(keys: mac.keys, status: { _ in LiveStatus(state: "idle", statusMs: 1) })
         }
         if queued {
             deps.screen = { _ in PreviewQueuedScreen.screen }

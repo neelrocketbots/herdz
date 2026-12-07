@@ -1000,3 +1000,186 @@ private func userLine(_ uuid: String, _ text: String) -> String {
     await task.value
     #expect(model.suggestion == nil)
 }
+
+// MARK: Final review fixes
+
+/// Leaves "q" in the Mac's input after a stuck clear: the Mac-input flag is up.
+/// What the chat sent, shared with a helper.
+private final class Sent: Sendable {
+    let texts = Mutex<[String]>([])
+    var all: [String] { texts.withLock { $0 } }
+}
+
+@MainActor private func flaggedModel(_ mac: FakeMac, sent: Sent) async throws -> (ChatModel, HerdrStore) {
+    mac.screens.withLock { $0 = [queueScreen(), claudeScreen("q")] }
+    let (model, store) = try composerModelWithStore(mac: mac, working: true, send: { _, t in sent.texts.withLock { $0.append(t) } })
+    model.draft = "q"
+    await model.send()
+    await model.editQueued()
+    #expect(model.error == "Check the Mac's input.")
+    return (model, store)
+}
+
+/// I1: a turn only starts once the Mac's input was submitted, so it is empty again.
+@MainActor @Test func aTurnStartingClearsTheMacInputFlag() async throws {
+    let sent = Sent()
+    let mac = FakeMac()
+    let (model, store) = try await flaggedModel(mac, sent: sent)
+    setStatus(store, "idle", seq: 10)
+    model.syncAgent()
+    setStatus(store, "working", seq: 11)
+    model.syncAgent()
+    #expect(model.error == nil)
+    mac.screens.withLock { $0 = [claudeScreen("some ghost")] }
+    model.draft = "next"
+    await model.send()
+    #expect(sent.all == ["q", "next"])
+}
+
+/// I1: Claude's ghost suggestion reads as text; once picked after the flag went up, it counts as an empty input.
+@MainActor @Test func claudesGhostSuggestionDoesNotHoldTheMacInputFlag() async throws {
+    let sent = Sent()
+    let mac = FakeMac()
+    let (model, store) = try await flaggedModel(mac, sent: sent)
+    // The Mac's user cleared the input, the turn ended, and Claude shows its ghost.
+    mac.screens.withLock { $0 = [claudeScreen(""), claudeScreen("say ok"), claudeScreen("say ok")] }
+    model.draft = ""                                       // the look runs only with an empty composer
+    setStatus(store, "idle", seq: 10)
+    model.syncAgent()
+    await model.suggestionTask?.value
+    #expect(model.suggestion == "say ok")
+    model.draft = "hi"
+    await model.send()
+    #expect(sent.all == ["q", "hi"])
+    #expect(model.error == nil)
+}
+
+/// I1: a ghost seen before the flag went up says nothing about the text left since.
+@MainActor @Test func aGhostFromBeforeTheFlagDoesNotClearIt() async throws {
+    let sent = Mutex<[String]>([])
+    let mac = FakeMac([claudeScreen(""), claudeScreen("q"), claudeScreen("q")])
+    let (model, store) = try composerModelWithStore(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    await model.lookForSuggestion()
+    #expect(model.suggestion == "q")
+    setStatus(store, "working", seq: 10)
+    model.syncAgent()
+    mac.screens.withLock { $0 = [queueScreen(), claudeScreen("q")] }
+    model.draft = "q"
+    await model.send()
+    await model.editQueued()
+    #expect(model.error == "Check the Mac's input.")
+    model.draft = ""
+    setStatus(store, "idle", seq: 11)
+    model.syncAgent()
+    await model.suggestionTask?.value
+    model.draft = "hi"
+    await model.send()
+    #expect(model.error == "Mac input in use.")
+    #expect(sent.withLock { $0 } == ["q"])
+}
+
+/// Minor 7: a transcript read doesn't hide the warning while the flag is up.
+@MainActor @Test func aReloadKeepsTheMacInputWarning() async throws {
+    let sent = Sent()
+    let (model, _) = try await flaggedModel(FakeMac(), sent: sent)
+    await model.refresh()
+    #expect(model.error == "Check the Mac's input.")
+}
+
+/// I2: the store can lag; a live `terminal.get` saying blocked means an approval picker, not a dialog.
+@MainActor @Test func noDialogKeyWhenTheLiveStatusIsBlocked() async throws {
+    let mac = FakeMac([dialogScreen()])
+    mac.live.withLock { $0 = LiveStatus(state: "idle", statusMs: 1) }
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    #expect(model.dialog != nil)
+    mac.live.withLock { $0 = LiveStatus(state: "blocked", statusMs: 2) }
+    await model.pressDialogKey(.enter)
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(model.dialog == nil)                           // the sheet closes; the approve handoff takes over
+}
+
+/// I2: a live blocked status makes a re-read close the dialog too.
+@MainActor @Test func aDialogReadWhileLiveBlockedClosesIt() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    #expect(model.dialog != nil)
+    mac.live.withLock { $0 = LiveStatus(state: "blocked", statusMs: 2) }
+    await model.checkForDialog()
+    #expect(model.dialog == nil)
+}
+
+/// I2: each dialog key is bound to the status read with its screen: blocked or changed by the press, no key.
+@MainActor @Test func aStatusChangeBeforeADialogKeyAborts() async throws {
+    for next in [LiveStatus(state: "blocked", statusMs: 2), LiveStatus(state: "idle", statusMs: 2)] {
+        let mac = FakeMac([dialogScreen()])
+        let calls = Mutex(0)
+        var deps = mac.deps()
+        deps.status = { _ in calls.withLock { $0 += 1; return $0 } <= 2 ? LiveStatus(state: "idle", statusMs: 1) : next }
+        let model = try composerModel(composer: deps, screen: mac.screen)
+        await model.checkForDialog()                       // call 1
+        await model.pressDialogKey(.enter)                 // call 2 with the read, call 3 right before the press
+        #expect(mac.keys.withLock { $0 }.isEmpty)
+        #expect(model.error == "Claude's status changed.")
+    }
+}
+
+/// I2: without a state or `status_ms` a change can't be told: no key. A failed `terminal.get` neither.
+@MainActor @Test func anIncompleteOrFailedLiveStatusPressesNoDialogKey() async throws {
+    for live in [LiveStatus(state: nil, statusMs: 1), LiveStatus(state: "idle", statusMs: nil), nil] {
+        let mac = FakeMac([dialogScreen()])
+        var deps = mac.deps()
+        deps.status = { _ in guard let live else { throw ActionError.offline }; return live }
+        let model = try composerModel(composer: deps, screen: mac.screen)
+        await model.checkForDialog()
+        await model.pressDialogKey(.esc)
+        #expect(mac.keys.withLock { $0 }.isEmpty)
+        #expect(model.error != nil)
+    }
+}
+
+/// Minor 1: leaving the chat stops a suggestion look still in flight.
+@MainActor @Test func runEndingCancelsTheSuggestionLook() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    var deps = mac.deps()
+    deps.pause = { try await Task.sleep(for: $0 * 100) }
+    let r = try composerModelWithTranscript(composer: deps, screen: mac.screen, working: true)
+    let running = Task { await r.model.run() }
+    try await Task.sleep(for: .milliseconds(100))
+    setStatus(r.store, "idle", seq: 10)
+    for _ in 0..<200 where r.model.suggestionTask == nil { try await Task.sleep(for: .milliseconds(5)) }
+    let look = try #require(r.model.suggestionTask)
+    running.cancel()
+    await running.value
+    #expect(look.isCancelled)
+}
+
+/// Minor 2: a suggestion clears itself at expiry (`Date.now` isn't observed).
+@MainActor @Test func suggestionClearsAtExpiry() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on")])
+    let model = try composerModel(mac: mac)
+    model.suggestionLifetime = 0.05
+    await model.lookForSuggestion()
+    #expect(model.suggestion == "go on")
+    for _ in 0..<200 where model.suggestion != nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(model.suggestion == nil)
+}
+
+/// Minor 2: a send that finds the suggestion stale drops it.
+@MainActor @Test func sendDropsAStaleSuggestion() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on")])
+    let model = try composerModel(mac: mac)
+    await model.lookForSuggestion()
+    model.suggestionLifetime = -1
+    await model.send()
+    #expect(model.suggestion == nil)
+}
+
+/// I3: pasted or dropped pictures are added one after another, up to the cap.
+@MainActor @Test func pastedPicturesAreAddedInOrderUpToTheCap() async throws {
+    let model = try composerModel(mac: FakeMac())
+    let png = try orientedPNG(width: 40, height: 20, orientation: 1)
+    await ImageLoading.add(Array(repeating: ImagePayload(data: png), count: ImageUploadPolicy.maxImages + 2), to: model).value
+    #expect(model.attachments.count == ImageUploadPolicy.maxImages)
+}

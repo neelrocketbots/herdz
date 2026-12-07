@@ -100,6 +100,10 @@ final class ChatModel {
     private(set) var focusTick = 0
     /// A queue action may have left text in the Mac's input: sends read it first and wait while it holds text.
     @ObservationIgnored private var macInputSuspect = false
+    /// Claude's ghost suggestion, when one was picked after the Mac-input flag went up: it reads as text, but the
+    /// pick needed an empty box first, so a read showing exactly it counts as empty for the flag.
+    @ObservationIgnored private var ghostSinceFlag: String?
+    static let checkMacInput = "Check the Mac's input."
     /// Set once the running queue action has sent Up: from then on a failure may leave text in the Mac's input.
     @ObservationIgnored private var upSent = false
     /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
@@ -115,12 +119,16 @@ final class ChatModel {
     private(set) var suggestion: String?
     var visibleSuggestion: String? {
         draft.isEmpty && attachments.isEmpty && !isBlocked && !isWorking && dialog == nil
-            && Date.now.timeIntervalSince(suggestionAt) < suggestionLifetime ? suggestion : nil
+            && !suggestionIsStale ? suggestion : nil
     }
     /// A suggestion goes stale: the Mac's may have changed, and a send must not resurrect an old one.
     var suggestionLifetime: TimeInterval = 600
     @ObservationIgnored private var suggestionAt = Date.distantPast
-    @ObservationIgnored private var suggestionTask: Task<Void, Never>?
+    /// The look after a turn ends. Internal (read-only) for tests.
+    @ObservationIgnored private(set) var suggestionTask: Task<Void, Never>?
+    /// Clears the suggestion when it goes stale (`visibleSuggestion` reads `Date.now`, which views don't observe).
+    @ObservationIgnored private var suggestionExpiry: Task<Void, Never>?
+    private var suggestionIsStale: Bool { Date.now.timeIntervalSince(suggestionAt) >= suggestionLifetime }
     /// Pictures waiting to go with the next send (at most `ImageUploadPolicy.maxImages`).
     private(set) var attachments: [ComposerAttachment] = []
     /// Built-ins at once; the Mac's own commands once `loadCommands` has read them.
@@ -332,6 +340,9 @@ final class ChatModel {
         guard new != agent else { return }
         let old = agent
         agent = new
+        // A turn only starts once the Mac's input was submitted: whatever a queue action left there is gone.
+        // Not blocked to working: that is the answered prompt's turn going on.
+        if new.isWorking, !old.isWorking, !old.isBlocked, macInputSuspect { clearMacInputFlag() }
         if new.isWorking || new.isBlocked {
             suggestionTask?.cancel()
             suggestion = nil
@@ -367,6 +378,20 @@ final class ChatModel {
               !pending.contains(where: \.queued) else { return }
         suggestion = PromptSuggestion.pick(inputs)
         suggestionAt = .now
+        if macInputSuspect, let suggestion { ghostSinceFlag = suggestion }
+        scheduleSuggestionExpiry()
+    }
+
+    private func scheduleSuggestionExpiry() {
+        suggestionExpiry?.cancel()
+        guard suggestion != nil else { return }
+        let at = suggestionAt
+        let lifetime = suggestionLifetime
+        suggestionExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, lifetime)))
+            guard !Task.isCancelled, let self, self.suggestionAt == at else { return }
+            self.suggestion = nil
+        }
     }
 
     /// Puts the suggestion in the draft to edit.
@@ -397,20 +422,28 @@ final class ChatModel {
         await readDialogScreen(endsSlashWindow: endsSlashWindow)?.open
     }
 
-    /// `readDialog`, with the text read.
-    private func readDialogScreen(endsSlashWindow: Bool = true) async -> (open: Bool, text: String)? {
+    /// What a dialog read saw: the screen, and the live status (`terminal.get`) read just before it. `live` is
+    /// nil when that call failed or there is none; a key press then fails closed.
+    private struct DialogRead { let open: Bool; let text: String; let live: LiveStatus? }
+
+    /// `readDialog`, with the text and the live status read. The store can lag the Mac: a live blocked status
+    /// means the screen is an approval picker, not a dialog, so `dialog` goes (the sheet closes and the approve
+    /// handoff runs once the store catches up).
+    private func readDialogScreen(endsSlashWindow: Bool = true) async -> DialogRead? {
+        let live = try? await deps.composer?.status(terminalID)
         guard let text = await readScreen() else { return nil }
         let recent = recentSlash
         if endsSlashWindow, ClaudeScreen.parse(text).input != nil { lastSlashSendAt = nil }
         // A prompt or a turn means no dialog, whatever a late read says (a turn only when no `/` went out lately).
-        let verdict = isBlocked || (isWorking && !recent) ? .send : SendGate.verdict(screen: text)
+        let blocked = isBlocked || live?.isBlocked == true
+        let verdict = blocked || (isWorking && !recent) ? .send : SendGate.verdict(screen: text)
         switch verdict {
         case .dialog(let lines):
             if lines != dialog { dialog = lines }
-            return (true, text)
+            return DialogRead(open: true, text: text, live: live)
         case .send:
             if dialog != nil { dialog = nil }
-            return (false, text)
+            return DialogRead(open: false, text: text, live: live)
         }
     }
 
@@ -430,11 +463,21 @@ final class ChatModel {
         guard var before = await readDialogScreen() else { error = "Couldn't read the screen."; return }
         for _ in 0..<presses {
             guard before.open else { return }
+            // Bound like a queue key: not blocked by the store or a fresh `terminal.get`, and the status (state and
+            // `status_ms`) unchanged since the read. An approval picker can replace the dialog between the two.
+            guard before.live != nil else { error = "Couldn't check the Mac."; return }
+            syncAgent()
+            let now = try? await composer.status(terminalID)
+            guard !isBlocked, let now, let read = before.live, now.canPress(since: read) else {
+                if now?.isBlocked == true || isBlocked, dialog != nil { dialog = nil }
+                error = now == nil ? "Couldn't check the Mac." : "Claude's status changed."
+                return
+            }
             do { try await composer.keys(terminalID, [key.hcName]) } catch {
                 if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(key.spokenName)." }
                 return
             }
-            var after: (open: Bool, text: String)?
+            var after: DialogRead?
             for _ in 0..<SendGate.changeChecks {
                 do { try await composer.pause(SendGate.changePoll) } catch { return }
                 if let read = await readDialogScreen(), read.text != before.text { after = read; break }
@@ -578,7 +621,8 @@ final class ChatModel {
             if newUsage != usage { usage = newUsage }
             phase = .loaded
             resolvePending()
-            error = nil
+            // While the Mac's input may hold text, the warning stays (another read's error doesn't).
+            error = macInputSuspect ? Self.checkMacInput : nil
             await startBackfillIfNeeded()
             return true
         } catch is CancellationError {
@@ -716,6 +760,7 @@ final class ChatModel {
     func send() async {
         // Not while Edit or Send now works the Mac's input: hc would wait on (or merge into) what is there.
         guard !isGating, !isQueueActionBusy else { return }
+        if suggestion != nil, suggestionIsStale { suggestion = nil }
         // 1. Text: the trimmed draft; an empty one sends the visible suggestion.
         func resolve() -> String {
             let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -757,8 +802,10 @@ final class ChatModel {
         if macInputSuspect {
             guard let text = await readScreen() else { error = "Couldn't check the Mac."; return false }
             let input = ClaudeScreen.parse(text).input
-            if input?.isEmpty == false { error = "Mac input in use."; return false }
-            if input == "" { macInputSuspect = false }
+            // Claude's ghost (picked since the flag went up) is shown in an empty box.
+            let empty = input == "" || (input != nil && input == ghostSinceFlag)
+            if !empty, input?.isEmpty == false { error = "Mac input in use."; return false }
+            if empty { clearMacInputFlag() }
         }
         // A `/` just sent may be opening its dialog: wait for its look ("/model", then "hello" at once).
         await slashFollowUp?.value
@@ -857,8 +904,16 @@ final class ChatModel {
 
     /// What may be in the Mac's input now: say so, and hold sends until a read shows it empty.
     private func flagMacInput() {
-        error = "Check the Mac's input."
+        error = Self.checkMacInput
         macInputSuspect = true
+        ghostSinceFlag = nil
+    }
+
+    /// The Mac's input is known empty again: sends go, and the warning goes with the flag.
+    private func clearMacInputFlag() {
+        macInputSuspect = false
+        ghostSinceFlag = nil
+        if error == Self.checkMacInput || error == "Mac input in use." { error = nil }
     }
 
     private enum Withdrawal {
@@ -1115,6 +1170,8 @@ final class ChatModel {
         activeRuns -= 1
         slashFollowUp?.cancel()
         slashFollowUp = nil
+        suggestionTask?.cancel()
+        suggestionTask = nil
         statusTask?.cancel()
         statusTask = nil
         statusAgain = false
