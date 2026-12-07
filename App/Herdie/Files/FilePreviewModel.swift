@@ -24,8 +24,8 @@ final class FilePreviewModel {
         let token = UUID()     // a new jump to the same line scrolls again
     }
 
-    /// Absolute path on the Mac.
-    let path: String
+    /// Absolute path on the Mac. Moves once if the link's file wasn't where it pointed but is elsewhere in the project.
+    private(set) var path: String
     let kind: FileKind
     private(set) var content: Content = .loading
     /// The jumped-to line, marked in the code view.
@@ -60,18 +60,25 @@ final class FilePreviewModel {
     @ObservationIgnored private let requestedLine: Int?
     @ObservationIgnored private let home: String
     @ObservationIgnored private let deps: FilePreviewDeps
-    @ObservationIgnored private let loader: FileTextLoader
+    @ObservationIgnored private var loader: FileTextLoader
+    /// The link as written and the folder it was relative to, to search for it when it isn't there.
+    @ObservationIgnored private let written: String
+    @ObservationIgnored private let searchRoot: String
+    @ObservationIgnored private var notFound = false
     @ObservationIgnored private let fetcher: ImageFetcher
 
     init(ref: FileRef, cwd: String, home: String, deps: FilePreviewDeps) {
-        path = FilePaths.resolve(ref.path, cwd: cwd, home: home)
-        kind = FileKind.of(path: path)
+        let resolved = FilePaths.resolve(ref.path, cwd: cwd, home: home)
+        path = resolved
+        kind = FileKind.of(path: resolved)
         requestedLine = ref.line
         showSource = kind == .markdown && ref.line != nil
         self.home = home
         self.deps = deps
-        loader = FileTextLoader(source: deps.source, path: path)
+        loader = FileTextLoader(source: deps.source, path: resolved)
         fetcher = ImageFetcher(runner: deps.runner)
+        written = ref.path
+        searchRoot = cwd
     }
 
     var name: String { (path as NSString).lastPathComponent }
@@ -85,6 +92,19 @@ final class FilePreviewModel {
     }
 
     func load() async {
+        await loadOnce()
+        // A relative link that isn't under the agent's folder (`release.sh` for `Scripts/release.sh`):
+        // open the one file in the project whose path ends the same way.
+        guard notFound, let found = await FileFinder.find(written, under: searchRoot, runner: deps.runner),
+              found != path, !Task.isCancelled else { return }
+        path = found
+        loader = FileTextLoader(source: deps.source, path: found)
+        content = .loading
+        await loadOnce()
+    }
+
+    private func loadOnce() async {
+        notFound = false
         switch kind {
         case .image: await loadImage()
         case .text, .markdown: await loadText()
@@ -168,6 +188,7 @@ final class FilePreviewModel {
             if let line = requestedLine, w.contains(line: line) { mark(line) }
         } catch is CancellationError {
         } catch {
+            if case FileFetchError.notFound = FileFetchError.from(error) { notFound = true }
             switch FileFetchError.from(error) {
             case FileFetchError.notText: content = .unsupported(size: try? await fetcher.size(of: path))
             case let e as FileFetchError: content = .failed(e.message)
@@ -186,6 +207,7 @@ final class FilePreviewModel {
         } catch FileFetchError.tooLarge(let bytes) {
             content = .unsupported(size: bytes)
         } catch {
+            if case FileFetchError.notFound = FileFetchError.from(error) { notFound = true }
             content = .failed((FileFetchError.from(error) as? FileFetchError)?.message ?? "Couldn't load this file.")
         }
     }
