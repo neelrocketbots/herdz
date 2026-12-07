@@ -30,6 +30,7 @@ struct Composer: View {
                 }
                 .disabled(model.isBlocked || room == 0)
                 .accessibilityLabel("Add photo")
+                ZStack(alignment: .trailing) {
                 TextField(model.isBlocked ? "Waiting for approval" : (model.visibleSuggestion ?? "Reply"), text: $model.draft, axis: .vertical)
                     .lineLimit(1...6).padding(10)
                     // Room for the insert button, so the suggestion doesn't run under it.
@@ -43,19 +44,19 @@ struct Composer: View {
                             .allowsHitTesting(false)
                     }
                     .animation(.easeOut(duration: 0.15), value: isBashMode)
-                    .overlay(alignment: .trailing) {
-                        if model.visibleSuggestion != nil {
-                            Button { model.useSuggestion() } label: {
-                                Image(systemName: "text.insert").frame(width: 44, height: 44).contentShape(.rect)
-                            }
-                            .accessibilityLabel("Use suggestion")
-                        }
-                    }
                     .focused(focused)
                     .accessibilityLabel(isBashMode ? "Shell command" : "Message")
                     .accessibilityHint(model.visibleSuggestion.map { "Suggestion: \($0)" } ?? "")
                     .accessibilityAction(named: "Hide keyboard") { focused.wrappedValue = false }
                     .disabled(model.isBlocked)
+                // Beside the field's accessibility modifiers, so it keeps its own label.
+                if model.visibleSuggestion != nil {
+                    Button { model.useSuggestion() } label: {
+                        Image(systemName: "text.insert").frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .accessibilityLabel("Use suggestion")
+                }
+                }
                 SendStopButton(model: model, isOnline: isOnline)
             }
         }

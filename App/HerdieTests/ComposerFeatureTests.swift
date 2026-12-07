@@ -927,3 +927,76 @@ private func userLine(_ uuid: String, _ text: String) -> String {
         #expect(sent.withLock { $0 } == ["q"])
     }
 }
+
+// MARK: Prompt suggestion, fix round 1
+
+@MainActor @Test func suggestionNotSentWhenTheMacNoLongerShowsIt() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on"), claudeScreen("something else")])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    await model.lookForSuggestion()
+    #expect(model.suggestion == "go on")
+    await model.send()
+    #expect(sent.withLock { $0 }.isEmpty)
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+    #expect(model.suggestion == nil)
+    #expect(model.error == nil)
+}
+
+@MainActor @Test func suggestionNotSentWhenADialogCoversIt() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on"), dialogScreen()])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    await model.lookForSuggestion()
+    await model.send()
+    #expect(sent.withLock { $0 }.isEmpty)
+    #expect(model.suggestion == nil)
+}
+
+@MainActor @Test func staleSuggestionIsNotShownOrSent() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on"), claudeScreen("go on")])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    await model.lookForSuggestion()
+    #expect(model.visibleSuggestion == "go on")
+    model.suggestionLifetime = -1
+    #expect(model.visibleSuggestion == nil)
+    await model.send()
+    #expect(sent.withLock { $0 }.isEmpty)
+}
+
+@MainActor @Test func slashSuggestionGoesThroughTheGate() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("/help"), claudeScreen("/help"), claudeScreen("/help")])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    await model.lookForSuggestion()
+    await model.send()
+    #expect(sent.withLock { $0 } == ["/help"])
+}
+
+@MainActor @Test func suggestionLooksAfterABlockedPromptIsAnswered() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on")])
+    let (model, store) = try composerModelWithStore(mac: mac, working: false)
+    setStatus(store, "blocked", seq: 20)
+    model.syncAgent()
+    setStatus(store, "idle", seq: 21)
+    model.syncAgent()
+    for _ in 0..<400 where model.suggestion == nil { try await Task.sleep(for: .milliseconds(25)) }
+    #expect(model.suggestion == "go on")
+}
+
+@MainActor @Test func suggestionCancelledMidReadIsDropped() async throws {
+    let reading = Mutex(false)
+    var composer = FakeMac().deps()
+    composer.pause = { _ in }
+    let model = try composerModel(composer: composer, screen: { _ in
+        reading.withLock { $0 = true }
+        try await Task.sleep(for: .milliseconds(150))
+        return claudeScreen("go on")
+    })
+    let task = Task { await model.lookForSuggestion() }
+    for _ in 0..<200 where !reading.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    task.cancel()
+    await task.value
+    #expect(model.suggestion == nil)
+}

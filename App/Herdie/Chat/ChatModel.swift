@@ -113,7 +113,13 @@ final class ChatModel {
     /// Claude Code's ghost-text suggestion for the next prompt. Shown as the placeholder; only an explicit
     /// send with an empty draft (or the insert button) uses it.
     private(set) var suggestion: String?
-    var visibleSuggestion: String? { draft.isEmpty && attachments.isEmpty && !isBlocked && !isWorking && dialog == nil ? suggestion : nil }
+    var visibleSuggestion: String? {
+        draft.isEmpty && attachments.isEmpty && !isBlocked && !isWorking && dialog == nil
+            && Date.now.timeIntervalSince(suggestionAt) < suggestionLifetime ? suggestion : nil
+    }
+    /// A suggestion goes stale: the Mac's may have changed, and a send must not resurrect an old one.
+    var suggestionLifetime: TimeInterval = 600
+    @ObservationIgnored private var suggestionAt = Date.distantPast
     @ObservationIgnored private var suggestionTask: Task<Void, Never>?
     /// Pictures waiting to go with the next send (at most `ImageUploadPolicy.maxImages`).
     private(set) var attachments: [ComposerAttachment] = []
@@ -329,7 +335,7 @@ final class ChatModel {
         if new.isWorking || new.isBlocked {
             suggestionTask?.cancel()
             suggestion = nil
-        } else if old.isWorking {
+        } else if old.isWorking || old.isBlocked {
             // The turn ended: Claude Code may show a suggestion a moment later.
             suggestionTask?.cancel()
             suggestionTask = Task { [weak self] in await self?.lookForSuggestion() }
@@ -357,8 +363,10 @@ final class ChatModel {
             guard let text = await readScreen() else { inputs.append(nil); continue }
             inputs.append(ClaudeScreen.parse(text).input)
         }
-        guard !Task.isCancelled, !isWorking, !isBlocked, draft.isEmpty, attachments.isEmpty else { return }
+        guard !Task.isCancelled, !isWorking, !isBlocked, draft.isEmpty, attachments.isEmpty, dialog == nil,
+              !pending.contains(where: \.queued) else { return }
         suggestion = PromptSuggestion.pick(inputs)
+        suggestionAt = .now
     }
 
     /// Puts the suggestion in the draft to edit.
@@ -715,8 +723,10 @@ final class ChatModel {
         }
         // 2. Something to send.
         guard !resolve().isEmpty || !attachments.isEmpty else { return }
-        // 3. Gate.
-        guard await passesGate() else { return }
+        // 3. Gate. A suggestion is sent only while the Mac's input still shows it.
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let confirming = typed.isEmpty && attachments.isEmpty ? visibleSuggestion : nil
+        guard await passesGate(confirming: confirming) else { return }
         // Again after the read: the draft may have changed meanwhile.
         let text = resolve()
         guard !text.isEmpty || !attachments.isEmpty else { return }
@@ -733,11 +743,17 @@ final class ChatModel {
     /// and the sheet shows what is open. A failed read sends, unless a dialog is known or likely (a recent `/`
     /// from here): then it is refused. After a queue action left text in the Mac's input, a send waits until
     /// a read shows it empty (hc would wait on that draft, or merge into it).
-    private func passesGate() async -> Bool {
+    private func passesGate(confirming suggestion: String? = nil) async -> Bool {
+        if suggestion != nil, deps.screen == nil { self.suggestion = nil; return false }
         guard deps.screen != nil else { return true }
         isGating = true
         sendsInFlight += 1
         defer { sendsInFlight -= 1; isGating = false }
+        if let suggestion {
+            // No keys unless the box still holds exactly it (a dialog, a typed line or a changed hint all drop it).
+            guard let text = await readScreen() else { error = "Couldn't check the Mac."; return false }
+            guard ClaudeScreen.parse(text).input == suggestion else { self.suggestion = nil; return false }
+        }
         if macInputSuspect {
             guard let text = await readScreen() else { error = "Couldn't check the Mac."; return false }
             let input = ClaudeScreen.parse(text).input
