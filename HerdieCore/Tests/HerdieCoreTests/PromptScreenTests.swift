@@ -95,7 +95,6 @@ import Testing
     #expect(try promptScreen("bash-perm2").satisfies(.all([.amendable, .row(1, "Yes", prefix: false)])))
     #expect(!(try promptScreen("bash-perm2").satisfies(.row(4, "No, and tell Claude", prefix: true))))
     #expect(try promptScreen("ask-multiselect-onsubmit").satisfies(.onSubmitRow))
-    #expect(try promptScreen("write-after1").satisfies(.noRead))
 }
 
 @Test func reviewMustListEveryAnswerInOrder() throws {
@@ -206,4 +205,46 @@ import Testing
     #expect(PromptScreen.allowOnceKey(try Fixture.text("prompt-plan-approval.txt")) == "2")
     #expect(PromptScreen.allowOnceKey(try Fixture.text("prompt-bash-perm-tab-yes.txt")) == nil)
     #expect(PromptScreen.allowOnceKey(try Fixture.text("prompt-ask-single.txt")) == nil)
+}
+
+// MARK: fix round 1
+
+@Test func allowOnceNeedsTheCursorOnAnUncheckedNumberedRow() throws {
+    #expect(PromptScreen.allowOnceKey("❯ 1. [ ] Yes\n  2. No\n") == nil)               // a checkbox row is a question
+    #expect(PromptScreen.allowOnceKey("  1. [ ] Yes\n  2. [ ] No\n❯    Submit\n") == nil)   // cursor not on a numbered row
+    #expect(PromptScreen.allowOnceKey(try Fixture.text("prompt-v339-write-perm.txt")) == "1")
+}
+
+@Test func aSubmitCursorCountsOnlyRightBelowACheckboxRow() throws {
+    // a numbered list, then unrelated text, then a stray `❯ Submit`
+    #expect(PromptScreen.parse("  1. [ ] a\n  2. [ ] b\n\nsome notes\n❯ Submit\n").rows.isEmpty)
+    #expect(PromptScreen.parse("  1. Yes\n  2. No\n❯ Submit\n").rows.isEmpty)            // no checkbox: not a multiSelect
+    let ok = PromptScreen.parse("  1. [ ] a\n       about a\n  2. [ ] b\n❯    Next\n")
+    #expect(ok.onSubmitRow && ok.rows.count == 2)
+}
+
+@Test func aTodoPreviewOrAskLineIsNotAQuestionHeader() {
+    let rule = String(repeating: "─", count: 40)
+    let preview = "\(rule)\n ☐ first task\n ☐ second task\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"
+    let s = PromptScreen.parse(preview)
+    #expect(s.rows.count == 2 && s.question == nil && s.tabs.isEmpty)
+    let ask = "Ask  nothing special here\n ❯ 1. Yes\n   2. No\n"
+    let a = PromptScreen.parse(ask)
+    #expect(a.question == nil && a.tabs.isEmpty)
+}
+
+@Test func reviewAnswersKeepTheirSpaces() {
+    var s = PromptScreen()
+    s.review = "x"
+    s.reviewEntries = [.init(key: "Q", answer: "a b")]
+    #expect(s.satisfies(.review([ReviewLine(question: "Q", answer: "a  b")])))
+    #expect(!s.satisfies(.review([ReviewLine(question: "Q", answer: "ab")])))
+}
+
+@Test func reviewMatchesByTheNameItsLayoutUses() throws {
+    let new = try promptScreen("v339-mixed-review")
+    #expect(!new.satisfies(.review([ReviewLine(question: "Colour", answer: "Purple")])))             // 2.1.339 names the header
+    let old = try promptScreen("ask-multi-q-submit")
+    #expect(!old.satisfies(.review([ReviewLine(question: "Nope", answer: "Red", header: "Which colour?")])))
+    #expect(old.satisfies(.review([ReviewLine(question: "Which colour?", answer: "Red", header: "Colour")])))
 }

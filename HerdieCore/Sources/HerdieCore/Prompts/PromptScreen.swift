@@ -45,6 +45,8 @@ public struct PromptScreen: Equatable, Sendable {
     public var review: String?
     /// The review page, line by line.
     public var reviewEntries: [ReviewEntry] = []
+    /// The entries are named by tab header (2.1.339), not by question text (2.1.337).
+    public var reviewByHeader = false
     /// The footer below the rows offers `Tab to amend`.
     public var offersAmend = false
     /// The bottom of the screen, blank edges trimmed, for the fallback card.
@@ -70,7 +72,11 @@ public struct PromptScreen: Equatable, Sendable {
     /// The digit for a plain, one-time "yes": `Yes`, or on a plan prompt `Yes, manually approve edits`.
     /// Nil when the screen offers neither, so nothing that changes modes or writes rules is pressed.
     public static func allowOnceKey(_ screen: String) -> String? {
-        parse(screen).rows.first { $0.label == "Yes" || $0.label.hasPrefix(planApproveLabel) }.map { String($0.number) }
+        let parsed = parse(screen)
+        // The cursor must be on a numbered row, and a checkbox row is a question's, never a permission's.
+        guard parsed.highlighted != nil else { return nil }
+        return parsed.rows.first { $0.checked == nil && ($0.label == "Yes" || $0.label.hasPrefix(planApproveLabel)) }
+            .map { String($0.number) }
     }
 
     public static func parse(_ text: String) -> PromptScreen {
@@ -82,7 +88,10 @@ public struct PromptScreen: Equatable, Sendable {
         var block: [(index: Int, row: Row, cursor: Bool)] = []
         var submitCursor = false
         for i in all.indices.reversed() {
-            if isSubmitCursor(all[i]) { submitCursor = true; continue }
+            if isSubmitCursor(all[i]) {
+                if followsCheckboxRow(all, i) { submitCursor = true }
+                continue
+            }
             guard let (row, cursor) = rowLine(all[i]) else { continue }
             if let first = block.first, row.number != first.row.number - 1 { block = []; submitCursor = false }
             block.insert((i, row, cursor), at: 0)
@@ -100,12 +109,30 @@ public struct PromptScreen: Equatable, Sendable {
         return screen
     }
 
+    /// A `❯ Submit` / `❯ Next` line counts only straight under a checkbox row (blank and description lines, which
+    /// are indented deeper than rows, may sit between): a multiSelect's own last row, not stray text.
+    static func followsCheckboxRow(_ all: [String], _ index: Int) -> Bool {
+        var j = index - 1
+        while j >= 0 {
+            let line = all[j]
+            if let (row, _) = rowLine(line) { return row.checked != nil }
+            let indent = line.prefix { $0 == " " }.count
+            if !line.isEmpty, indent < 5 { return false }
+            j -= 1
+        }
+        return false
+    }
+
     /// The question header (a tab bar, or `☐ Header` / `Ask · Header` for a lone question) a few lines above the
     /// first row, and the text between it and the rows. A rule line on the way up means there is none.
     private static func readHeader(_ all: [String], firstRow: Int, into screen: inout PromptScreen) {
         let range = max(0, firstRow - headerReach)..<firstRow
-        guard let header = range.reversed().first(where: { isHeader(all[$0]) || ClaudeScreen.isRule(all[$0]) }),
-              isHeader(all[header]) else { return }
+        // A header sits right under a rule; a `☐ task` line or an `Ask  …` line elsewhere (a preview) is not one.
+        func qualifies(_ i: Int) -> Bool { isHeader(all[i]) && i > 0 && ClaudeScreen.isRule(all[i - 1]) }
+        guard let header = range.reversed().first(where: { qualifies($0) || ClaudeScreen.isRule(all[$0]) }),
+              qualifies(header) else { return }
+        let between = all[(header + 1)..<firstRow].map { $0.trimmingCharacters(in: .whitespaces) }
+        if between.contains(where: { $0.first.flatMap(mark) != nil }) { return }
         screen.tabs = tabBar(all[header]) ?? []
         var text = all[(header + 1)..<firstRow].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let titled = text.first == reviewTitle
@@ -114,6 +141,7 @@ public struct PromptScreen: Equatable, Sendable {
         if titled || submits {
             screen.review = text.joined(separator: "\n")
             screen.reviewEntries = reviewEntries(text)
+            screen.reviewByHeader = !text.contains { $0.hasPrefix("●") }
         } else if !text.isEmpty {
             screen.question = text.joined(separator: " ")
         }
@@ -250,9 +278,9 @@ public struct PromptScreen: Equatable, Sendable {
             guard review != nil else { return false }
             var next = 0
             for line in lines {
-                let names = [line.question, line.header].compactMap { $0 }.map(Self.squash)
+                guard let name = reviewByHeader ? line.header : line.question else { return false }
                 guard let found = reviewEntries[next...].firstIndex(where: {
-                    names.contains(Self.squash($0.key)) && Self.squash($0.answer) == Self.squash(line.answer)
+                    Self.squash($0.key) == Self.squash(name) && Self.collapse($0.answer) == Self.collapse(line.answer)
                 }) else { return false }
                 next = found + 1
             }
