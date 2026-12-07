@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Herdr mobile — agent chat, Liquid Glass</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+a:hover{opacity:.94}
+.glass{background:rgba(255,255,255,.09);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 32px rgba(0,0,0,.5)}
+.edge-top{background:linear-gradient(to bottom,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to bottom,#000 45%,transparent);mask-image:linear-gradient(to bottom,#000 45%,transparent)}
+.edge-bottom{background:linear-gradient(to top,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to top,#000 40%,transparent);mask-image:linear-gradient(to top,#000 40%,transparent)}
+.bg-aurora{background:radial-gradient(70% 42% at 8% 0%,rgba(70,120,235,.42),transparent 70%),radial-gradient(60% 40% at 100% 40%,rgba(160,85,230,.28),transparent 70%),radial-gradient(85% 45% at 25% 100%,rgba(20,170,150,.26),transparent 70%),#06070A}
+.bg-ocean{background:radial-gradient(75% 45% at 100% 0%,rgba(30,150,230,.42),transparent 70%),radial-gradient(80% 50% at 0% 70%,rgba(20,90,170,.36),transparent 70%),radial-gradient(70% 40% at 80% 100%,rgba(30,190,200,.22),transparent 70%),#04070C}
+.bg-ember{background:radial-gradient(70% 42% at 0% 0%,rgba(245,130,50,.34),transparent 70%),radial-gradient(60% 40% at 100% 45%,rgba(215,60,120,.26),transparent 70%),radial-gradient(85% 45% at 40% 100%,rgba(120,60,210,.24),transparent 70%),#0A0607}
+.bg-plain{background:linear-gradient(to bottom,#14161B,#08090C 40%)}
+</style>
+</helmet>
+<div class="{{bgClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; color: #F2F3F5; font-family: Inter, system-ui, sans-serif">
+  <main style="position: absolute; inset: 0; padding: 144px 16px 0; display: flex; flex-direction: column; gap: 10px">
+    <div style="align-self: flex-end; max-width: 80%; padding: 9px 13px; border-radius: 20px 20px 6px 20px; background: #2F6BD8; font-size: 15px; line-height: 1.4">Add retry with backoff to the uptime checker, and cover it with tests</div>
+    <p style="margin: 0; font-size: 15px; line-height: 1.5; color: #D9DCE1">I'll add exponential backoff in <code style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #F2F3F5">checker.ts</code> and test the timing with fake timers.</p>
+    <div style="border-radius: 22px; background: rgba(24,27,34,.58); backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%); overflow: hidden">
+      <div style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px; font-size: 14px; color: #A9AEB6; border-bottom: 1px solid rgba(255,255,255,.06)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>Read 3 files
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,.06)">
+        <span style="display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A9AEB6" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>
+          <span style="flex: 1">Edited src/checker.ts</span><span style="font-size: 12px; color: #7BE3B6">+24</span><span style="font-size: 12px; color: #FDA4A4">−6</span>
+        </span>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.6; border-radius: 12px; background: #0C0E12; padding: 8px 10px">
+          <div style="color: #FDA4A4">− const res = await fetch(url)</div>
+          <div style="color: #7BE3B6">+ const res = await retry(() =&gt; fetch(url),</div>
+          <div style="color: #7BE3B6">+   { tries: 4, baseMs: 500 })</div>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px; font-size: 14px; color: #A9AEB6">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 4l14 8-14 8z"/></svg><span style="flex: 1">Ran npm test</span><span style="font-size: 12px; color: #7BE3B6">41 passed</span>
+      </div>
+    </div>
+    <p style="margin: 0; font-size: 15px; line-height: 1.5; color: #D9DCE1">All 41 tests pass. Should I add the same retry to the webhook sender? It calls <code style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #F2F3F5">fetch</code> in two places and has no timeout either.</p>
+    <span style="font-size: 13px; color: #9CC8FF">Checking the webhook sender…</span>
+  </main>
+
+  <div aria-hidden="true" class="edge-top" style="position: absolute; left: 0; right: 0; top: 0; height: 170px; pointer-events: none"></div>
+  <div aria-hidden="true" class="edge-bottom" style="position: absolute; left: 0; right: 0; bottom: 0; height: 190px; pointer-events: none"></div>
+
+  <a href="GlassAgents.dc.html" class="glass" aria-label="Back to agents" style="position: absolute; top: 54px; left: 16px; width: 44px; height: 44px; box-sizing: border-box; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </a>
+  <div style="position: absolute; top: 54px; left: 72px; right: 72px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px">
+    <span style="font-size: 15px; font-weight: 600">upglance</span>
+    <span style="display: flex; align-items: center; gap: 5px; font-size: 12px; color: #9CC8FF"><span style="width: 6px; height: 6px; border-radius: 50%; background: #5AA2FF"></span>Claude · working</span>
+  </div>
+  <a href="GlassSpace.dc.html" class="glass" aria-label="Panes in this tab: pane 1 of 3" style="position: absolute; top: 54px; right: 16px; width: 44px; height: 44px; box-sizing: border-box; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+    <span style="width: 20px; height: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px">
+      <span style="grid-row: span 2; border-radius: 3px; background: #5AA2FF"></span>
+      <span style="border-radius: 3px; background: rgba(255,255,255,.35)"></span>
+      <span style="border-radius: 3px; background: rgba(255,255,255,.35)"></span>
+    </span>
+  </a>
+  <div aria-label="Status line" class="glass" style="position: absolute; top: 104px; left: 50%; transform: translateX(-50%); height: 30px; box-sizing: border-box; padding: 0 14px; border-radius: 15px; display: flex; align-items: center; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #C3C7CD; white-space: nowrap">
+    <span>Opus 5.5</span>
+    <span>ctx <span style="color: #7BE3B6">42%</span></span>
+    <span>5h <span style="color: #7BE3B6">31%</span>·2h</span>
+    <span>7d <span style="color: #FFC266">64%</span></span>
+    <span style="color: #9CC8FF">main ↑2</span>
+  </div>
+
+  <div style="position: absolute; left: 16px; right: 16px; bottom: 86px; display: flex; gap: 8px">
+    <button class="glass" style="height: 32px; padding: 0 12px; border-radius: 16px; color: #F2F3F5; font: 500 14px Inter, system-ui, sans-serif">Yes, do it</button>
+    <button class="glass" style="height: 32px; padding: 0 12px; border-radius: 16px; color: #F2F3F5; font: 500 14px Inter, system-ui, sans-serif">Open a PR</button>
+    <button class="glass" style="height: 32px; padding: 0 12px; border-radius: 16px; color: #FDA4A4; font: 500 14px Inter, system-ui, sans-serif">Stop</button>
+  </div>
+  <div style="position: absolute; left: 16px; right: 16px; bottom: 32px; display: flex; gap: 8px">
+    <a href="GlassCompose.dc.html" class="glass" aria-label="Attach a photo or screenshot" style="width: 46px; height: 46px; box-sizing: border-box; flex-shrink: 0; border-radius: 23px; color: #F2F3F5; display: flex; align-items: center; justify-content: center">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </a>
+    <div class="glass" style="flex: 1; height: 46px; box-sizing: border-box; border-radius: 23px; display: flex; align-items: center; padding: 0 6px 0 18px; gap: 6px">
+      <label for="g-reply" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Reply to Claude</label>
+      <input id="g-reply" placeholder="Reply to Claude" style="flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: #F2F3F5; font: 400 16px Inter, system-ui, sans-serif; outline: none">
+      <a href="GlassCompose.dc.html" aria-label="Dictate" style="width: 40px; height: 40px; border-radius: 20px; color: #F2F3F5; display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </a>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"bg":{"editor":"enum","options":["aurora","ocean","ember","plain"],"default":"aurora"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { bgClass: 'bg-' + (this.props.bg ?? 'aurora') };
+  }
+}
+</script>
+</body>
+</html>

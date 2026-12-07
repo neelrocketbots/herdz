@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Herdr mobile — agents, Liquid Glass</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+a:hover{opacity:.94}
+.glass{background:rgba(255,255,255,.09);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 32px rgba(0,0,0,.5)}
+.glass-sel{background:rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
+.edge-top{background:linear-gradient(to bottom,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to bottom,#000 45%,transparent);mask-image:linear-gradient(to bottom,#000 45%,transparent)}
+.edge-bottom{background:linear-gradient(to top,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to top,#000 40%,transparent);mask-image:linear-gradient(to top,#000 40%,transparent)}
+.bg-aurora{background:radial-gradient(70% 42% at 8% 0%,rgba(70,120,235,.42),transparent 70%),radial-gradient(60% 40% at 100% 40%,rgba(160,85,230,.28),transparent 70%),radial-gradient(85% 45% at 25% 100%,rgba(20,170,150,.26),transparent 70%),#06070A}
+.bg-ocean{background:radial-gradient(75% 45% at 100% 0%,rgba(30,150,230,.42),transparent 70%),radial-gradient(80% 50% at 0% 70%,rgba(20,90,170,.36),transparent 70%),radial-gradient(70% 40% at 80% 100%,rgba(30,190,200,.22),transparent 70%),#04070C}
+.bg-ember{background:radial-gradient(70% 42% at 0% 0%,rgba(245,130,50,.34),transparent 70%),radial-gradient(60% 40% at 100% 45%,rgba(215,60,120,.26),transparent 70%),radial-gradient(85% 45% at 40% 100%,rgba(120,60,210,.24),transparent 70%),#0A0607}
+.bg-plain{background:linear-gradient(to bottom,#14161B,#08090C 40%)}
+</style>
+</helmet>
+<div class="{{bgClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; color: #F2F3F5; font-family: Inter, system-ui, sans-serif">
+  <div style="position: absolute; inset: 0; padding: 56px 16px 0; display: flex; flex-direction: column; gap: 12px">
+    <div style="display: flex; flex-direction: column; gap: 4px; padding: 0 4px">
+      <h1 style="margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em">Agents</h1>
+      <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #A1A6AE"><span style="width: 7px; height: 7px; border-radius: 50%; background: #34D399"></span>my-macbook-pro · connected</span>
+    </div>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 6px; font-size: 13px; font-weight: 600; color: #FFC266">Needs you</h2>
+      <a href="GlassApprove.dc.html" style="display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 22px; background: linear-gradient(160deg, #3A2A10, #24190B)">
+        <div style="display: flex; justify-content: space-between">
+          <div style="display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 15px; font-weight: 600">acme-web</span>
+            <span style="font-size: 13px; color: #D9C6A2">APP-212 · Claude</span>
+          </div>
+          <span style="font-size: 12px; color: #D9C6A2">1m</span>
+        </div>
+        <p style="margin: 0; font-size: 15px; line-height: 1.4; color: #F7ECD7">Wants to edit <b style="font-weight: 600">ReplyBox.vue</b> (+18 −4)</p>
+        <span style="height: 40px; border-radius: 20px; background: #F5A524; color: #1A1204; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center">Review</span>
+      </a>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 6px; font-size: 13px; font-weight: 600; color: #9CC8FF">Working</h2>
+      <div style="border-radius: 20px; background: rgba(24,27,34,.58); backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%); overflow: hidden">
+        <a href="GlassChat.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.06)">
+          <span style="width: 28px; height: 28px; border-radius: 14px; background: linear-gradient(140deg, #5AA2FF, #2F6BD8); flex-shrink: 0"></span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="display: flex; justify-content: space-between; font-size: 15px; font-weight: 600">upglance<span style="font-size: 12px; font-weight: 400; color: #A1A6AE">4m</span></span>
+            <span style="font-size: 14px; color: #A9AEB6">Running tests · 41 passed so far</span>
+          </div>
+        </a>
+        <a href="GlassChat.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px">
+          <span style="width: 28px; height: 28px; border-radius: 14px; background: linear-gradient(140deg, #5AA2FF, #2F6BD8); flex-shrink: 0"></span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="display: flex; justify-content: space-between; font-size: 15px; font-weight: 600">herdr-mods<span style="font-size: 12px; font-weight: 400; color: #A1A6AE">12m</span></span>
+            <span style="font-size: 14px; color: #A9AEB6">Writing the linear-panel README</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 6px; font-size: 13px; font-weight: 600; color: #7BE3B6">Done</h2>
+      <div style="border-radius: 20px; background: rgba(24,27,34,.58); backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%); overflow: hidden">
+        <a href="GlassChat.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.06)">
+          <span style="width: 28px; height: 28px; border-radius: 14px; background: linear-gradient(140deg, #4BE0A4, #16A06A); flex-shrink: 0"></span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="display: flex; justify-content: space-between; font-size: 15px; font-weight: 600">voice-routing-fallback<span style="font-size: 12px; font-weight: 400; color: #A1A6AE">20m</span></span>
+            <span style="font-size: 14px; color: #A9AEB6">Opened PR #4512 · CI passing</span>
+          </div>
+        </a>
+        <a href="GlassChat.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px">
+          <span style="width: 28px; height: 28px; border-radius: 14px; background: linear-gradient(140deg, #4BE0A4, #16A06A); flex-shrink: 0"></span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="display: flex; justify-content: space-between; font-size: 15px; font-weight: 600">hiccup<span style="font-size: 12px; font-weight: 400; color: #A1A6AE">1h</span></span>
+            <span style="font-size: 14px; color: #A9AEB6">Fixed the flaky sync test</span>
+          </div>
+        </a>
+      </div>
+    </section>
+
+    <section style="display: flex; flex-direction: column; gap: 8px">
+      <h2 style="margin: 0 6px; font-size: 13px; font-weight: 600; color: #A1A6AE">Idle</h2>
+      <div style="border-radius: 20px; background: rgba(24,27,34,.58); backdrop-filter: blur(26px) saturate(150%); -webkit-backdrop-filter: blur(26px) saturate(150%); overflow: hidden">
+        <a href="GlassChat.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(255,255,255,.06)">
+          <span style="width: 28px; height: 28px; border-radius: 14px; background: linear-gradient(140deg, #A78BFA, #6D4AD6); flex-shrink: 0"></span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 15px; font-weight: 600">toolbox</span>
+            <span style="font-size: 14px; color: #A9AEB6">Waiting for your next message</span>
+          </div>
+        </a>
+        <a href="GlassChat.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px">
+          <span style="width: 28px; height: 28px; border-radius: 14px; background: linear-gradient(140deg, #F472B6, #C2387F); flex-shrink: 0"></span>
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <span style="font-size: 15px; font-weight: 600">notchkit</span>
+            <span style="font-size: 14px; color: #A9AEB6">Waiting for your next message</span>
+          </div>
+        </a>
+      </div>
+    </section>
+  </div>
+
+  <div aria-hidden="true" class="edge-bottom" style="position: absolute; left: 0; right: 0; bottom: 0; height: 150px; pointer-events: none"></div>
+
+  <button class="glass" aria-label="New agent" style="position: absolute; top: 60px; right: 16px; width: 48px; height: 48px; border-radius: 24px; color: #F2F3F5; display: flex; align-items: center; justify-content: center; padding: 0">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <nav aria-label="Main" class="glass" style="position: absolute; left: 16px; bottom: 28px; width: 282px; height: 56px; box-sizing: border-box; border-radius: 28px; padding: 4px; display: flex; gap: 2px">
+    <a href="GlassAgents.dc.html" class="glass-sel" style="flex: 1; border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #7FB6FF; font-size: 10px; font-weight: 600">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Agents
+    </a>
+    <a href="GlassSpaces.dc.html" style="flex: 1; border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #E6E8EB; font-size: 10px; font-weight: 500">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>Spaces
+    </a>
+    <a href="GlassSettings.dc.html" style="flex: 1; border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #E6E8EB; font-size: 10px; font-weight: 500">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>Settings
+    </a>
+  </nav>
+  <button class="glass" aria-label="Search agents and spaces" style="position: absolute; right: 16px; bottom: 28px; width: 56px; height: 56px; border-radius: 28px; color: #F2F3F5; display: flex; align-items: center; justify-content: center; padding: 0">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+  </button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"bg":{"editor":"enum","options":["aurora","ocean","ember","plain"],"default":"aurora"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { bgClass: 'bg-' + (this.props.bg ?? 'aurora') };
+  }
+}
+</script>
+</body>
+</html>

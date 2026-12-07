@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Herdr mobile — files, Liquid Glass</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+a:hover{opacity:.94}
+.glass{background:rgba(255,255,255,.09);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 32px rgba(0,0,0,.5)}
+.mat{background:rgba(24,27,34,.58);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%)}
+.edge-top{background:linear-gradient(to bottom,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to bottom,#000 45%,transparent);mask-image:linear-gradient(to bottom,#000 45%,transparent)}
+.edge-bottom{background:linear-gradient(to top,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to top,#000 40%,transparent);mask-image:linear-gradient(to top,#000 40%,transparent)}
+.bg-aurora{background:radial-gradient(70% 42% at 8% 0%,rgba(70,120,235,.42),transparent 70%),radial-gradient(60% 40% at 100% 40%,rgba(160,85,230,.28),transparent 70%),radial-gradient(85% 45% at 25% 100%,rgba(20,170,150,.26),transparent 70%),#06070A}
+.bg-ocean{background:radial-gradient(75% 45% at 100% 0%,rgba(30,150,230,.42),transparent 70%),radial-gradient(80% 50% at 0% 70%,rgba(20,90,170,.36),transparent 70%),radial-gradient(70% 40% at 80% 100%,rgba(30,190,200,.22),transparent 70%),#04070C}
+.bg-ember{background:radial-gradient(70% 42% at 0% 0%,rgba(245,130,50,.34),transparent 70%),radial-gradient(60% 40% at 100% 45%,rgba(215,60,120,.26),transparent 70%),radial-gradient(85% 45% at 40% 100%,rgba(120,60,210,.24),transparent 70%),#0A0607}
+.bg-plain{background:linear-gradient(to bottom,#14161B,#08090C 40%)}
+</style>
+</helmet>
+<div class="{{bgClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; color: #F2F3F5; font-family: Inter, system-ui, sans-serif">
+
+  <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+    <main style="position: absolute; inset: 0; padding: 112px 16px 0; display: flex; flex-direction: column; gap: 12px">
+      <section style="display: flex; flex-direction: column; gap: 6px">
+        <h2 style="margin: 0 6px; font-size: 12px; font-weight: 600; color: #B4B9C0; text-transform: uppercase; letter-spacing: 0.06em">Changed by agents</h2>
+        <div class="mat" style="border-radius: 20px; overflow: hidden">
+          <button onClick="{{openCode}}" style="width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; border: 0; border-bottom: 1px solid rgba(255,255,255,.07); background: transparent; color: #F2F3F5; font: 400 15px Inter, system-ui, sans-serif; text-align: left">
+            <span style="width: 26px; height: 26px; border-radius: 7px; background: rgba(90,162,255,.2); color: #9CC8FF; font: 600 10px 'JetBrains Mono', monospace; display: flex; align-items: center; justify-content: center">TS</span>
+            <span style="flex: 1; display: flex; flex-direction: column"><span>checker.ts</span><span style="font-size: 12px; color: #A9AEB6">src · by Claude, 4m ago</span></span>
+            <span style="font: 600 12px 'JetBrains Mono', monospace; color: #FFC266">M</span>
+          </button>
+          <button onClick="{{openCode}}" style="width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: #F2F3F5; font: 400 15px Inter, system-ui, sans-serif; text-align: left">
+            <span style="width: 26px; height: 26px; border-radius: 7px; background: rgba(90,162,255,.2); color: #9CC8FF; font: 600 10px 'JetBrains Mono', monospace; display: flex; align-items: center; justify-content: center">TS</span>
+            <span style="flex: 1; display: flex; flex-direction: column"><span>checker.test.ts</span><span style="font-size: 12px; color: #A9AEB6">tests · by Claude, 3m ago</span></span>
+            <span style="font: 600 12px 'JetBrains Mono', monospace; color: #7BE3B6">A</span>
+          </button>
+        </div>
+      </section>
+
+      <section style="display: flex; flex-direction: column; gap: 6px">
+        <h2 style="margin: 0 6px; font-size: 12px; font-weight: 600; color: #B4B9C0; text-transform: uppercase; letter-spacing: 0.06em">upglance</h2>
+        <div class="mat" style="border-radius: 20px; overflow: hidden">
+          <sc-for list="{{tree}}" as="f" hint-placeholder-count="8">
+            <button onClick="{{f.open}}" style="width: 100%; display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 14px; border: 0; border-bottom: {{f.rule}}; background: transparent; color: #F2F3F5; font: 400 15px Inter, system-ui, sans-serif; text-align: left">
+              <sc-if value="{{f.dir}}" hint-placeholder-val="{{ false }}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="#5AA2FF" fill-opacity=".85" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2.2h8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>
+              </sc-if>
+              <sc-if value="{{f.file}}" hint-placeholder-val="{{ true }}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A9AEB6" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>
+              </sc-if>
+              <span style="flex: 1">{{f.name}}</span>
+              <span style="font-size: 12px; color: {{f.noteColor}}">{{f.note}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </section>
+    </main>
+  </sc-if>
+
+  <sc-if value="{{isMd}}" hint-placeholder-val="{{ false }}">
+    <main style="position: absolute; inset: 0; padding: 156px 16px 0; display: flex; flex-direction: column; gap: 10px">
+      <sc-if value="{{preview}}" hint-placeholder-val="{{ true }}">
+        <article class="mat" style="border-radius: 20px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.55; color: #D9DCE1">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 700; color: #F2F3F5">upglance</h1>
+          <p style="margin: 0">Uptime checks that retry before they page you. Runs as a Cloudflare Worker on a one-minute cron.</p>
+          <h2 style="margin: 6px 0 0; font-size: 18px; font-weight: 600; color: #F2F3F5">Install</h2>
+          <pre style="margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.4); font: 12px/1.6 'JetBrains Mono', monospace; color: #C3C7CD; overflow: hidden">npm install
+npx wrangler deploy</pre>
+          <h2 style="margin: 6px 0 0; font-size: 18px; font-weight: 600; color: #F2F3F5">Retries</h2>
+          <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
+            <li>4 tries with exponential backoff from 500 ms</li>
+            <li>A monitor is down only after the last try fails</li>
+            <li>Webhooks retry the same way</li>
+          </ul>
+        </article>
+      </sc-if>
+      <sc-if value="{{source}}" hint-placeholder-val="{{ false }}">
+        <pre class="mat" style="margin: 0; border-radius: 20px; padding: 14px 16px; font: 12px/1.7 'JetBrains Mono', monospace; color: #C3C7CD; white-space: pre-wrap"><span style="color: #9CC8FF"># upglance</span>
+
+Uptime checks that retry before they page you.
+Runs as a Cloudflare Worker on a one-minute cron.
+
+<span style="color: #9CC8FF">## Install</span>
+
+<span style="color: #7BE3B6">```sh</span>
+npm install
+npx wrangler deploy
+<span style="color: #7BE3B6">```</span>
+
+<span style="color: #9CC8FF">## Retries</span>
+
+<span style="color: #FFC266">-</span> 4 tries with exponential backoff from 500 ms
+<span style="color: #FFC266">-</span> A monitor is down only after the last try fails
+<span style="color: #FFC266">-</span> Webhooks retry the same way</pre>
+      </sc-if>
+    </main>
+  </sc-if>
+
+  <sc-if value="{{isCode}}" hint-placeholder-val="{{ false }}">
+    <main style="position: absolute; inset: 0; padding: 112px 16px 0">
+      <div class="mat" style="border-radius: 20px; padding: 10px 0; font: 12px/1.75 'JetBrains Mono', monospace; color: #C3C7CD">
+        <sc-for list="{{codeLines}}" as="l" hint-placeholder-count="18">
+          <div style="display: flex; background: {{l.bg}}">
+            <span style="width: 3px; flex-shrink: 0; background: {{l.bar}}"></span>
+            <span style="width: 34px; flex-shrink: 0; padding-right: 10px; text-align: right; color: #5E646D">{{l.n}}</span>
+            <span style="white-space: pre; overflow: hidden; color: {{l.color}}">{{l.text}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </main>
+  </sc-if>
+
+  <div aria-hidden="true" class="edge-top" style="position: absolute; left: 0; right: 0; top: 0; height: 150px; pointer-events: none"></div>
+  <div aria-hidden="true" class="edge-bottom" style="position: absolute; left: 0; right: 0; bottom: 0; height: 140px; pointer-events: none"></div>
+
+  <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+    <a href="GlassSpace.dc.html" class="glass" aria-label="Back to space" style="position: absolute; top: 54px; left: 16px; width: 44px; height: 44px; box-sizing: border-box; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </a>
+  </sc-if>
+  <sc-if value="{{isFile}}" hint-placeholder-val="{{ false }}">
+    <button onClick="{{back}}" class="glass" aria-label="Back to files" style="position: absolute; top: 54px; left: 16px; width: 44px; height: 44px; border-radius: 22px; color: #F2F3F5; display: flex; align-items: center; justify-content: center; padding: 0">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+  </sc-if>
+  <div style="position: absolute; top: 54px; left: 72px; right: 72px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px">
+    <span style="font-size: 15px; font-weight: 600">{{title}}</span>
+    <span style="font-size: 12px; color: #A9AEB6">{{subtitle}}</span>
+  </div>
+  <button class="glass" aria-label="Search files" style="position: absolute; top: 54px; right: 16px; width: 44px; height: 44px; border-radius: 22px; color: #F2F3F5; display: flex; align-items: center; justify-content: center; padding: 0">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+  </button>
+  <sc-if value="{{isMd}}" hint-placeholder-val="{{ false }}">
+    <div class="glass" style="position: absolute; top: 104px; left: 80px; right: 80px; height: 40px; box-sizing: border-box; padding: 3px; border-radius: 20px; display: flex; gap: 3px">
+      <button onClick="{{showPreview}}" style="flex: 1; border: 0; border-radius: 17px; background: {{previewBg}}; color: #F2F3F5; font: 600 13px Inter, system-ui, sans-serif">Preview</button>
+      <button onClick="{{showSource}}" style="flex: 1; border: 0; border-radius: 17px; background: {{sourceBg}}; color: #F2F3F5; font: 600 13px Inter, system-ui, sans-serif">Source</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isFile}}" hint-placeholder-val="{{ false }}">
+    <a href="GlassCompose.dc.html" class="glass" style="position: absolute; left: 50%; bottom: 32px; transform: translateX(-50%); height: 46px; box-sizing: border-box; padding: 0 18px; border-radius: 23px; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; white-space: nowrap">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Ask Claude about this file
+    </a>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"bg":{"editor":"enum","options":["aurora","ocean","ember","plain"],"default":"aurora"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { view: 'list', md: 'preview' };
+  }
+  renderVals() {
+    const v = this.state.view;
+    const go = (view) => () => this.setState({ view });
+    const entries = [
+      ['src', true, '2 changed', '#FFC266'], ['tests', true, '1 new', '#7BE3B6'], ['docs', true, '', '#A9AEB6'],
+      ['README.md', false, '2 KB', '#A9AEB6'], ['package.json', false, '1 KB', '#A9AEB6'], ['wrangler.toml', false, '312 B', '#A9AEB6'],
+      ['vite.config.ts', false, '640 B', '#A9AEB6'], ['.gitignore', false, '88 B', '#A9AEB6']
+    ];
+    const tree = entries.map(([name, dir, note, noteColor], i) => ({
+      name, dir, file: !dir, note, noteColor,
+      rule: i < entries.length - 1 ? '1px solid rgba(255,255,255,.07)' : '0',
+      open: name === 'README.md' ? go('md') : (name === 'src' ? go('code') : () => {})
+    }));
+    const K = '#C792EA', S = '#7BE3B6', N = '#C3C7CD', C = '#6B7280';
+    const src = [
+      [N, "import { retry } from './retry'", ''], [N, '', ''],
+      [K, 'export async function check(url: string) {', ''],
+      [N, '  const started = Date.now()', ''],
+      [N, '  const res = await retry(() => fetch(url),', 'add'],
+      [N, '    { tries: 4, baseMs: 500 })', 'add'],
+      [N, '  return {', ''], [N, '    up: res.ok,', ''], [N, '    status: res.status,', ''],
+      [N, '    ms: Date.now() - started,', ''],
+      [N, '    tries: res.tries,', 'add'], [N, '  }', ''], [N, '}', ''], [N, '', ''],
+      [C, '// webhook sender still calls fetch directly', ''],
+      [K, 'export async function notify(hook: string) {', ''],
+      [N, "  await fetch(hook, { method: 'POST' })", ''], [N, '}', '']
+    ];
+    const codeLines = src.map(([color, text, mark], i) => ({ n: i + 1, text: text || ' ', color,
+      bg: mark ? 'rgba(75,224,164,.10)' : 'transparent', bar: mark ? '#4BE0A4' : 'transparent' }));
+    const md = this.state.md;
+    return {
+      bgClass: 'bg-' + (this.props.bg ?? 'aurora'),
+      isList: v === 'list', isMd: v === 'md', isCode: v === 'code', isFile: v !== 'list',
+      preview: md === 'preview', source: md === 'source',
+      title: v === 'list' ? 'Files' : v === 'md' ? 'README.md' : 'checker.ts',
+      subtitle: v === 'list' ? 'upglance · main ↑2' : v === 'md' ? 'upglance' : 'src · 3 lines changed by Claude',
+      tree, codeLines,
+      previewBg: md === 'preview' ? 'rgba(255,255,255,.16)' : 'transparent',
+      sourceBg: md === 'source' ? 'rgba(255,255,255,.16)' : 'transparent',
+      showPreview: () => this.setState({ md: 'preview' }),
+      showSource: () => this.setState({ md: 'source' }),
+      openCode: go('code'),
+      back: go('list')
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Herdr mobile — changes, Liquid Glass</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+a:hover{opacity:.94}
+.glass{background:rgba(255,255,255,.09);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 32px rgba(0,0,0,.5)}
+.mat{background:rgba(24,27,34,.58);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%)}
+.edge-top{background:linear-gradient(to bottom,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to bottom,#000 45%,transparent);mask-image:linear-gradient(to bottom,#000 45%,transparent)}
+.edge-bottom{background:linear-gradient(to top,rgba(6,7,10,.7),rgba(6,7,10,0));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);-webkit-mask-image:linear-gradient(to top,#000 40%,transparent);mask-image:linear-gradient(to top,#000 40%,transparent)}
+.bg-aurora{background:radial-gradient(70% 42% at 8% 0%,rgba(70,120,235,.42),transparent 70%),radial-gradient(60% 40% at 100% 40%,rgba(160,85,230,.28),transparent 70%),radial-gradient(85% 45% at 25% 100%,rgba(20,170,150,.26),transparent 70%),#06070A}
+.bg-ocean{background:radial-gradient(75% 45% at 100% 0%,rgba(30,150,230,.42),transparent 70%),radial-gradient(80% 50% at 0% 70%,rgba(20,90,170,.36),transparent 70%),radial-gradient(70% 40% at 80% 100%,rgba(30,190,200,.22),transparent 70%),#04070C}
+.bg-ember{background:radial-gradient(70% 42% at 0% 0%,rgba(245,130,50,.34),transparent 70%),radial-gradient(60% 40% at 100% 45%,rgba(215,60,120,.26),transparent 70%),radial-gradient(85% 45% at 40% 100%,rgba(120,60,210,.24),transparent 70%),#0A0607}
+.bg-plain{background:linear-gradient(to bottom,#14161B,#08090C 40%)}
+</style>
+</helmet>
+<div class="{{bgClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; color: #F2F3F5; font-family: Inter, system-ui, sans-serif">
+  <main style="position: absolute; inset: 0; padding: 158px 16px 0; display: flex; flex-direction: column; gap: 8px">
+    <p style="margin: 0 6px 2px; font-size: 13px; color: #B4B9C0">{{summary}}</p>
+    <sc-for list="{{files}}" as="f" hint-placeholder-count="3">
+      <div class="mat" style="border-radius: 20px; overflow: hidden">
+        <button onClick="{{f.toggle}}" aria-expanded="{{f.openStr}}" style="width: 100%; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border: 0; background: transparent; color: #F2F3F5; font: 400 15px Inter, system-ui, sans-serif; text-align: left">
+          <span style="width: 22px; height: 22px; flex-shrink: 0; border-radius: 6px; background: {{f.badgeBg}}; color: {{f.badgeFg}}; font: 600 11px 'JetBrains Mono', monospace; display: flex; align-items: center; justify-content: center">{{f.status}}</span>
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.name}}</span>
+            <span style="font-size: 12px; color: #A9AEB6">{{f.dir}}</span>
+          </span>
+          <span style="font: 500 12px 'JetBrains Mono', monospace; color: #7BE3B6">{{f.add}}</span>
+          <span style="font: 500 12px 'JetBrains Mono', monospace; color: #FDA4A4">{{f.del}}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#A9AEB6" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="transform: {{f.chev}}"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+        <sc-if value="{{f.open}}" hint-placeholder-val="{{ false }}">
+          <div style="border-top: 1px solid rgba(255,255,255,.07); padding: 6px 0 8px; font: 11.5px/1.7 'JetBrains Mono', monospace">
+            <sc-for list="{{f.lines}}" as="l" hint-placeholder-count="8">
+              <div style="display: flex; background: {{l.bg}}; color: {{l.color}}">
+                <span style="width: 18px; flex-shrink: 0; text-align: center; opacity: .8">{{l.sign}}</span>
+                <span style="white-space: pre; overflow: hidden; padding-right: 10px">{{l.text}}</span>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+      </div>
+    </sc-for>
+  </main>
+
+  <div aria-hidden="true" class="edge-top" style="position: absolute; left: 0; right: 0; top: 0; height: 160px; pointer-events: none"></div>
+  <div aria-hidden="true" class="edge-bottom" style="position: absolute; left: 0; right: 0; bottom: 0; height: 140px; pointer-events: none"></div>
+
+  <a href="GlassSpace.dc.html" class="glass" aria-label="Back to space" style="position: absolute; top: 54px; left: 16px; width: 44px; height: 44px; box-sizing: border-box; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </a>
+  <div style="position: absolute; top: 54px; left: 72px; right: 72px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px">
+    <span style="font-size: 15px; font-weight: 600">Changes</span>
+    <span style="font-size: 12px; color: #A9AEB6">upglance · main ↑2</span>
+  </div>
+  <a href="GlassFiles.dc.html" class="glass" aria-label="Browse files" style="position: absolute; top: 54px; right: 16px; width: 44px; height: 44px; box-sizing: border-box; border-radius: 22px; display: flex; align-items: center; justify-content: center">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2.2h8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>
+  </a>
+  <div class="glass" style="position: absolute; top: 104px; left: 16px; right: 16px; height: 42px; box-sizing: border-box; padding: 3px; border-radius: 21px; display: flex; gap: 3px">
+    <button onClick="{{pickWork}}" style="flex: 1; border: 0; border-radius: 18px; background: {{workBg}}; color: #F2F3F5; font: 600 13px Inter, system-ui, sans-serif">Not committed · 3</button>
+    <button onClick="{{pickBranch}}" style="flex: 1; border: 0; border-radius: 18px; background: {{branchBg}}; color: #F2F3F5; font: 600 13px Inter, system-ui, sans-serif">Branch vs main · 5</button>
+  </div>
+
+  <a href="GlassCompose.dc.html" class="glass" style="position: absolute; left: 50%; bottom: 32px; transform: translateX(-50%); height: 46px; box-sizing: border-box; padding: 0 18px; border-radius: 23px; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; white-space: nowrap">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Ask Claude to review
+  </a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"bg":{"editor":"enum","options":["aurora","ocean","ember","plain"],"default":"aurora"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { scope: 'work', open: 'src/checker.ts' };
+  }
+  renderVals() {
+    const s = this.state;
+    const H = (t) => ({ sign: '', text: t, color: '#9CC8FF', bg: 'rgba(90,162,255,.08)' });
+    const A = (t) => ({ sign: '+', text: t, color: '#BFF2D9', bg: 'rgba(75,224,164,.12)' });
+    const D = (t) => ({ sign: '−', text: t, color: '#FFD0D0', bg: 'rgba(253,164,164,.12)' });
+    const X = (t) => ({ sign: '', text: t, color: '#A9AEB6', bg: 'transparent' });
+    const all = [
+      { path: 'src/checker.ts', status: 'M', add: '+6', del: '−2', scope: 'both', lines: [
+        H('@@ -3,8 +3,12 @@ export async function check'), X('  const started = Date.now()'),
+        D('  const res = await fetch(url)'), A('  const res = await retry(() => fetch(url),'), A('    { tries: 4, baseMs: 500 })'),
+        X('  return {'), X('    up: res.ok,'), A('    tries: res.tries,'), X('  }') ] },
+      { path: 'tests/checker.test.ts', status: 'A', add: '+24', del: '', scope: 'both', lines: [
+        H('@@ -0,0 +1,24 @@'), A("import { check } from '../src/checker'"), A(''), A("it('retries 4 times', async () => {"), A('  vi.useFakeTimers()'), A('  …') ] },
+      { path: 'src/retry.ts', status: 'M', add: '+1', del: '−6', scope: 'both', lines: [
+        H('@@ -9,9 +9,4 @@ export async function retry'), D('  let delay = baseMs'), D('  delay *= 2'), A('  const delay = baseMs * 2 ** attempt') ] },
+      { path: 'README.md', status: 'M', add: '+5', del: '', scope: 'branch', lines: [ H('@@ -12,0 +12,5 @@'), A('## Retries'), A(''), A('- 4 tries with exponential backoff') ] },
+      { path: 'wrangler.toml', status: 'M', add: '+1', del: '−1', scope: 'branch', lines: [ H('@@ -4 +4 @@'), D('crons = ["*/5 * * * *"]'), A('crons = ["* * * * *"]') ] }
+    ];
+    const list = all.filter((f) => s.scope === 'branch' || f.scope === 'both');
+    const badge = { M: ['rgba(255,194,102,.18)', '#FFC266'], A: ['rgba(75,224,164,.18)', '#7BE3B6'] };
+    const files = list.map((f) => {
+      const open = s.open === f.path;
+      const i = f.path.lastIndexOf('/');
+      return { name: i < 0 ? f.path : f.path.slice(i + 1), dir: i < 0 ? 'project root' : f.path.slice(0, i),
+        status: f.status, add: f.add, del: f.del, lines: f.lines, open, openStr: open ? 'true' : 'false',
+        chev: open ? 'rotate(90deg)' : 'none', badgeBg: badge[f.status][0], badgeFg: badge[f.status][1],
+        toggle: () => this.setState({ open: open ? null : f.path }) };
+    });
+    const work = s.scope === 'work';
+    return {
+      bgClass: 'bg-' + (this.props.bg ?? 'aurora'),
+      files,
+      summary: work ? '3 files · +31 −8 · last edit 3m ago by Claude' : '5 files · +37 −9 · 2 commits ahead of main',
+      workBg: work ? 'rgba(255,255,255,.16)' : 'transparent',
+      branchBg: work ? 'transparent' : 'rgba(255,255,255,.16)',
+      pickWork: () => this.setState({ scope: 'work' }),
+      pickBranch: () => this.setState({ scope: 'branch' })
+    };
+  }
+}
+</script>
+</body>
+</html>

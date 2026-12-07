@@ -1,0 +1,245 @@
+{
+ "v": 3,
+ "attachments": {},
+ "boards": {
+  "Approve.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 28,
+   "title": "Needs you: approve",
+   "w": 390,
+   "x": 940,
+   "y": 0,
+   "page": "flat"
+  },
+  "Chat.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 28,
+   "title": "Agent chat + status line",
+   "w": 390,
+   "x": 470,
+   "y": 0,
+   "page": "flat"
+  },
+  "Compose.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 28,
+   "title": "Compose: photo + voice",
+   "w": 390,
+   "x": 1410,
+   "y": 0,
+   "page": "flat"
+  },
+  "Main.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 28,
+   "title": "Agents (home)",
+   "w": 390,
+   "x": 0,
+   "y": 0,
+   "page": "flat"
+  },
+  "Spaces.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 28,
+   "title": "Spaces + pane maps",
+   "w": 390,
+   "x": 1880,
+   "y": 0,
+   "page": "flat"
+  },
+  "Space.dc.html": {
+   "h": 844,
+   "is_interactive": true,
+   "radius": 28,
+   "title": "One space: tabs + panes",
+   "w": 390,
+   "x": 2350,
+   "y": 0,
+   "page": "flat"
+  },
+  "Settings.dc.html": {
+   "h": 1880,
+   "is_interactive": true,
+   "radius": 28,
+   "title": "Settings (full scroll)",
+   "w": 390,
+   "x": 2820,
+   "y": 0,
+   "page": "flat"
+  },
+  "GlassAgents.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 0,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Agents",
+   "page": "glass"
+  },
+  "GlassChat.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 470,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Agent chat",
+   "page": "glass"
+  },
+  "GlassApprove.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 940,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Needs you: glass sheet",
+   "page": "glass"
+  },
+  "GlassSpace.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 1410,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "One space: glass tabs",
+   "page": "glass"
+  },
+  "GlassCompose.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 1880,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Compose: glass",
+   "page": "glass"
+  },
+  "GlassSpaces.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 2350,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Spaces: glass",
+   "page": "glass"
+  },
+  "GlassSettings.dc.html": {
+   "h": 1740,
+   "w": 390,
+   "x": 2820,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Settings: glass + background picker",
+   "page": "glass"
+  },
+  "GlassFiles.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 3290,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Files: browse + read",
+   "page": "glass"
+  },
+  "GlassChanges.dc.html": {
+   "h": 844,
+   "w": 390,
+   "x": 3760,
+   "y": 0,
+   "radius": 55,
+   "is_interactive": true,
+   "title": "Changes: git diff",
+   "page": "glass"
+  }
+ },
+ "createdOnFiles": {
+  "at": "2026-12-07T05:30:00Z",
+  "v": 1
+ },
+ "designSystems": [],
+ "launch": {
+  "view": "canvas"
+ },
+ "noteOrder": [
+  "title",
+  "how",
+  "gtitle",
+  "gwhy"
+ ],
+ "notes": {
+  "how": {
+   "fill": "gray",
+   "text": "How it works\n\nStatus dots come from Herdr's live event feed (working, needs you, done).\n\nThe chat comes from Claude Code's own session file, so no terminal text is parsed.\n\nReplies, photos and dictated text are sent to the agent by Herdr. Approve buttons press the matching key.\n\nNo terminal view anywhere. Shell panes (dev server, tests) show their command, state and last line only.\n\nStatus line: a small wrapper around your statusLine command saves what Claude Code reports, and the app draws it.\n\nSpaces, tabs and splits come from the same layout the desktop app uses.",
+   "w": 300,
+   "x": 3290,
+   "y": 0,
+   "page": "flat"
+  },
+  "title": {
+   "kind": "title1",
+   "maxW": 3210,
+   "text": "Herdr mobile: chats, not terminals",
+   "w": 240,
+   "x": 0,
+   "y": -300,
+   "page": "flat"
+  },
+  "gtitle": {
+   "kind": "title1",
+   "text": "Liquid Glass",
+   "x": 0,
+   "y": -300,
+   "maxW": 1800,
+   "page": "glass"
+  },
+  "gwhy": {
+   "x": 4230,
+   "y": 0,
+   "w": 300,
+   "fill": "blue",
+   "size": "s",
+   "page": "glass",
+   "text": "Liquid Glass, Apple's way\n\nGlass only on the floating control layer: tab bar, search button, top buttons, composer, the approval sheet.\n\nContent (cards, chat) stays solid and scrolls under the glass, which blurs and tints it.\n\nTab bar floats as a capsule, search sits in its own circle beside it.\n\nCorners are concentric with the phone's corners.\n\nBackground is the user's choice (Aurora, Ocean, Ember, Plain) in Settings \u203a Appearance. Every glass artboard also has a bg Tweak to preview it."
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Chat.dc.html",
+  "Approve.dc.html",
+  "Compose.dc.html",
+  "Spaces.dc.html",
+  "Space.dc.html",
+  "Settings.dc.html",
+  "GlassAgents.dc.html",
+  "GlassChat.dc.html",
+  "GlassApprove.dc.html",
+  "GlassSpace.dc.html",
+  "GlassCompose.dc.html",
+  "GlassSpaces.dc.html",
+  "GlassSettings.dc.html",
+  "GlassFiles.dc.html",
+  "GlassChanges.dc.html"
+ ],
+ "pages": [
+  {
+   "id": "flat",
+   "name": "Flat"
+  },
+  {
+   "id": "glass",
+   "name": "Liquid Glass"
+  }
+ ],
+ "title": "Herdr mobile \u2014 chat-first mockup"
+}
