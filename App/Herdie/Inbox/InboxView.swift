@@ -4,12 +4,12 @@ import HerdieCore
 /// Agents by what needs you: Needs you, Working, Done (unseen), Idle (three, then "Show N more").
 struct InboxView: View {
     @Environment(AppModel.self) private var model
-    @State private var query = ""
+    @State private var inbox = InboxModel()
     @State private var showAllIdle = false
 
     var body: some View {
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let sections = Inbox.sections(terminals: model.store.terminals, layout: model.store.layout, query: query)
+        let searching = !inbox.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let sections = inbox.sections
         let idle = Inbox.idleRows(sections.idle, expanded: showAllIdle, searching: searching)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -27,7 +27,7 @@ struct InboxView: View {
                 }
                 if sections.isEmpty {
                     if model.connectionState == .connected {
-                        Text(searching ? "No terminal matches “\(query)”." : "No Claude agents running in Herdr.")
+                        Text(searching ? "No terminal matches “\(inbox.query)”." : "No Claude agents running in Herdr.")
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     } else if case .failed = model.connectionState {
                     } else if model.connectionState != .connecting {
@@ -45,8 +45,9 @@ struct InboxView: View {
                 Task { await model.restartConnection() }
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Jump to a terminal…")
+        .searchable(text: $inbox.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Jump to a terminal…")
         .navigationTitle("Inbox")
+        .task { await inbox.run(store: model.store) }
         // Inline, always: the always-visible search drawer lays the title out inline, and `.automatic` flipped
         // it to large once scrolled. Search stays in view.
         .navigationBarTitleDisplayMode(.inline)

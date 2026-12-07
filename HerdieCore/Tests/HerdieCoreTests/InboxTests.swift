@@ -108,3 +108,20 @@ struct InboxTests {
         #expect(Inbox.cwdName("/Users/x/proj") == "proj")
     }
 }
+
+private func titled(_ title: String, msg: String) throws -> Terminal {
+    try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"title":"\#(title)","status":{"state":"working","app":"claude-code","msg":"\#(msg)"},"foreground":{"pid":1,"argv":["claude"]}}"#).decode(Terminal.self)
+}
+
+@Test func inputsIgnoreProgressMessagesOfTitledAgents() throws {
+    let a = Inbox.inputs(terminals: [try titled("Fix bug", msg: "Reading a.swift")], layout: .empty)
+    let b = Inbox.inputs(terminals: [try titled("Fix bug", msg: "Editing b.swift")], layout: .empty)
+    #expect(a == b)
+}
+
+@Test func inputsKeepTheMessageWhenItIsTheRowTitle() throws {
+    let a = Inbox.inputs(terminals: [try titled("", msg: "Reading a.swift")], layout: .empty)
+    let b = Inbox.inputs(terminals: [try titled("", msg: "Editing b.swift")], layout: .empty)
+    #expect(a != b)
+    #expect(Inbox.sections(a).working.first?.title == "Reading a.swift")
+}
