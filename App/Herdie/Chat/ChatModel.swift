@@ -100,6 +100,8 @@ final class ChatModel {
     private(set) var focusTick = 0
     /// A queue action may have left text in the Mac's input: sends read it first and wait while it holds text.
     @ObservationIgnored private var macInputSuspect = false
+    /// Set once the running queue action has sent Up: from then on a failure may leave text in the Mac's input.
+    @ObservationIgnored private var upSent = false
     /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
     /// `isBlocked`, `isWorking`, `title` or `previewCwd` don't re-render on every Herdr event (they never read the store).
     private(set) var agent: ChatAgentState
@@ -827,7 +829,14 @@ final class ChatModel {
         syncAgent()
         guard !isBlocked else { return false }
         let now = try await c.status(terminalID)
-        return !now.isBlocked && now == read.live
+        return now.canPress(since: read.live)
+    }
+
+    /// A queue action failed after Up: what it pulled may be in the Mac's input, or still queued. The bubbles stay
+    /// (a delivered one resolves from its record) without buttons, and sends wait for an empty input.
+    private func failedAfterUp() {
+        for i in pending.indices { pending[i].queued = false }
+        flagMacInput()
     }
 
     /// What may be in the Mac's input now: say so, and hold sends until a read shows it empty.
@@ -858,6 +867,7 @@ final class ChatModel {
         }
         if QueueEdit.queuedOnMacToo(screen: before.screen, phoneQueued: entries.count) { error = "Queued on the Mac too."; return .handled }
         guard try await mayPress(after: before, c) else { error = "Claude's status changed."; return .handled }
+        upSent = true                                           // before the call: it may land and still throw
         try await c.keys(terminalID, ["up"])
         // hc presses after ~3 s of quiet: read until the input fills.
         var after: QueueRead?
@@ -916,14 +926,15 @@ final class ChatModel {
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
+        upSent = false
         defer { isQueueActionBusy = false }
         do {
             guard case .withdrawn(let entries, let cleared) = try await withdraw(c, action: "Couldn't edit.") else { return }
             restoreToDraft(entries)
             if !cleared { flagMacInput() }
-        } catch is CancellationError {
         } catch {
-            self.error = (error as? ActionError)?.message ?? "Couldn't edit."
+            if upSent { failedAfterUp() }
+            else if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't edit." }
         }
     }
 
@@ -934,6 +945,7 @@ final class ChatModel {
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
+        upSent = false
         defer { isQueueActionBusy = false }
         var withdrawn: [Pending] = []
         do {
@@ -965,12 +977,12 @@ final class ChatModel {
                 return
             }
             await deliver(text: text, files: files, mayQueue: false, merging: true)
-        } catch is CancellationError {
-            if !withdrawn.isEmpty { restoreToDraft(withdrawn) }
         } catch {
-            // Withdrawn but not sent: keep the words.
+            // Withdrawn but not sent: keep the words. Before that, Up's text may be in the Mac's input.
             if !withdrawn.isEmpty { restoreToDraft(withdrawn) }
-            self.error = (error as? ActionError)?.message ?? "Couldn't send now."
+            if upSent, withdrawn.isEmpty { failedAfterUp() }
+            else if upSent { flagMacInput() }
+            else if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't send now." }
         }
     }
 

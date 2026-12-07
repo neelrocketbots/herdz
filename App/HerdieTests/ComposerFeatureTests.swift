@@ -885,3 +885,45 @@ private func userLine(_ uuid: String, _ text: String) -> String {
     #expect(SendStopButton.mode(sending: false, draft: "", working: false, hasSuggestion: true) == .send)
     #expect(SendStopButton.mode(sending: false, draft: "", working: false) == .idle)
 }
+
+/// `terminal.get` without a state or a `status_ms` can't tell a change: nothing is pressed.
+@MainActor @Test func anIncompleteLiveStatusPressesNothing() async throws {
+    for live in [LiveStatus(state: nil, statusMs: 1), LiveStatus(state: "working", statusMs: nil)] {
+        let mac = FakeMac([queueScreen()])
+        mac.live.withLock { $0 = live }
+        let model = try composerModel(mac: mac, working: true)
+        model.draft = "q"
+        await model.send()
+        await model.editQueued()
+        await model.sendQueuedNow()
+        #expect(mac.keys.withLock { $0 }.isEmpty)
+        #expect(model.error == "Claude's status changed.")
+    }
+}
+
+/// Up went, then a read failed: the text may be in the Mac's input. Say so, hide the buttons, hold sends.
+@MainActor @Test func aFailureAfterUpFlagsTheMacInput() async throws {
+    for failing in ["status", "pause"] {
+        let sent = Mutex<[String]>([])
+        let mac = FakeMac([queueScreen(), claudeScreen("q")])
+        let upDone = Mutex(false)
+        mac.onKeys.withLock { $0 = { keys in if keys == ["up"] { upDone.withLock { $0 = true } } } }
+        var deps = mac.deps()
+        if failing == "status" {
+            deps.status = { _ in if upDone.withLock({ $0 }) { throw ActionError.offline }; return LiveStatus(state: "working", statusMs: 1) }
+        } else {
+            deps.pause = { _ in if upDone.withLock({ $0 }) { throw ActionError.offline } }
+        }
+        let model = try composerModel(composer: deps, screen: mac.screen, working: true, send: { _, t in sent.withLock { $0.append(t) } })
+        model.draft = "q"
+        await model.send()
+        if failing == "status" { await model.editQueued() } else { await model.sendQueuedNow() }
+        #expect(mac.keys.withLock { $0 } == [["up"]])
+        #expect(model.error == "Check the Mac's input.")
+        #expect(model.pendingItems.allSatisfy { !$0.queued })
+        model.draft = "next"
+        await model.send()
+        #expect(model.error == "Mac input in use.")
+        #expect(sent.withLock { $0 } == ["q"])
+    }
+}

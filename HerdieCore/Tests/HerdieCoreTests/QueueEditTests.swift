@@ -53,3 +53,14 @@ private let queuedLine = "  ⎿  Queued · ctrl+enter to send now"
     #expect(!LiveStatus(state: "working", statusMs: 1).isBlocked)
     #expect(TerminalCalls.get("t9") == RPCCall("terminal.get", ["terminal": .string("t9")]))
 }
+
+/// A key goes only while `terminal.get` still says what it said at the read, and says it in full.
+@Test func pressableOnlyWithAKnownUnchangedUnblockedStatus() {
+    let read = LiveStatus(state: "working", statusMs: 7)
+    #expect(read.canPress(since: read))
+    #expect(!LiveStatus(state: "working", statusMs: 8).canPress(since: read))
+    #expect(!LiveStatus(state: "blocked", statusMs: 7).canPress(since: LiveStatus(state: "blocked", statusMs: 7)))
+    #expect(!LiveStatus(state: nil, statusMs: 7).canPress(since: LiveStatus(state: nil, statusMs: 7)))
+    #expect(!LiveStatus(state: "working", statusMs: nil).canPress(since: LiveStatus(state: "working", statusMs: nil)))
+    #expect(!LiveStatus(terminal: .object([:])).canPress(since: LiveStatus(terminal: .object([:]))))
+}

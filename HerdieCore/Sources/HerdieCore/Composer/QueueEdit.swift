@@ -72,4 +72,12 @@ public struct LiveStatus: Equatable, Sendable {
         statusMs = t["status_ms"]?.int64Value.flatMap { $0 >= 0 ? UInt64($0) : nil }
     }
     public var isBlocked: Bool { state.map { AgentStatus(state: $0).phase == .blocked } ?? false }
+    /// Both parts present: without them a change can't be told.
+    public var isKnown: Bool { state != nil && statusMs != nil }
+
+    /// This (a fresh `terminal.get` right before a key) allows the key after a read that saw `read`: both known,
+    /// not blocked, and unchanged (state and `status_ms`).
+    public func canPress(since read: LiveStatus) -> Bool {
+        isKnown && read.isKnown && !isBlocked && self == read
+    }
 }
