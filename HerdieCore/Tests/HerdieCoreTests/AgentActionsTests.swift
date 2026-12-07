@@ -103,10 +103,10 @@ private let planPrompt = """
 }
 
 @Test func optionsAreTheLastNumberedBlockWithTheCursor() {
-    #expect(PromptOptions.parse(planPrompt).map(\.label) == ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"])
-    #expect(PromptOptions.allowOnceKey(bashPrompt) == "1")
-    #expect(PromptOptions.parse("1. Yes\n2. No\n").isEmpty)   // no cursor: markdown, not a prompt
-    #expect(PromptOptions.allowOnceKey(" ❯ 1. Yes, and tell Claude what to do next\n   2. No\n") == nil)
+    #expect(PromptScreen.parse(planPrompt).rows.map(\.label) == ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"])
+    #expect(PromptScreen.allowOnceKey(bashPrompt) == "1")
+    #expect(PromptScreen.parse("1. Yes\n2. No\n").rows.isEmpty)   // no cursor: markdown, not a prompt
+    #expect(PromptScreen.allowOnceKey(" ❯ 1. Yes, and tell Claude what to do next\n   2. No\n") == nil)
 }
 
 /// The fake terminal.get sends no `status_ms` or `msg` unless asked.

@@ -70,9 +70,9 @@ public struct ApprovalTarget: Equatable, Sendable {
                   let colon = msg.firstIndex(of: ":") else { return nil }
             let tool = msg[msg.index(msg.startIndex, offsetBy: 8)..<colon].trimmingCharacters(in: .whitespaces)
             guard !tool.isEmpty, !tool.contains(where: \.isWhitespace) else { return nil }
-            var detail = Self.normalise(String(msg[msg.index(after: colon)...]))
+            var detail = ScreenText.collapseWhitespace(String(msg[msg.index(after: colon)...]))
             for suffix in ["…", "..."] where detail.hasSuffix(suffix) {
-                detail = Self.normalise(String(detail.dropLast(suffix.count)))
+                detail = ScreenText.collapseWhitespace(String(detail.dropLast(suffix.count)))
                 break
             }
             self.tool = tool; self.detail = detail
@@ -85,7 +85,7 @@ public struct ApprovalTarget: Equatable, Sendable {
             // A known tool without its primary input can't match; another tool with no string input can't be ruled out.
             guard !inputs.isEmpty else { return Self.primaryKeys[call.name] == nil }
             return inputs.contains { input in
-                let normalised = Self.normalise(input)
+                let normalised = ScreenText.collapseWhitespace(input)
                 return normalised == detail || normalised.hasPrefix(detail)
             }
         }
@@ -105,11 +105,6 @@ public struct ApprovalTarget: Equatable, Sendable {
             if let key = primaryKeys[call.name] { return call.input[key]?.stringValue.map { [$0] } ?? [] }
             guard let object = call.input.objectValue else { return [] }
             return object.keys.sorted().compactMap { object[$0]?.stringValue }
-        }
-
-        /// Runs of whitespace (newlines included) become one space; ends trimmed.
-        static func normalise(_ s: String) -> String {
-            s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
     }
 }

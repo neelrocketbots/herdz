@@ -93,7 +93,7 @@ public struct AgentActions: Sendable {
             // prompt it switches the session to auto mode).
             let screen: String
             do { screen = try await TerminalFooter.read(terminal: terminal, client: client) } catch { throw ActionError.from(error) }
-            guard let key = PromptOptions.allowOnceKey(screen) else { throw ActionError.other(Self.answerInTerminal) }
+            guard let key = PromptScreen.allowOnceKey(screen) else { throw ActionError.other(Self.answerInTerminal) }
             keys = [key]
         }
         do {
