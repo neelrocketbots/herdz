@@ -14,9 +14,17 @@ public struct SSHTarget: Codable, Sendable, Equatable {
 
 /// One SSH session; each openChannel() is a new exec channel running `hc connect`.
 public final class SSHHCOpener: HCChannelOpener, @unchecked Sendable {
-    /// Login shell so ~/.local/bin is on PATH; falls back to the default install path.
-    public static let hcCommand =
-        #"exec "$SHELL" -lc 'if command -v hc >/dev/null 2>&1; then exec hc connect; else exec "$HOME/.local/bin/hc" connect; fi'"#
+    /// POSIX, run under /bin/sh (the login shell may be fish). Asks the login shell where hc is, so a
+    /// PATH set in the user's profile counts; falls back to the default install path. Exits 127 when
+    /// neither exists (macOS sh's `exec` of a missing file exits 126), which maps to "Herdr not found on Mac.".
+    /// `tail` drops anything a profile prints before the path.
+    static let hcScript = """
+        hc=$("$SHELL" -lc 'command -v hc' 2>/dev/null | tail -n 1); \
+        case "$hc" in /*) ;; *) hc="$HOME/.local/bin/hc" ;; esac; \
+        [ -x "$hc" ] || { echo "hc: not found" >&2; exit 127; }; \
+        exec "$hc" connect
+        """
+    public static let hcCommand = ShellQuote.sh(hcScript)
 
     private let client: SSHClient
 
