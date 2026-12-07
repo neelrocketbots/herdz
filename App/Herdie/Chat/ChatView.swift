@@ -192,6 +192,8 @@ struct ChatView: View {
         }
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
+        // No band behind the title: a top inset (the connection banner) otherwise turns the bar's edge hard.
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .safeAreaInset(edge: .top) {
             ConnectionBanner(notice: ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true)) {
                 Task { await app.restartConnection() }
