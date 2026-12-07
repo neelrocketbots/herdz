@@ -79,7 +79,7 @@ public struct ApprovalTarget: Equatable, Sendable {
         }
 
         func matches(_ call: ToolCall) -> Bool {
-            guard call.name == tool else { return false }
+            guard call.name == tool || Self.shownAs[tool]?.contains(call.name) == true else { return false }
             guard !detail.isEmpty else { return true }
             let inputs = Self.candidateInputs(call)
             // A known tool without its primary input can't match; another tool with no string input can't be ruled out.
@@ -90,7 +90,11 @@ public struct ApprovalTarget: Equatable, Sendable {
             }
         }
 
+        /// Claude Code's prompt shows some tools under another name (plan 4 spike, claude 2.1.337).
+        static let shownAs: [String: Set<String>] = ["Update": ["Edit", "MultiEdit"], "Fetch": ["WebFetch"]]
+
         static let primaryKeys: [String: String] = [
+            "MultiEdit": "file_path",
             "Bash": "command", "Read": "file_path", "Edit": "file_path", "Write": "file_path",
             "WebFetch": "url", "Grep": "pattern", "Glob": "pattern", "WebSearch": "query",
         ]
