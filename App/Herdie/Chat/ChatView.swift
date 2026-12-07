@@ -279,7 +279,7 @@ struct ChatView: View {
             }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
-        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent, claimAutoPresent() { showApprove = true } } }
+        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, !otherSheetOpen, typingAllowsPresent, claimAutoPresent() { showApprove = true } } }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
         // Edit put the queued text in the draft: carry on typing.
         .onChange(of: model.focusTick) { _, _ in composerFocused = true }
