@@ -26,7 +26,14 @@ let package = Package(
             ]
         ),
         .testTarget(name: "HerdleCoreTests", dependencies: ["HerdleCore"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "HerdleSSHTests", dependencies: ["HerdleSSH"]),
+        .testTarget(
+            name: "HerdleSSHTests",
+            dependencies: [
+                "HerdleSSH",
+                .product(name: "Citadel", package: "Citadel"),
+                .product(name: "NIOCore", package: "swift-nio"),
+            ]
+        ),
         .testTarget(name: "HerdleIntegrationTests", dependencies: ["HerdleCore"]),
     ]
 )
