@@ -1,0 +1,15 @@
+---
+import { SITE } from '../../config';
+import { features } from '../../data/features';
+import ChangesScreen from '../screens/ChangesScreen.astro';
+import Phone from '../ui/Phone.astro';
+import FeatureSection from './FeatureSection.astro';
+---
+
+<FeatureSection feature={features.changes} reverse>
+  <Phone
+    label={`${SITE.name}'s Changes screen for tidepool on main: three uncommitted files, checker.ts expanded with its diff, a commit message, and Discard, Commit and Open PR buttons.`}
+  >
+    <ChangesScreen />
+  </Phone>
+</FeatureSection>

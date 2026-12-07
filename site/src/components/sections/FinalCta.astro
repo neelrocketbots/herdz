@@ -1,0 +1,54 @@
+---
+import { SITE } from '../../config';
+import Button from '../ui/Button.astro';
+import Container from '../ui/Container.astro';
+import SectionHeading from '../ui/SectionHeading.astro';
+---
+
+<section class="final" aria-labelledby="final-title">
+  <div class="glow" aria-hidden="true"></div>
+  <Container>
+    <SectionHeading
+      id="final-title"
+      align="center"
+      size="xl"
+      title="Step away."
+      titleMuted="Stay in the loop."
+      lede={`${SITE.name} is in development. Join the TestFlight list and hear when the beta opens.`}
+    />
+    <div class="cta">
+      <Button href={SITE.links.testflight} size="lg">Join the TestFlight</Button>
+    </div>
+    <p class="fine">TestFlight soon · iPhone only · Claude Code agents in Herdr</p>
+  </Container>
+</section>
+
+<style>
+  .final {
+    position: relative;
+    overflow: clip;
+    padding: clamp(5rem, 2rem + 10vw, 10rem) 0;
+    border-top: 1px solid var(--c-line);
+  }
+  .glow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(34% 60% at 50% 105%, rgba(245, 165, 36, 0.2), transparent 70%),
+      radial-gradient(55% 55% at 50% 115%, rgba(47, 107, 216, 0.22), transparent 70%);
+  }
+  .cta {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    margin-top: var(--space-6);
+  }
+  .fine {
+    position: relative;
+    margin-top: var(--space-4);
+    text-align: center;
+    font-size: var(--step--1);
+    color: var(--c-ink-3);
+  }
+</style>

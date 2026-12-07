@@ -1,0 +1,67 @@
+---
+import { SITE } from '../../config';
+import { trustPoints } from '../../data/connection';
+import Container from '../ui/Container.astro';
+import GlassCard from '../ui/GlassCard.astro';
+import SectionHeading from '../ui/SectionHeading.astro';
+import ConnectDiagram from './ConnectDiagram.astro';
+---
+
+<section class="connection" id="connection" aria-labelledby="connection-title">
+  <Container>
+    <SectionHeading
+      id="connection-title"
+      eyebrow="How it connects"
+      accent="green"
+      align="center"
+      title="Your phone. Your Mac. Nothing in between."
+      lede={`${SITE.name} talks to Herdr’s own command-line client over SSH. Your tailnet carries the connection, so it works from anywhere without opening a port to the internet.`}
+    />
+    <ConnectDiagram />
+    <ul class="grid">
+      {
+        trustPoints.map((t) => (
+          <GlassCard as="li">
+            <h3>{t.title}</h3>
+            <p>{t.body}</p>
+          </GlassCard>
+        ))
+      }
+    </ul>
+  </Container>
+</section>
+
+<style>
+  .connection {
+    padding: var(--space-section) 0;
+    border-top: 1px solid var(--c-line);
+  }
+  .grid {
+    list-style: none;
+    padding: 0;
+    margin-top: var(--space-8);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-4);
+  }
+  h3 {
+    font-size: 19px;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+  }
+  p {
+    margin-top: var(--space-2);
+    font-size: 15.5px;
+    color: var(--c-ink-3);
+  }
+  @media (max-width: 1020px) {
+    .grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (max-width: 560px) {
+    .grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

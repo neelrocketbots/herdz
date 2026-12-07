@@ -1,0 +1,130 @@
+---
+import type { Feature } from '../../data/features';
+import Container from '../ui/Container.astro';
+import Icon from '../ui/Icon.astro';
+import SectionHeading from '../ui/SectionHeading.astro';
+
+/** Two-column feature: copy from data on one side, a visual (slot) on the other. */
+interface Props {
+  feature: Feature;
+  /** Put the visual on the left at wide widths. */
+  reverse?: boolean;
+  sectionId?: string;
+}
+
+const { feature, reverse = false, sectionId } = Astro.props;
+const headingId = `${feature.id}-title`;
+---
+
+<section class="feature" id={sectionId} aria-labelledby={headingId}>
+  <Container class:list={['split', { reverse }]}>
+    <div class="copy">
+      <SectionHeading id={headingId} eyebrow={feature.eyebrow} title={feature.title} accent={feature.accent} />
+      <p class="body">{feature.body}</p>
+      <ul class="points">
+        {
+          feature.points.map((point) => (
+            <li>
+              <span class="tick">
+                <Icon name="check" size={12} strokeWidth={3} />
+              </span>
+              {point}
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="visual">
+      <slot />
+    </div>
+  </Container>
+</section>
+
+<style>
+  .feature {
+    padding: var(--space-section) 0;
+  }
+  .feature + :global(.feature) {
+    padding-top: 0;
+  }
+  .feature :global(.split) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: clamp(2.5rem, 1rem + 6vw, 6rem);
+  }
+  .feature :global(.split.reverse) .visual {
+    order: -1;
+  }
+  .body {
+    margin-top: var(--space-5);
+    font-size: var(--step-1);
+    color: var(--c-ink-2);
+    max-width: 32em;
+  }
+  .points {
+    list-style: none;
+    padding: 0;
+    margin-top: var(--space-5);
+    display: grid;
+    gap: var(--space-3);
+  }
+  .points li {
+    display: grid;
+    grid-template-columns: 20px 1fr;
+    gap: var(--space-3);
+    color: var(--c-ink-2);
+  }
+  .tick {
+    width: 20px;
+    height: 20px;
+    margin-top: 0.2em;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--c-green-ink);
+    background: rgba(75, 224, 164, 0.14);
+  }
+  .visual {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .visual::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 4% 0;
+    border-radius: 50%;
+    filter: blur(70px);
+    background: radial-gradient(closest-side, rgba(47, 107, 216, 0.3), transparent);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .copy,
+      .visual {
+        animation: rise linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 40%;
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(28px);
+        }
+      }
+    }
+  }
+
+  @media (max-width: 860px) {
+    .feature :global(.split) {
+      grid-template-columns: 1fr;
+    }
+    .feature :global(.split.reverse) .visual {
+      order: 0;
+    }
+  }
+</style>

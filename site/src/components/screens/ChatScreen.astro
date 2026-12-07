@@ -1,0 +1,227 @@
+---
+import Icon from '../ui/Icon.astro';
+import ScreenTopBar from './ScreenTopBar.astro';
+
+const diff = [
+  '− const res = await fetch(url)',
+  '+ const res = await retry(() => fetch(url),',
+  '+   { tries: 4, baseMs: 500 })',
+];
+---
+
+<div class="chat">
+  <div class="me">Add retry with backoff to the uptime checker, and cover it with tests</div>
+  <p class="say">I’ll add exponential backoff in <code>checker.ts</code> and test the timing with fake timers.</p>
+  <div class="tools">
+    <div class="tool"><Icon name="file" size={16} />Read 3 files</div>
+    <div class="tool open">
+      <span class="tool-line"
+        ><Icon name="pencil" size={16} /><span class="grow">Edited src/checker.ts</span><span class="plus">+24</span
+        ><span class="minus">−6</span></span
+      >
+      <div class="diff">
+        {diff.map((l) => <div class={l.startsWith('+') ? 'plus' : 'minus'}>{l}</div>)}
+      </div>
+    </div>
+    <div class="tool"><Icon name="play" size={16} /><span class="grow">Ran npm test</span><span class="plus">41 passed</span></div>
+  </div>
+  <p class="say">All 41 tests pass. Should I add the same retry to the webhook sender? It calls <code>fetch</code> in two places.</p>
+  <span class="thinking"><i></i>Checking the webhook sender…</span>
+</div>
+
+<div class="fade-top"></div>
+<ScreenTopBar title="tidepool" subtitle="Claude · working" dot="var(--c-blue)">
+  <span slot="right" class="panes"><i></i><i></i><i></i></span>
+</ScreenTopBar>
+<div class="strip"><span>Opus 5.5</span><span>ctx <em>42%</em></span><span class="branch">main ↑2</span></div>
+
+<div class="fade-bottom"></div>
+<div class="composer">
+  <span class="round"><Icon name="plus" strokeWidth={2.2} /></span>
+  <span class="field">Message Claude<Icon name="mic" /></span>
+  <span class="round stop"><Icon name="stop" size={16} /></span>
+</div>
+
+<style>
+  .chat {
+    position: absolute;
+    inset: 0;
+    padding: 156px 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .me {
+    align-self: flex-end;
+    max-width: 80%;
+    padding: 9px 13px;
+    border-radius: 20px 20px 6px 20px;
+    background: var(--c-blue-deep);
+  }
+  .say {
+    color: #d9dce1;
+    line-height: 1.5;
+  }
+  code {
+    font-size: 13px;
+    color: var(--c-ink);
+  }
+  .tools {
+    border-radius: 22px;
+    background: var(--mat-bg);
+    overflow: hidden;
+  }
+  .tool {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 0 14px;
+    font-size: 14px;
+    color: #a9aeb6;
+  }
+  .tool + .tool {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .tool.open {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px 14px;
+  }
+  .tool-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--c-ink);
+    font-weight: 500;
+  }
+  .grow {
+    flex: 1;
+  }
+  .plus {
+    color: var(--c-green-ink);
+    font-size: 12px;
+  }
+  .minus {
+    color: var(--c-red-ink);
+    font-size: 12px;
+  }
+  .diff {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.6;
+    border-radius: 12px;
+    background: #0c0e12;
+    padding: 8px 10px;
+  }
+  .diff div {
+    white-space: pre;
+    font-size: 11.5px;
+  }
+  .thinking {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--c-blue-ink);
+  }
+  .thinking i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-blue);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  .fade-top {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 180px;
+    background: linear-gradient(to bottom, #000 58%, transparent);
+  }
+  .fade-bottom {
+    position: absolute;
+    inset: auto 0 0;
+    height: 150px;
+    background: linear-gradient(to top, #000 40%, transparent);
+  }
+  .panes {
+    display: flex;
+    gap: 2px;
+  }
+  .panes i {
+    width: 7px;
+    height: 16px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.3);
+  }
+  .panes i:first-child {
+    background: var(--c-blue);
+  }
+  .strip {
+    position: absolute;
+    z-index: 6;
+    top: 114px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 12px;
+    white-space: nowrap;
+    padding: 5px 14px;
+    border-radius: 14px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--c-ink-3);
+    background: var(--glass-bg);
+    border: var(--glass-border);
+    box-shadow: var(--glass-highlight);
+  }
+  em {
+    font-style: normal;
+    color: var(--c-green-ink);
+  }
+  .branch {
+    color: var(--c-blue-ink);
+  }
+  .composer {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 30px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .round,
+  .field {
+    height: 48px;
+    background: var(--glass-bg);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+  .round {
+    width: 48px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .stop {
+    color: var(--c-red-ink);
+  }
+  .field {
+    flex: 1;
+    border-radius: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px 0 18px;
+    color: #8a9099;
+  }
+</style>

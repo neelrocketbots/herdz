@@ -1,0 +1,264 @@
+---
+import { SITE } from '../../config';
+import AgentsScreen from '../screens/AgentsScreen.astro';
+import Button from '../ui/Button.astro';
+import Container from '../ui/Container.astro';
+import Icon from '../ui/Icon.astro';
+import Phone from '../ui/Phone.astro';
+import SectionHeading from '../ui/SectionHeading.astro';
+import { agentsByStatus } from '../../data/agents';
+
+const needs = agentsByStatus('needs')[0];
+---
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="aura" aria-hidden="true"></div>
+  <Container class="grid">
+    <div class="copy">
+      <SectionHeading
+        id="hero-title"
+        level={1}
+        size="xl"
+        eyebrow={`iPhone app for Herdr · ${SITE.status.toLowerCase()}`}
+        accent="amber"
+        title="Your agents keep working."
+        titleMuted="Now you can leave the desk."
+      />
+      <p class="lede">
+        {SITE.name} puts the Claude Code agents running in <a href={SITE.links.herdr}>Herdr</a> on your Mac into your pocket.
+        Read what they did, approve what they ask, send the next step, and ship the change, all from your iPhone.
+      </p>
+      <div class="ctas">
+        <Button href={SITE.links.testflight} size="lg">Join the TestFlight</Button>
+        <Button href="/#connection" variant="ghost" size="lg">How it connects <Icon name="arrow" size={18} /></Button>
+      </div>
+      <p class="fine">TestFlight soon · Not on the App Store yet · {SITE.platform}</p>
+    </div>
+
+    <div class="stage">
+      <Phone
+        size="lg"
+        label={`${SITE.name}'s Agents screen: ledger-api needs you and wants to run a database migration, two agents are working, one is done and two are idle.`}
+      >
+        <AgentsScreen />
+      </Phone>
+      {
+        needs && (
+          <div class="banner" aria-hidden="true">
+            <span class="app-icon">
+              <svg width="20" height="20" viewBox="0 0 64 64">
+                <circle cx="20" cy="21" r="9" fill="#F5A524" />
+                <circle cx="44" cy="21" r="9" fill="#5AA2FF" />
+                <circle cx="20" cy="44" r="9" fill="#4BE0A4" />
+                <circle cx="44" cy="44" r="9" fill="#6B7280" />
+              </svg>
+            </span>
+            <span class="banner-text">
+              <b>{needs.name} needs you</b>
+              <span>Run npm run migrate?</span>
+            </span>
+            <small>now</small>
+          </div>
+        )
+      }
+      <div class="siri-chip" aria-hidden="true">
+        <span class="orb"></span>
+        <span>“What’s waiting in {SITE.name}?”</span>
+      </div>
+    </div>
+  </Container>
+</section>
+
+<style>
+  .hero {
+    position: relative;
+    overflow: clip;
+    padding: clamp(3rem, 1rem + 7vw, 6rem) 0 clamp(3.5rem, 1rem + 6vw, 6rem);
+  }
+  .aura {
+    position: absolute;
+    inset: -20% -10% auto 35%;
+    height: 120%;
+    pointer-events: none;
+    background:
+      radial-gradient(30% 30% at 55% 35%, rgba(245, 165, 36, 0.18), transparent 70%),
+      radial-gradient(34% 34% at 40% 62%, rgba(47, 107, 216, 0.26), transparent 70%),
+      radial-gradient(26% 24% at 70% 78%, rgba(75, 224, 164, 0.1), transparent 70%);
+    filter: blur(20px);
+  }
+  .hero :global(.grid) {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    align-items: center;
+    gap: var(--space-7);
+  }
+  .lede {
+    margin-top: var(--space-5);
+    font-size: var(--step-1);
+    color: var(--c-ink-2);
+    max-width: 34em;
+  }
+  .lede a {
+    color: var(--c-ink);
+    text-underline-offset: 3px;
+    text-decoration-color: rgba(255, 255, 255, 0.35);
+  }
+  .lede a:hover {
+    text-decoration-color: var(--c-amber);
+  }
+  .ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-6);
+  }
+  .fine {
+    margin-top: var(--space-4);
+    font-size: var(--step--1);
+    color: var(--c-ink-3);
+  }
+  .stage {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding: var(--space-4) 0;
+  }
+  .banner {
+    position: absolute;
+    z-index: 3;
+    top: 70px;
+    right: -24px;
+    width: 290px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px 12px 12px;
+    border-radius: 22px;
+    background: rgba(44, 44, 50, 0.7);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    font-size: 14px;
+    line-height: 1.3;
+    animation: drop 7s var(--ease-out) 0.8s infinite both;
+  }
+  .app-icon {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: #000;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: grid;
+    place-items: center;
+  }
+  .banner-text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .banner-text b {
+    font-weight: 600;
+  }
+  .banner-text span,
+  .banner small {
+    color: var(--c-ink-3);
+  }
+  .banner small {
+    align-self: flex-start;
+    font-size: 12px;
+  }
+  @keyframes drop {
+    0% {
+      opacity: 0;
+      transform: translateY(-16px) scale(0.97);
+    }
+    7%,
+    70% {
+      opacity: 1;
+      transform: none;
+    }
+    80%,
+    100% {
+      opacity: 0;
+      transform: translateY(-16px) scale(0.97);
+    }
+  }
+  .siri-chip {
+    position: absolute;
+    z-index: 3;
+    bottom: 110px;
+    left: -36px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px 10px 10px;
+    border-radius: var(--r-pill);
+    background: rgba(30, 26, 44, 0.72);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .orb {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, #5aa2ff, #a78bfa, #f472b6, #f5a524, #4be0a4, #5aa2ff);
+    box-shadow: 0 0 18px rgba(167, 139, 250, 0.6);
+    animation: spin 6s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .banner,
+    .orb {
+      animation: none;
+    }
+  }
+  @media (max-width: 1020px) {
+    .hero :global(.grid) {
+      grid-template-columns: 1fr;
+    }
+    .copy {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .copy :global(.sh) {
+      align-items: center;
+    }
+    .ctas {
+      justify-content: center;
+    }
+    .aura {
+      inset: 30% -30% auto -30%;
+    }
+    .banner {
+      right: calc(50% - 250px);
+    }
+    .siri-chip {
+      left: calc(50% - 250px);
+    }
+  }
+  @media (max-width: 560px) {
+    .banner,
+    .siri-chip {
+      display: none;
+    }
+    .ctas {
+      flex-direction: column;
+      align-items: stretch;
+      width: 100%;
+      max-width: 340px;
+    }
+  }
+</style>

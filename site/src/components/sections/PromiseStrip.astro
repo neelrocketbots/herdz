@@ -1,0 +1,64 @@
+---
+import { promises } from '../../data/features';
+import Container from '../ui/Container.astro';
+---
+
+<section class="strip" aria-label="At a glance">
+  <Container>
+    <ul>
+      {
+        promises.map((p) => (
+          <li class={p.accent}>
+            <b>{p.title}</b>
+            <span>{p.detail}</span>
+          </li>
+        ))
+      }
+    </ul>
+  </Container>
+</section>
+
+<style>
+  .strip {
+    border-block: 1px solid var(--c-line);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent);
+  }
+  ul {
+    list-style: none;
+    padding: var(--space-5) 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-5);
+  }
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: var(--space-4);
+    border-left: 2px solid;
+  }
+  .amber {
+    border-color: var(--c-amber);
+  }
+  .blue {
+    border-color: var(--c-blue);
+  }
+  .green {
+    border-color: var(--c-green);
+  }
+  .violet {
+    border-color: var(--c-violet);
+  }
+  b {
+    font-weight: 600;
+  }
+  span {
+    font-size: var(--step--1);
+    color: var(--c-ink-3);
+  }
+  @media (max-width: 860px) {
+    ul {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+</style>

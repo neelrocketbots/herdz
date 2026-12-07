@@ -1,0 +1,103 @@
+---
+import { SITE } from '../../config';
+import { notInV1, requirements } from '../../data/connection';
+import Container from '../ui/Container.astro';
+import GlassCard from '../ui/GlassCard.astro';
+import Icon from '../ui/Icon.astro';
+---
+
+<section class="reqs" aria-label="Requirements and limits">
+  <Container class="two">
+    <GlassCard variant="accent" padding="lg">
+      <h2>What you’ll need</h2>
+      <ul>
+        {
+          requirements.map((r) => (
+            <li>
+              <span class="mark yes">
+                <Icon name="check" size={13} strokeWidth={3.2} />
+              </span>
+              {r}
+            </li>
+          ))
+        }
+      </ul>
+      <p class="aside">Herdr is a separate app, available at <a href={SITE.links.herdr}>herdr.dev</a>.</p>
+    </GlassCard>
+    <GlassCard padding="lg">
+      <h2>Not in the first version</h2>
+      <ul class="quiet">
+        {
+          notInV1.map((r) => (
+            <li>
+              <span class="mark no">
+                <Icon name="minus" size={12} strokeWidth={3} />
+              </span>
+              {r}
+            </li>
+          ))
+        }
+      </ul>
+    </GlassCard>
+  </Container>
+</section>
+
+<style>
+  .reqs {
+    padding: 0 0 var(--space-section);
+  }
+  .reqs :global(.two) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-4);
+  }
+  h2 {
+    font-size: var(--step-3);
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+    margin-top: var(--space-5);
+    display: grid;
+    gap: var(--space-3);
+  }
+  li {
+    display: grid;
+    grid-template-columns: 22px 1fr;
+    gap: var(--space-3);
+    color: var(--c-ink-2);
+  }
+  .quiet li {
+    color: var(--c-ink-3);
+  }
+  .mark {
+    width: 22px;
+    height: 22px;
+    margin-top: 0.15em;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+  .yes {
+    background: var(--c-amber);
+    color: var(--c-on-amber);
+  }
+  .no {
+    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    color: var(--c-ink-3);
+  }
+  .aside {
+    margin-top: var(--space-5);
+    font-size: var(--step--1);
+    color: var(--c-amber-soft);
+  }
+  .aside a {
+    color: var(--c-ink);
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 860px) {
+    .reqs :global(.two) {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

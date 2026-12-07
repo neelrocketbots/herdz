@@ -1,0 +1,27 @@
+---
+import { SITE } from '../../config';
+import { features } from '../../data/features';
+import ChatScreen from '../screens/ChatScreen.astro';
+import Phone from '../ui/Phone.astro';
+import FeatureSection from './FeatureSection.astro';
+---
+
+<FeatureSection feature={features.chat} reverse>
+  <Phone
+    label={`${SITE.name}'s chat screen for the tidepool agent: the user asked for retries with backoff; Claude edited checker.ts (diff shown), ran the tests with 41 passing, and asks a follow-up. The status strip shows Opus 5.5, 42% context, and branch main two commits ahead.`}
+  >
+    <ChatScreen />
+  </Phone>
+  <p class="note">
+    Add the optional status line hook and the strip also shows your 5-hour and weekly limits and cost.
+  </p>
+</FeatureSection>
+
+<style>
+  .note {
+    max-width: 22rem;
+    text-align: center;
+    font-size: var(--step--1);
+    color: var(--c-ink-3);
+  }
+</style>

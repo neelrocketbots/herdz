@@ -1,0 +1,222 @@
+---
+import Icon from '../ui/Icon.astro';
+import ScreenTopBar from './ScreenTopBar.astro';
+
+interface ChangedFile {
+  status: 'M' | 'A';
+  name: string;
+  dir: string;
+  add: number;
+  del: number;
+}
+
+const files: ChangedFile[] = [
+  { status: 'M', name: 'checker.ts', dir: 'src', add: 24, del: 6 },
+  { status: 'A', name: 'checker.test.ts', dir: 'tests', add: 5, del: 0 },
+  { status: 'M', name: 'README.md', dir: 'project root', add: 2, del: 2 },
+];
+
+const hunk: { kind: 'hh' | 'ctx' | 'add' | 'del'; text: string }[] = [
+  { kind: 'hh', text: '@@ -12,7 +12,9 @@ export async function check(' },
+  { kind: 'ctx', text: '   const started = Date.now()' },
+  { kind: 'del', text: '−  const res = await fetch(url)' },
+  { kind: 'add', text: '+  const res = await retry(() => fetch(url),' },
+  { kind: 'add', text: '+    { tries: 4, baseMs: 500 })' },
+  { kind: 'ctx', text: '   return toResult(res, started)' },
+];
+
+const totalAdd = files.reduce((n, f) => n + f.add, 0);
+const totalDel = files.reduce((n, f) => n + f.del, 0);
+---
+
+<ScreenTopBar title="Changes" subtitle="tidepool · main ↑2">
+  <Icon slot="right" name="folder" size={19} />
+</ScreenTopBar>
+
+<div class="changes">
+  <p class="sum">
+    {files.length} files not committed · <span class="plus">+{totalAdd}</span>
+    <span class="minus">−{totalDel}</span>
+  </p>
+  {
+    files.map((f, i) => (
+      <div class="file">
+        <div class="row">
+          <span class:list={['st', f.status === 'A' ? 'st-a' : 'st-m']}>{f.status}</span>
+          <span class="grow">
+            <b>{f.name}</b>
+            <small>{f.dir}</small>
+          </span>
+          <span class="plus">+{f.add}</span>
+          {f.del > 0 && <span class="minus">−{f.del}</span>}
+        </div>
+        {i === 0 && (
+          <div class="hunk">
+            {hunk.map((l) => (
+              <div class={l.kind}>{l.text}</div>
+            ))}
+          </div>
+        )}
+      </div>
+    ))
+  }
+  <div class="msg"><small>Commit message</small><span>Retry uptime checks with backoff</span></div>
+  <span class="ask"><Icon name="bubble" size={18} />Ask Claude about these changes</span>
+</div>
+
+<div class="fade"></div>
+<div class="actions">
+  <span class="discard">Discard</span>
+  <span class="commit">Commit</span>
+  <span class="pr">Open PR</span>
+</div>
+
+<style>
+  .changes {
+    position: absolute;
+    inset: 0;
+    padding: 124px 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sum {
+    padding: 0 6px 2px;
+    font-size: 14px;
+    color: var(--c-ink-3);
+  }
+  .plus {
+    color: var(--c-green-ink);
+    font-size: 13px;
+  }
+  .minus {
+    color: var(--c-red-ink);
+    font-size: 13px;
+  }
+  .file {
+    border-radius: 20px;
+    overflow: hidden;
+    background: var(--mat-bg);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+  }
+  .grow {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  b {
+    font-weight: 600;
+  }
+  small {
+    font-size: 12px;
+    color: var(--c-ink-3);
+  }
+  .st {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .st-m {
+    background: rgba(90, 162, 255, 0.16);
+    color: var(--c-blue-ink);
+  }
+  .st-a {
+    background: rgba(75, 224, 164, 0.16);
+    color: var(--c-green-ink);
+  }
+  .hunk {
+    padding: 6px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    background: #0c0e12;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.75;
+  }
+  .hunk div {
+    padding: 0 12px;
+    white-space: pre;
+    color: #a9aeb6;
+  }
+  .hunk .hh {
+    color: var(--c-blue-ink);
+    background: rgba(90, 162, 255, 0.08);
+  }
+  .hunk .del {
+    color: var(--c-red-ink);
+    background: rgba(253, 164, 164, 0.08);
+  }
+  .hunk .add {
+    color: var(--c-green-ink);
+    background: rgba(123, 227, 182, 0.08);
+  }
+  .msg {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: 6px;
+    padding: 12px 16px;
+    border-radius: 18px;
+    border: 1px dashed rgba(255, 255, 255, 0.16);
+  }
+  .ask {
+    align-self: center;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    margin-top: 4px;
+    padding: 0 18px;
+    border-radius: 22px;
+    font-size: 14px;
+    font-weight: 500;
+    background: var(--glass-bg);
+    border: var(--glass-border);
+    box-shadow: var(--glass-highlight);
+  }
+  .fade {
+    position: absolute;
+    inset: auto 0 0;
+    height: 140px;
+    background: linear-gradient(to top, #000 45%, transparent);
+  }
+  .actions {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 30px;
+    display: flex;
+    gap: 8px;
+  }
+  .actions span {
+    flex: 1;
+    height: 52px;
+    border-radius: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 600;
+    background: var(--glass-bg);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+  .actions .discard {
+    color: var(--c-red-ink);
+  }
+  .actions .pr {
+    background: var(--c-ink);
+    color: #000;
+    border-color: transparent;
+  }
+</style>

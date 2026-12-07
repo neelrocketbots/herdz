@@ -1,0 +1,164 @@
+---
+import { extras } from '../../data/features';
+import Container from '../ui/Container.astro';
+import GlassCard from '../ui/GlassCard.astro';
+import SectionHeading from '../ui/SectionHeading.astro';
+---
+
+<section class="extras" aria-labelledby="extras-title">
+  <Container>
+    <SectionHeading id="extras-title" title="The rest of the herd." align="center" size="md" />
+    <ul class="grid">
+      {
+        extras.map((x) => (
+          <GlassCard as="li">
+            <div class:list={['art', x.art]} aria-hidden="true">
+              {x.art === 'panes' && (
+                <>
+                  <span class="p-agent" />
+                  <span />
+                  <span />
+                </>
+              )}
+              {x.art === 'shell' && (
+                <>
+                  <code>npm run dev</code>
+                  <em>Running · :5173</em>
+                </>
+              )}
+              {x.art === 'photos' && (
+                <>
+                  <span />
+                  <span />
+                </>
+              )}
+              {x.art === 'backgrounds' && (
+                <>
+                  <span class="bg-black" />
+                  <span class="bg-aurora" />
+                  <span class="bg-ocean" />
+                  <span class="bg-ember" />
+                </>
+              )}
+            </div>
+            <h3>{x.title}</h3>
+            <p>{x.body}</p>
+          </GlassCard>
+        ))
+      }
+    </ul>
+  </Container>
+</section>
+
+<style>
+  .extras {
+    padding: var(--space-section) 0;
+  }
+  .grid {
+    list-style: none;
+    padding: 0;
+    margin-top: var(--space-7);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-4);
+  }
+  h3 {
+    font-size: 19px;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+  }
+  p {
+    margin-top: var(--space-2);
+    font-size: 15.5px;
+    color: var(--c-ink-3);
+  }
+  .art {
+    height: 76px;
+    margin-bottom: var(--space-5);
+  }
+  .panes {
+    width: 116px;
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 4px;
+  }
+  .panes span {
+    border-radius: 7px;
+    background: #3a3e46;
+  }
+  .panes .p-agent {
+    grid-row: span 2;
+    background: var(--grad-blue);
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 14px;
+    border-radius: 14px;
+    background: #0c0e12;
+    border: 1px solid var(--c-line);
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+  .shell em {
+    font-style: normal;
+    font-size: 12px;
+    color: var(--c-green-ink);
+  }
+  .photos {
+    display: flex;
+    gap: 8px;
+  }
+  .photos span {
+    width: 64px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: linear-gradient(160deg, #2a3140, #151922);
+    transform: rotate(-4deg);
+  }
+  .photos span + span {
+    background: linear-gradient(160deg, #3b3326, #1b1712);
+    transform: rotate(5deg) translateY(4px);
+  }
+  .backgrounds {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .backgrounds span {
+    width: 42px;
+    height: 64px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .bg-black {
+    background: #000;
+    border-color: var(--c-amber) !important;
+    box-shadow: 0 0 0 3px rgba(245, 165, 36, 0.22);
+  }
+  .bg-aurora {
+    background: radial-gradient(70% 42% at 8% 0%, rgba(70, 120, 235, 0.6), transparent 70%),
+      radial-gradient(85% 45% at 25% 100%, rgba(20, 170, 150, 0.45), transparent 70%), #06070a;
+  }
+  .bg-ocean {
+    background: radial-gradient(75% 45% at 100% 0%, rgba(30, 150, 230, 0.6), transparent 70%),
+      radial-gradient(80% 50% at 0% 70%, rgba(20, 90, 170, 0.5), transparent 70%), #04070c;
+  }
+  .bg-ember {
+    background: radial-gradient(70% 42% at 0% 0%, rgba(245, 130, 50, 0.55), transparent 70%),
+      radial-gradient(60% 40% at 100% 45%, rgba(215, 60, 120, 0.4), transparent 70%), #0a0607;
+  }
+  @media (max-width: 1020px) {
+    .grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (max-width: 560px) {
+    .grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

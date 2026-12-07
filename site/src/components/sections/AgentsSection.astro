@@ -1,0 +1,101 @@
+---
+import { STATUS, STATUS_ORDER, agentsByStatus } from '../../data/agents';
+import { features } from '../../data/features';
+import FeatureSection from './FeatureSection.astro';
+
+const tiles = STATUS_ORDER.map((status) => {
+  const agents = agentsByStatus(status);
+  return { status, meta: STATUS[status], count: agents.length, example: agents[0] };
+});
+const summary = tiles.map((t) => `${t.count} ${t.meta.label.toLowerCase()}`).join(', ');
+---
+
+<FeatureSection feature={features.agents} sectionId="features">
+  <ul class="board" aria-label={`Agents grouped by status: ${summary}.`}>
+    {
+      tiles.map((t) => (
+        <li class:list={['tile', t.status]} style={`--ink:${t.meta.ink}`}>
+          <span class="count">{t.count}</span>
+          <span class="label">{t.meta.label}</span>
+          {t.example && (
+            <span class="example">
+              <b>{t.example.name}</b> {t.example.line}
+            </span>
+          )}
+        </li>
+      ))
+    }
+  </ul>
+</FeatureSection>
+
+<style>
+  .board {
+    list-style: none;
+    padding: 0;
+    width: min(100%, 480px);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3);
+  }
+  .tile {
+    position: relative;
+    min-height: 172px;
+    padding: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    overflow: hidden;
+    border-radius: 26px;
+    border: 1px solid var(--c-line);
+    background: rgba(24, 27, 34, 0.7);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .tile::after {
+    content: '';
+    position: absolute;
+    right: -40px;
+    top: -40px;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: var(--ink);
+    opacity: 0.08;
+    filter: blur(20px);
+  }
+  .needs {
+    background: var(--grad-needs);
+    border-color: rgba(245, 165, 36, 0.3);
+  }
+  .count {
+    margin-bottom: auto;
+    font-size: clamp(2.75rem, 2rem + 2vw, 3.5rem);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: var(--ink);
+  }
+  .label {
+    margin-top: var(--space-4);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .example {
+    font-size: var(--step--1);
+    line-height: 1.35;
+    color: var(--c-ink-3);
+  }
+  .example b {
+    display: block;
+    font-weight: 600;
+    color: var(--c-ink-2);
+  }
+  .needs .example {
+    color: var(--c-amber-soft);
+  }
+  @media (max-width: 400px) {
+    .tile {
+      min-height: 150px;
+      padding: var(--space-4);
+    }
+  }
+</style>

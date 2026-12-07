@@ -1,0 +1,125 @@
+---
+import { voiceCommands } from '../../data/connection';
+import Container from '../ui/Container.astro';
+import SectionHeading from '../ui/SectionHeading.astro';
+
+const bars = [14, 22, 32, 40, 30, 40, 32, 22, 14];
+---
+
+<section class="siri" id="siri" aria-labelledby="siri-title">
+  <div class="glow" aria-hidden="true"></div>
+  <Container>
+    <div class="wave" aria-hidden="true">
+      {bars.map((h, i) => <i style={`--i:${i};height:${h}px`} />)}
+    </div>
+    <SectionHeading
+      id="siri-title"
+      eyebrow="Siri and CarPlay voice"
+      accent="violet"
+      align="center"
+      title="Hands on the wheel. Agents still moving."
+      lede="Ask what’s waiting, hear the request read back, and answer by voice, through Siri on the phone or in CarPlay. Approving, denying and replying always need a spoken confirmation."
+    />
+    <ol class="voice">
+      {
+        voiceCommands.map((c) => (
+          <li>
+            <q>{c.phrase}</q>
+            <span>{c.does}</span>
+          </li>
+        ))
+      }
+    </ol>
+    <p class="fine">If the request changed since you asked, or your Mac can’t be reached in time, Siri says so and does nothing.</p>
+  </Container>
+</section>
+
+<style>
+  .siri {
+    position: relative;
+    overflow: clip;
+    padding: var(--space-section) 0;
+    border-top: 1px solid var(--c-line);
+  }
+  .glow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(40% 50% at 50% 62%, rgba(160, 85, 230, 0.16), transparent 70%),
+      radial-gradient(30% 40% at 28% 72%, rgba(47, 107, 216, 0.14), transparent 70%),
+      radial-gradient(30% 40% at 74% 70%, rgba(244, 114, 182, 0.08), transparent 70%);
+  }
+  .wave {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    height: 44px;
+    margin-bottom: var(--space-5);
+  }
+  .wave i {
+    width: 5px;
+    border-radius: 3px;
+    background: linear-gradient(to top, #5aa2ff, #a78bfa, #f472b6);
+    animation: wave 1.4s ease-in-out calc(var(--i) * -0.13s) infinite alternate;
+  }
+  @keyframes wave {
+    from {
+      transform: scaleY(0.35);
+    }
+  }
+  .voice {
+    position: relative;
+    list-style: none;
+    padding: 0;
+    margin: var(--space-7) auto var(--space-5);
+    max-width: 920px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--space-4);
+  }
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-5) 26px;
+    border-radius: 26px;
+    background: rgba(255, 255, 255, 0.055);
+    border: var(--glass-border);
+    box-shadow: var(--glass-highlight);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+  q {
+    font-size: var(--step-2);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    quotes: '“' '”';
+  }
+  q::before,
+  q::after {
+    color: var(--c-violet-ink);
+  }
+  li span {
+    font-size: 15px;
+    color: var(--c-ink-3);
+  }
+  .fine {
+    position: relative;
+    text-align: center;
+    font-size: var(--step--1);
+    color: var(--c-ink-3);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wave i {
+      animation: none;
+    }
+  }
+  @media (max-width: 860px) {
+    .voice {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

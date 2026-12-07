@@ -1,0 +1,15 @@
+---
+import { SITE } from '../../config';
+import { features } from '../../data/features';
+import ApproveScreen from '../screens/ApproveScreen.astro';
+import Phone from '../ui/Phone.astro';
+import FeatureSection from './FeatureSection.astro';
+---
+
+<FeatureSection feature={features.approve}>
+  <Phone
+    label={`${SITE.name}'s approval sheet for ledger-api: Claude wants to run npm run migrate in ~/Dev/ledger-api. Buttons: Yes; Yes, and don't ask again for npm run migrate; No.`}
+  >
+    <ApproveScreen />
+  </Phone>
+</FeatureSection>
