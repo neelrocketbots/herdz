@@ -28,6 +28,10 @@ struct ApproveSheet: View {
 
     private struct ScreenReadKey: Equatable { var prompt: PromptStamp?; var active: Bool }
 
+    private var notesAllow: Bool {
+        if case .permission(_, let notes) = model.prompts.card { notes.allow } else { false }
+    }
+
     private var currentKey: GuardKey {
         GuardKey(prompt: model.shownPrompt, card: model.prompts.card.armingKey, target: model.pendingApproval)
     }
@@ -49,15 +53,12 @@ struct ApproveSheet: View {
                         permission(prompt, notes: notes, target: key.target, shown: key.prompt)
                     case .plan:
                         // Task 8 replaces this line with PlanCard.
-                        subagentLabel(key.target)
-                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, shown: key.prompt)
+                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
                     case .question:
                         // Task 9 replaces this line with QuestionCard.
-                        subagentLabel(key.target)
-                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, shown: key.prompt)
+                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
                     case .fallback(let lines, let canCancel):
-                        subagentLabel(key.target)
-                        fallback(lines: lines, canCancel: canCancel, shown: key.prompt)
+                        fallback(lines: lines, canCancel: canCancel, target: key.target, shown: key.prompt)
                     }
                     if let error = model.approveError ?? model.prompts.error {
                         Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange)
@@ -74,6 +75,8 @@ struct ApproveSheet: View {
                 if let error { AccessibilityNotification.Announcement(error).post() }
             }
             .onChange(of: model.shownPrompt) { _, _ in note = "" }
+            // The field went away: its note goes too, so it can't hold Allow or Deny back unseen.
+            .onChange(of: notesAllow) { _, allow in if !allow { note = "" } }
             .haptic(.error, trigger: model.approveError ?? model.prompts.error) { _, error in error != nil }
             .navigationTitle("Claude needs you")
             .navigationSubtitle(model.title)
@@ -111,15 +114,16 @@ struct ApproveSheet: View {
         }
     }
 
-    @ViewBuilder private func fallback(lines: [String], canCancel: Bool, shown: PromptStamp?) -> some View {
-        FallbackCard(lines: lines, canCancel: canCancel, enabled: canTap, openTerminal: openTerminal) {
+    @ViewBuilder private func fallback(lines: [String], canCancel: Bool, target: ApprovalTarget?, shown: PromptStamp?) -> some View {
+        FallbackCard(lines: lines, canCancel: canCancel, enabled: canTap, openTerminal: openTerminal, target: target) {
             act(.cancel, shown: shown)
         }
     }
 
     @ViewBuilder private func permission(_ prompt: ApprovalPrompt, notes: PermissionNotes, target: ApprovalTarget?,
                                          shown: PromptStamp?) -> some View {
-        let withNote = !PromptText.singleLine(note).isEmpty
+        let rule = PermissionNoteRule(typed: note, notes: notes)
+        let withNote = rule.hasNote
         Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
         subagentLabel(target)
         ApprovalRequestCard(prompt: prompt)
@@ -127,14 +131,18 @@ struct ApproveSheet: View {
         // The decisions sit after the whole request, never over it: reaching Allow means scrolling past it.
         VStack(spacing: 8) {
             ForEach(prompt.decisions, id: \.self) { d in
-                let offered = !withNote || (d == .yes ? notes.allow : notes.deny)
                 PromptButton(title: ApprovalPrompt.label(d),
                              symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "xmark.message" : "xmark"),
                              role: d == .yes ? .allow : .deny,
                              spoken: withNote ? "\(ApprovalPrompt.label(d)) with note" : nil) {
                     Task { await answer(d, shown: shown) }
                 }
-                .disabled(!canTap || !offered)
+                .disabled(!canTap || !rule.offers(d))
+                .accessibilityHint(rule.offers(d) ? "" : "Clear the note to deny")
+            }
+            if prompt.decisions.contains(where: { !rule.offers($0) }) {
+                Text("Clear the note to deny.").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.top, 4)
@@ -153,7 +161,9 @@ struct ApproveSheet: View {
     private func answer(_ d: ApprovalDecision, shown: PromptStamp?) async {
         // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
         guard guarded == currentKey, tapGuard.allows() else { return }
-        let text = PromptText.singleLine(note)
+        // Only a note whose field is on show counts (the same rule as the buttons).
+        let notes: PermissionNotes = if case .permission(_, let n) = model.prompts.card { n } else { PermissionNotes(allow: false, deny: false) }
+        let text = PermissionNoteRule(typed: note, notes: notes).note
         if !text.isEmpty {
             if await model.prompts.perform(d == .yes ? .allowWithNote(text) : .denyWithNote(text), shown: shown) { dismiss() }
             return
@@ -168,6 +178,25 @@ struct ApproveSheet: View {
             guard guarded == currentKey, tapGuard.allows() else { return }
             if await model.prompts.perform(action, shown: shown) { dismiss() }
         }
+    }
+}
+
+/// Which note goes with Allow or Deny: only one typed into a field on show (a hidden field's note never counts).
+struct PermissionNoteRule {
+    /// The note to send, on one line; empty when none counts.
+    let note: String
+    let notes: PermissionNotes
+
+    init(typed: String, notes: PermissionNotes) {
+        self.notes = notes
+        note = notes.allow ? PromptText.singleLine(typed) : ""
+    }
+
+    var hasNote: Bool { !note.isEmpty }
+
+    /// Whether `decision` can be tapped: without a note always; with one, only where the prompt takes it.
+    func offers(_ decision: ApprovalDecision) -> Bool {
+        !hasNote || (decision == .yes ? notes.allow : notes.deny)
     }
 }
 

@@ -9,12 +9,17 @@ struct FallbackCard: View {
     let enabled: Bool
     /// Closes the sheet and shows the raw terminal; nil where it can't be pushed (no Terminal button).
     let openTerminal: (() -> Void)?
+    /// Whose prompt it is: a subagent's is named under the header.
+    var target: ApprovalTarget? = nil
     let cancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Answer on the Mac", systemImage: "macwindow")
                 .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if case .subagent(_, let description) = target?.source {
+                SubagentAskLabel(description: description)
+            }
             if !lines.isEmpty {
                 // Capped like the dialog sheet: past it the columns only scroll sideways.
                 DialogText(lines: lines).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(minHeight: 120, maxHeight: 320)

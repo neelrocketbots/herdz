@@ -268,3 +268,27 @@ private final class Runs: @unchecked Sendable {
     #expect(await m.prompts.perform(.cancel, shown: m.shownPrompt))
     #expect(runs.runs.count == 1)
 }
+
+@Suite struct PermissionNoteRuleTests {
+    @Test func aHiddenFieldsNoteNeverCounts() {
+        let rule = PermissionNoteRule(typed: "use tabs", notes: PermissionNotes(allow: false, deny: false))
+        #expect(!rule.hasNote)
+        #expect(rule.note.isEmpty)
+        #expect(rule.offers(.yes) && rule.offers(.no))
+    }
+
+    @Test func aNoteHoldsBackOnlyTheDecisionThatCantTakeIt() {
+        let rule = PermissionNoteRule(typed: "use\ntabs", notes: PermissionNotes(allow: true, deny: false))
+        #expect(rule.note == "use tabs")
+        #expect(rule.offers(.yes))
+        #expect(!rule.offers(.no))
+        let both = PermissionNoteRule(typed: "x", notes: PermissionNotes(allow: true, deny: true))
+        #expect(both.offers(.yes) && both.offers(.no))
+    }
+
+    @Test func aBlankNoteHoldsNothingBack() {
+        let rule = PermissionNoteRule(typed: "  \n ", notes: PermissionNotes(allow: true, deny: false))
+        #expect(!rule.hasNote)
+        #expect(rule.offers(.no))
+    }
+}
