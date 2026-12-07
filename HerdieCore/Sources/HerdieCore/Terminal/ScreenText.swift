@@ -1,0 +1,92 @@
+import Foundation
+
+/// Turns `terminal.read` text into plain lines for cards and the Terminal screen.
+public enum ScreenText {
+    /// Lines shown on a pane card.
+    public static let previewLineCount = 8
+
+    /// Removes CSI, OSC, DCS/SOS/PM/APC strings, two- and three-byte escapes, and C0/C1 controls.
+    /// Keeps `\n` and `\t`; `\r\n` and a lone `\r` become `\n`. An unterminated sequence at the end is dropped.
+    public static func stripANSI(_ text: String) -> String {
+        let s = Array(text.unicodeScalars)
+        var out = String.UnicodeScalarView()
+        var i = 0
+        while i < s.count {
+            let v = s[i].value
+            switch v {
+            case 0x1B:
+                i = skipEscape(s, from: i + 1)
+            case 0x9B:
+                i = skipCSI(s, from: i + 1)
+            case 0x0D:
+                out.append("\n")
+                i += (i + 1 < s.count && s[i + 1].value == 0x0A) ? 2 : 1
+            case 0x0A, 0x09:
+                out.append(s[i])
+                i += 1
+            case 0x00...0x1F, 0x7F, 0x80...0x9F:
+                i += 1
+            default:
+                out.append(s[i])
+                i += 1
+            }
+        }
+        return String(out)
+    }
+
+    /// Stripped lines, each without trailing whitespace, and without trailing blank lines.
+    public static func lines(_ text: String) -> [String] {
+        var result = stripANSI(text)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { trimTrailing($0) }
+        while let last = result.last, last.isEmpty { result.removeLast() }
+        return result
+    }
+
+    /// The last `maxLines` lines that have something on them.
+    public static func preview(_ text: String, maxLines: Int = previewLineCount) -> [String] {
+        Array(lines(text).filter { !$0.allSatisfy(\.isWhitespace) }.suffix(maxLines))
+    }
+
+    private static func trimTrailing(_ line: Substring) -> String {
+        var end = line.endIndex
+        while end > line.startIndex, line[line.index(before: end)].isWhitespace {
+            end = line.index(before: end)
+        }
+        return String(line[..<end])
+    }
+
+    /// `i` is just past ESC. Returns the index after the sequence.
+    private static func skipEscape(_ s: [Unicode.Scalar], from i: Int) -> Int {
+        guard i < s.count else { return i }
+        switch s[i] {
+        case "[": return skipCSI(s, from: i + 1)
+        case "]", "P", "X", "^", "_": return skipString(s, from: i + 1)
+        case "(", ")", "*", "+", "-", ".", "/", "#", "%": return min(i + 2, s.count)
+        default: return i + 1
+        }
+    }
+
+    /// Parameters and intermediates up to and including the final byte (0x40–0x7E).
+    private static func skipCSI(_ s: [Unicode.Scalar], from start: Int) -> Int {
+        var i = start
+        while i < s.count {
+            let v = s[i].value
+            i += 1
+            if (0x40...0x7E).contains(v) { return i }
+        }
+        return i
+    }
+
+    /// OSC / DCS / SOS / PM / APC: up to BEL, ST (ESC \) or 8-bit ST.
+    private static func skipString(_ s: [Unicode.Scalar], from start: Int) -> Int {
+        var i = start
+        while i < s.count {
+            let v = s[i].value
+            if v == 0x07 || v == 0x9C { return i + 1 }
+            if v == 0x1B, i + 1 < s.count, s[i + 1] == "\\" { return i + 2 }
+            i += 1
+        }
+        return i
+    }
+}
