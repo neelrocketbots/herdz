@@ -103,7 +103,7 @@ private func numbered(_ n: Int) -> String { (1...n).map { "let v\($0) = \($0)\n"
     await m.loadMore()
     await m.loadMore()
     #expect(m.highlighted.count == 6_000)
-    func isComment(_ i: Int) -> Bool { m.highlighted[i].runs.allSatisfy { $0.foregroundColor == SyntaxStyle.comment } }
+    func isComment(_ i: Int) -> Bool { m.highlighted[i].runs.allSatisfy { $0.foregroundColor == TerminalTheme.herdie.color(.comment) } }
     #expect(isComment(2_500))     // page 2, inside the block
     #expect(isComment(4_200))     // page 3, still inside
     #expect(!isComment(4_600))    // after the close

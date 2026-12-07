@@ -41,7 +41,8 @@ enum TerminalFonts {
     }
 
     static func font(family: String, size: CGFloat) -> Font {
-        family.isEmpty ? .system(size: size, design: .monospaced) : .custom(family, fixedSize: size)
+        if family.isEmpty || UIFont(name: family, size: size) == nil { return .system(size: size, design: .monospaced) }
+        return .custom(family, fixedSize: size)
     }
 }
 

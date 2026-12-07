@@ -99,6 +99,7 @@ extension Theme {
                     CodeCopyButton(code: c.content, tint: code.lineNumberColor)
                 }
                 .background(code.backgroundColor, in: .rect(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12)))
                 .markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .blockquote { c in

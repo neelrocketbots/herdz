@@ -19,6 +19,11 @@ import SwiftUI
 }
 
 @Test func herdieThemeKeepsTodaysCodeColours() {
-    #expect(TerminalTheme.herdie.color(.keyword) == SyntaxStyle.keyword)
-    #expect(TerminalTheme.herdie.color(.string) == SyntaxStyle.string)
+    #expect(TerminalTheme.herdie.color(.keyword) == Color(rgb: 0xC792EA))
+    #expect(TerminalTheme.herdie.color(.string) == Color(rgb: 0x7BE3B6))
+}
+
+@MainActor @Test func missingFontFamilyFallsBackToMonospacedSystem() {
+    #expect(TerminalFonts.font(family: "No Such Font", size: 12) == .system(size: 12, design: .monospaced))
+    #expect(TerminalFonts.font(family: "", size: 12) == .system(size: 12, design: .monospaced))
 }
