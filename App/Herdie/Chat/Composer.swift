@@ -4,6 +4,8 @@ import HerdieCore
 struct Composer: View {
     @Bindable var model: ChatModel
     var focused: FocusState<Bool>.Binding
+    /// False while the link to the Mac is down: Send waits (the draft stays).
+    var isOnline = true
     var body: some View {
         VStack(spacing: 6) {
             if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange) }
@@ -14,7 +16,7 @@ struct Composer: View {
                     .accessibilityLabel("Message")
                     .accessibilityAction(named: "Hide keyboard") { focused.wrappedValue = false }
                     .disabled(model.isBlocked)
-                SendStopButton(model: model)
+                SendStopButton(model: model, isOnline: isOnline)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -34,6 +36,7 @@ struct Composer: View {
 /// Working with an empty input: Stop. Idle and empty: Send, disabled.
 struct SendStopButton: View {
     @Bindable var model: ChatModel
+    var isOnline = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// One line of body text plus the input's 10 pt padding top and bottom, so the button matches the input.
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
@@ -87,7 +90,7 @@ struct SendStopButton: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .disabled(model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
+        .disabled(!isOnline || model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
         .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : "Send")
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .onChange(of: mode) { old, new in if Self.armsTapGuard(from: old, to: new) { changedAt = .now } }

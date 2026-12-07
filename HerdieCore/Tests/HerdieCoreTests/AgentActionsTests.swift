@@ -155,8 +155,9 @@ private func client(status: String, sendError: String? = nil, statusKind: String
     }
 }
 
-@Test func closedAndExitedChannelsMapToUnavailable() {
-    #expect(ActionError.from(HCError.closed(detail: "EOF")) as? ActionError == .unavailable)
+@Test func closedChannelIsOfflineAndExitedHcIsUnavailable() {
+    #expect(ActionError.from(HCError.closed(detail: "EOF")) as? ActionError == .offline)
+    #expect(ActionError.offline.message == "Not connected to your Mac. Reconnecting…")
     #expect(ActionError.from(HCError.exited(code: 127, stderr: "hc: not found")) as? ActionError == .unavailable)
 }
 

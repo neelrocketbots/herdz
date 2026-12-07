@@ -66,6 +66,14 @@ enum ChatPreviewData {
         )
         return ChatModel(terminalID: "t1", store: store, deps: deps)
     }
+
+    /// The app model the chat reads the link from: connected, or reconnecting (`offline`).
+    static func appModel(offline: Bool = false) -> AppModel {
+        let suite = UserDefaults(suiteName: "preview")!
+        let m = AppModel(configs: MacConfigStore(defaults: suite), defaults: suite)
+        m.previewConnectionState = offline ? .reconnecting(attempt: 2, lastError: .unreachable) : .connected
+        return m
+    }
 }
 
 /// Holds one model across body re-evaluations (the app's body runs again on scene-phase changes).
@@ -77,8 +85,10 @@ struct ChatPreviewScreen: View {
         blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"),
         slow: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlow"),
         longPrompt: ProcessInfo.processInfo.arguments.contains("-herdiePreviewLongPrompt"))
-    var body: some View { NavigationStack { ChatView(model: model) } }
+    /// `-herdiePreviewOffline`: the link is reconnecting.
+    @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
+    var body: some View { NavigationStack { ChatView(model: model) }.environment(app) }
 }
 
-#Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.preferredColorScheme(.dark) }
+#Preview { NavigationStack { ChatView(model: ChatPreviewData.model()) }.environment(ChatPreviewData.appModel()).preferredColorScheme(.dark) }
 #endif

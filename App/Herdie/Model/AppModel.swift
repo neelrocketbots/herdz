@@ -137,7 +137,8 @@ final class AppModel {
         // Read the connection when each call runs: a model made before connecting (or across a restart) stays live.
         ChatDeps(
             locate: { [weak self] pid in
-                guard let connection = await self?.connection, let client = await connection.requests else { return nil }
+                // No link is "not connected", not "no session": the chat must not say the conversation is missing.
+                guard let connection = await self?.connection, let client = await connection.requests else { throw ActionError.offline }
                 let dirs = await connection.configDirs
                 return try await SessionLocator(configDirs: dirs, files: HCFileReader(client: client)).locate(pid: pid)
             },
@@ -156,7 +157,7 @@ final class AppModel {
     }
 
     private static func actions(_ model: AppModel?) async throws -> AgentActions {
-        guard let client = await model?.connection?.requests else { throw ActionError.unavailable }
+        guard let client = await model?.connection?.requests else { throw ActionError.offline }
         return AgentActions(client: client)
     }
 

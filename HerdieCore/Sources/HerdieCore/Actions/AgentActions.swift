@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ActionError: Error, Equatable, Sendable {
-    case blocked, finished, notFound, promptChanged, unavailable, other(String)
+    case blocked, finished, notFound, promptChanged, unavailable, offline, other(String)
 
     public var message: String {
         switch self {
@@ -10,6 +10,7 @@ public enum ActionError: Error, Equatable, Sendable {
         case .notFound: "This agent is gone."
         case .promptChanged: "This prompt changed. Showing the latest."
         case .unavailable: "Herdr can't reach this agent right now."
+        case .offline: "Not connected to your Mac. Reconnecting…"
         case .other(let detail): detail
         }
     }
@@ -22,7 +23,9 @@ public enum ActionError: Error, Equatable, Sendable {
         if let action = error as? ActionError { return action }
         guard let hc = error as? HCError else { return ActionError.other(genericMessage) }
         switch hc {
-        case .closed, .exited: return ActionError.unavailable
+        // The channel to the Mac closed: the link is down, not the agent.
+        case .closed: return ActionError.offline
+        case .exited: return ActionError.unavailable
         case .malformed: return ActionError.other(genericMessage)
         case .rpc(_, let message, let kind, _):
             switch kind {

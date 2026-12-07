@@ -658,3 +658,18 @@ private final class Flag: @unchecked Sendable { var on = false }
     model.clearAnswerNote()
     #expect(model.answerNote == nil)
 }
+
+@MainActor @Test func noLinkIsNotConnectedRatherThanNoSession() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    var d = deps(MemorySource(), path: "/x.jsonl")
+    d.locate = { _ in throw ActionError.offline }
+    d.send = { _, _ in throw ActionError.offline }
+    let model = ChatModel(terminalID: "t1", store: store, deps: d)
+    await model.refresh()
+    #expect(model.phase == .loaded)
+    #expect(model.error == "Not connected to your Mac. Reconnecting…")
+    model.draft = "hello"
+    await model.send()
+    #expect(model.draft == "hello")
+}

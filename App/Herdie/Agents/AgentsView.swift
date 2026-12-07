@@ -24,7 +24,11 @@ struct AgentsView: View {
                 .padding(.horizontal, 16)
             }
             .background(AppBackground())
-            .safeAreaInset(edge: .top) { reconnectingBar }
+            .safeAreaInset(edge: .top) {
+                ConnectionBanner(notice: ConnectionNotice.make(for: model.connectionState, includeConnecting: false, includeFailure: false)) {
+                    Task { await model.restartConnection() }
+                }
+            }
             .navigationTitle("Agents")
             .navigationDestination(item: $openChat) { id in ChatView(model: model.chatModel(for: id)) }
         }
@@ -46,17 +50,6 @@ struct AgentsView: View {
         case .reconnecting: "reconnecting…"
         case .idle: "offline"
         case .failed: "not connected"   // the error and "Try again" are in the card below
-        }
-    }
-
-    @ViewBuilder private var reconnectingBar: some View {
-        if case .reconnecting(_, let lastError) = model.connectionState {
-            VStack(spacing: 1) {
-                Text("Reconnecting…")
-                // The mapped copy ("Can't reach Mac. Is Tailscale on?", "Remote Login is off.", …), verbatim.
-                if let lastError { Text(lastError.message).foregroundStyle(.secondary) }
-            }
-            .font(.caption).padding(.vertical, 4).frame(maxWidth: .infinity).background(.orange.opacity(0.25), ignoresSafeAreaEdges: [])
         }
     }
 

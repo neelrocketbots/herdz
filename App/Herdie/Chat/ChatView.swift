@@ -3,6 +3,7 @@ import HerdieCore
 
 struct ChatView: View {
     @Bindable var model: ChatModel
+    @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showApprove = false
     @State private var openFile: FileRef?
@@ -70,7 +71,12 @@ struct ChatView: View {
                     }
                     ForEach(model.pendingItems, id: \.id) { pending in let text = pending.text
                         // Same bubble as the user row it turns into, so the swap doesn't flash.
-                        HStack { Spacer(minLength: 40); Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)).overlay(alignment: .bottomTrailing) { Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary).offset(y: 14).accessibilityLabel("Sending") } }
+                        HStack { Spacer(minLength: 40)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                                Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Sending")
+                            }
+                        }
                     }
                     Color.clear.frame(height: 1).id("bottom")
                         // Checked over 32 pt reaching up into the last row, so a list a few points short of
@@ -181,11 +187,18 @@ struct ChatView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(Color(rgb: Palette.needsYouFill)).padding(.horizontal, 12)
                 }
-                Composer(model: model, focused: $composerFocused)
+                Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
         }
         .navigationTitle(model.terminal?.displayName ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top) {
+            ConnectionBanner(notice: ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true)) {
+                Task { await app.restartConnection() }
+            }
+        }
+        // Back online: read again at once, which also clears the "Not connected" error.
+        .onChange(of: app.connectionState?.isOnline) { _, online in if online == true { Task { await model.refresh() } } }
         .toolbar {
             // A small spinner before the title, only while Claude works.
             ToolbarItem(placement: .principal) {
