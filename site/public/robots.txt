@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-# TODO: update the domain once it is final (matches `site` in astro.config.mjs).
-Sitemap: https://herdle.example/sitemap-index.xml
+# herdie.app is not registered yet; keep in sync with `site` in astro.config.mjs.
+Sitemap: https://herdie.app/sitemap-index.xml

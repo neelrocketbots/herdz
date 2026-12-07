@@ -1,6 +1,6 @@
-# Herdle site
+# Herdie site
 
-Marketing site for Herdle, built with [Astro](https://astro.build) as a static site. It ships no client-side JavaScript, loads no trackers and makes no requests to CDNs.
+Marketing site for Herdie, built with [Astro](https://astro.build) as a static site. It ships no client-side JavaScript, loads no trackers and makes no requests to CDNs.
 
 ## Requirements
 
@@ -37,6 +37,6 @@ public/            favicon.svg, og.png, robots.txt
 
 ## Before launch
 
-- Set `site` in `astro.config.mjs` and the `Sitemap:` line in `public/robots.txt` to the real domain. Both are placeholders for now.
+- The domain `herdie.app` is **not registered yet**. `site` in `astro.config.mjs` and the `Sitemap:` line in `public/robots.txt` both use it. Update both if the final domain differs.
 - Set `SITE.links.testflight` in `src/config.ts` to the real TestFlight or waitlist link. It is `#` for now.
 - If the app is renamed, change `SITE.name` in `src/config.ts`, then regenerate `public/og.png`, which has the name baked in.

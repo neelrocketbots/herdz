@@ -3,8 +3,8 @@ import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 
 export default defineConfig({
-  // TODO: replace with the real domain once the app name and domain are final.
-  site: 'https://herdle.example',
+  // TODO: herdie.app is not registered yet. Keep in sync with public/robots.txt.
+  site: 'https://herdie.app',
   output: 'static',
   trailingSlash: 'ignore',
   build: { inlineStylesheets: 'auto' },
