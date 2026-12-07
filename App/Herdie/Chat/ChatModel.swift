@@ -59,8 +59,8 @@ final class ChatModel {
     var pendingSends: [String] { pending.map(\.text) }
     /// Same sends with a stable unique id each (the same text can be pending twice).
     /// `queued` only while the turn runs: the buttons go as soon as it ends (the queue went with it).
-    var pendingItems: [PendingItem] { pending.map { PendingItem(id: $0.token, text: $0.text, images: $0.images, queued: $0.queued && isWorking) } }
-    struct PendingItem: Identifiable { let id: UUID; let text: String; let images: Int; let queued: Bool }
+    var pendingItems: [PendingItem] { pending.map { PendingItem(id: $0.token, text: $0.text, images: $0.images, queued: $0.queued && isWorking, stale: $0.stale) } }
+    struct PendingItem: Identifiable { let id: UUID; let text: String; let images: Int; let queued: Bool; var stale = false }
     private var pending: [Pending] = []
     private struct Pending {
         let token = UUID()
@@ -74,6 +74,10 @@ final class ChatModel {
         var files: [ComposerAttachment] = []
         /// Sent while Claude worked: it waits in Claude Code's queue (Edit and Send now apply).
         var queued = false
+        /// When it went, for `PendingTimeout`.
+        var sentAt = ContinuousClock.now
+        /// No record matched in time: the bubble offers Retry and Remove.
+        var stale = false
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
         var baseline: Set<String>
     }
@@ -179,6 +183,8 @@ final class ChatModel {
     @ObservationIgnored private var earlierLoad: Task<Bool, Never>?
     /// When this chat first saw the agent blocked (nil while not blocked).
     @ObservationIgnored private var blockedSince: ContinuousClock.Instant?
+    /// When the last turn ended (working or blocked to anything else).
+    @ObservationIgnored private var idleSince: ContinuousClock.Instant?
     /// The single background backfill, started by `refresh` while `run` is active.
     @ObservationIgnored private var backfillTask: Task<Void, Never>?
     /// Overlapping `run` calls (a quick pop and re-push) each count: one ending must not stop the other.
@@ -340,6 +346,7 @@ final class ChatModel {
         guard new != agent else { return }
         let old = agent
         agent = new
+        if old.isWorking || old.isBlocked, !new.isWorking, !new.isBlocked { idleSince = .now }
         // A turn only starts once the Mac's input was submitted: whatever a queue action left there is gone.
         // Not blocked to working: that is the answered prompt's turn going on.
         if new.isWorking, !old.isWorking, !old.isBlocked, macInputSuspect { clearMacInputFlag() }
@@ -948,6 +955,37 @@ final class ChatModel {
         }
     }
 
+    // MARK: Stale sends
+
+    /// Marks sends no record matched in time (`PendingTimeout`). The poll calls this; tests pass `now`.
+    func markStalePending(now: ContinuousClock.Instant = .now) {
+        for i in pending.indices where !pending[i].stale {
+            if PendingTimeout.isStale(sentAt: pending[i].sentAt, idleSince: idleSince, now: now,
+                                      queued: pending[i].queued, working: isWorking, blocked: isBlocked) {
+                pending[i].stale = true
+            }
+        }
+    }
+
+    func removePending(_ id: UUID) { pending.removeAll { $0.token == id } }
+
+    /// Re-reads first: if a record since the send holds the text (whitespace aside), it arrived changed, so the
+    /// bubble goes with "Sent". Otherwise it is sent again through the same gate as any send.
+    func retryPending(_ id: UUID) async {
+        guard let entry = pending.first(where: { $0.token == id && $0.stale }), !isGating, !isQueueActionBusy else { return }
+        await refresh()
+        guard pending.contains(where: { $0.token == id }) else { return }          // the re-read matched it
+        let since = userRecords().filter { !entry.baseline.contains($0.id) }.map(\.text)
+        if PendingTimeout.looselyDelivered(entry.sent, in: since) {
+            removePending(id)
+            queueNote = "Sent"
+            return
+        }
+        guard await passesGate() else { return }
+        removePending(id)
+        await deliver(text: entry.text, files: entry.files, mayQueue: true)
+    }
+
     // MARK: Queue
 
     /// A read a key press is bound to: the live status (`terminal.get`), then the screen.
@@ -1335,6 +1373,7 @@ final class ChatModel {
             await refreshStatus(force: false)
             // Ten seconds on, a prompt still unread is given up even without a refresh.
             updatePromptRead()
+            markStalePending()
         }
     }
 }

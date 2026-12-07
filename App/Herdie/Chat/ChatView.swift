@@ -388,13 +388,16 @@ struct PendingBubble: View {
                         .messageActions(pending.text)
                 }
                 HStack(spacing: 4) {
+                    if pending.stale { StaleActions(model: model, id: pending.id) }
                     if pending.queued && showsActions { QueuedActions(model: model) }
                     HStack(spacing: 4) {
                         if pending.images > 0 {
                             Image(systemName: "photo")
                             Text("\(pending.images)").accessibilityHidden(true)
                         }
-                        if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
+                        if busy { ProgressView().controlSize(.mini) }
+                        else if pending.stale { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
+                        else { Image(systemName: "clock") }
                     }
                     .font(.caption2).foregroundStyle(.secondary)
                     .accessibilityElement(children: .combine)
@@ -407,8 +410,30 @@ struct PendingBubble: View {
     private var busy: Bool { pending.queued && model.isQueueActionBusy }
 
     private var label: String {
-        let state = pending.queued ? (busy ? "Working" : "Queued") : "Sending"
+        let state = pending.stale ? "Not confirmed" : pending.queued ? (busy ? "Working" : "Queued") : "Sending"
         return pending.images > 0 ? "\(state), \(pending.images) \(pending.images == 1 ? "image" : "images")" : state
+    }
+}
+
+/// Beside a bubble no record matched: send again (after checking it didn't arrive), or drop it.
+struct StaleActions: View {
+    @Bindable var model: ChatModel
+    let id: UUID
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { Task { await model.retryPending(id) } } label: {
+                Image(systemName: "arrow.clockwise").font(.body).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("Retry")
+            Button { model.removePending(id) } label: {
+                Image(systemName: "xmark").font(.body).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .accessibilityLabel("Remove")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.blue)
+        .disabled(model.isSending)
     }
 }
 
