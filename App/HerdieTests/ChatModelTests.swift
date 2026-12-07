@@ -891,3 +891,38 @@ private final class SeenLog: @unchecked Sendable {
     let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
     #expect(model.spaceID == nil)
 }
+
+// MARK: - The approve sheet opens by itself once per prompt (B4) and never offline (B5)
+
+private func blockedJSON(statusMs: Int, msg: String = "approve Bash: ls") -> String {
+    #"{"address":"t1","state":"live","turn":1,"status_ms":\#(statusMs),"status":{"state":"blocked","app":"claude-code","msg":"\#(msg)"},"foreground":{"pid":42,"argv":["claude"]}}"#
+}
+
+@MainActor @Test func approveSheetAutoPresentsOncePerPrompt() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(model.claimAutoPresent(online: true))
+    // Back to the chat (a Space pushed and popped): the same prompt doesn't pop the sheet again.
+    #expect(!model.claimAutoPresent(online: true))
+    store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 2_000))])
+    model.syncAgent()
+    #expect(model.claimAutoPresent(online: true))
+    #expect(!model.claimAutoPresent(online: true))
+}
+
+@MainActor @Test func approveSheetNeverAutoPresentsOffline() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(!model.claimAutoPresent(online: false))
+    // Not spent while offline: once back, it still opens for this prompt.
+    #expect(model.claimAutoPresent(online: true))
+}
+
+@MainActor @Test func approveSheetDoesNotAutoPresentWhenNotBlocked() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(!model.claimAutoPresent(online: true))
+}

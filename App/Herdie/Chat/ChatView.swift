@@ -279,7 +279,7 @@ struct ChatView: View {
             }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
-        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent { showApprove = true } } }
+        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, openFile == nil, typingAllowsPresent, claimAutoPresent() { showApprove = true } } }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
         // Edit put the queued text in the draft: carry on typing.
         .onChange(of: model.focusTick) { _, _ in composerFocused = true }
@@ -292,8 +292,10 @@ struct ChatView: View {
             // A prompt means no dialog is open: that sheet goes either way.
             if blocked, !typingAllowsPresent { showDialog = false; return }
             // An approval outranks a file preview, the dialog and the footer sheet: close those first, then present.
+            // Offline the answer couldn't go: the bar says it, and other sheets stay.
+            if blocked, !online { return }
             switch ApproveHandoff.decide(blocked: blocked, previewOpen: otherSheetOpen) {
-            case .present: showApprove = true
+            case .present: if claimAutoPresent() { showApprove = true }
             case .dismiss: showApprove = false
             case .closePreviewThenPresent:
                 openFile = nil
@@ -303,7 +305,8 @@ struct ChatView: View {
                     try? await Task.sleep(for: .milliseconds(600))
                     guard !Task.isCancelled else { return }
                     // Only turns it on: the user may have opened the sheet themselves meanwhile.
-                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent { showApprove = true }
+                    if ApproveHandoff.shouldPresentAfterDelay(blocked: model.isBlocked, previewOpen: otherSheetOpen), typingAllowsPresent,
+                       claimAutoPresent() { showApprove = true }
                 }
             }
         }
@@ -320,6 +323,11 @@ struct ChatView: View {
             } })
         }
     }
+
+    private var online: Bool { app.connectionState?.isOnline ?? false }
+
+    /// The sheet opens by itself once per prompt, and only online (see `ChatModel.claimAutoPresent`).
+    private func claimAutoPresent() -> Bool { model.claimAutoPresent(online: online) }
 
     /// A sheet that would block the approve sheet's presentation.
     private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter }
