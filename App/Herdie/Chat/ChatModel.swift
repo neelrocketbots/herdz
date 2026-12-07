@@ -95,9 +95,10 @@ final class ChatModel {
     /// Internal (read-only) for tests.
     @ObservationIgnored private(set) var activeRuns = 0
     @ObservationIgnored private lazy var tracker: SubagentTracker? = deps.runner.map { SubagentTracker(source: deps.source, runner: $0) }
-    /// The turn the branch and PR were read at: they are read again once per turn.
+    /// The status read in flight; `statusAgain` asks for one more when it ends.
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var statusAgain = false
+    /// The turn the branch and PR were read at: they are read again once per turn.
     @ObservationIgnored private var repoTurn: UInt64?
     @ObservationIgnored private var repoCwd: String?
     @ObservationIgnored private var subagentsRefreshedAt: ContinuousClock.Instant?
