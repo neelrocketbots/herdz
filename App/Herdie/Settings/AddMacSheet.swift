@@ -2,7 +2,7 @@ import SwiftUI
 import HerdieSSH
 
 /// Settings › Add Mac: the form, then Key and Checking for that Mac, without touching the one in use.
-/// When the checks pass, switching is offered in words. A Mac this sheet saved but never finished goes on Cancel.
+/// When the checks pass, switching is offered in words. A Mac this sheet saved but never got through the checks goes on close.
 struct AddMacSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -14,7 +14,7 @@ struct AddMacSheet: View {
     @State private var passed: UUID?
     @State private var confirmSwitch = false
 
-    private var draftMac: MacConfig? { model.configs.macs.first { $0.target == draft.value.target } }
+    private var passedMac: MacConfig? { model.configs.macs.first { $0.id == passed } }
     private var currentName: String { model.configs.current?.name ?? "this Mac" }
 
     var body: some View {
@@ -30,10 +30,8 @@ struct AddMacSheet: View {
                 case .key: KeyView(draft: draft.value, next: { path.append(.checking) }, adding: true)
                 case .checking:
                     CheckingView(draft: draft.value, onDone: {
-                        guard let mac = draftMac else { return }
-                        passed = mac.id
-                        if mac.id == model.configs.currentID { dismiss() } else { confirmSwitch = true }
-                    }, adding: true)
+                        if passed == nil || passed == model.configs.currentID { dismiss() } else { confirmSwitch = true }
+                    }, adding: true, onPassed: { passed = $0 })
                 case .findMac: EmptyView()
                 }
             }
@@ -43,18 +41,17 @@ struct AddMacSheet: View {
                 }
             }
         }
-        .confirmationDialog("Switch to \(draftMac?.name ?? "")?", isPresented: $confirmSwitch, titleVisibility: .visible) {
-            Button("Switch to \(draftMac?.name ?? "")") {
+        .confirmationDialog("Switch to \(passedMac?.name ?? "")?", isPresented: $confirmSwitch, titleVisibility: .visible) {
+            Button("Switch to \(passedMac?.name ?? "")") {
                 let id = passed
                 Task { if let id { await model.switchMac(to: id) }; dismiss() }
             }
             Button("Keep \(currentName)", role: .cancel) { dismiss() }
         } message: {
-            Text("Herdie disconnects from \(currentName) and connects to \(draftMac?.name ?? "the new Mac").")
+            Text("Herdie disconnects from \(currentName) and connects to \(passedMac?.name ?? "the new Mac").")
         }
-        .onDisappear {
-            for id in created where id != passed { model.discardDraftMac(id) }
-        }
+        // A Mac whose checks passed stays saved (not current), even when the sheet closes with ✕.
+        .onDisappear { model.discardDrafts(created, keeping: passed) }
     }
 }
 
@@ -88,7 +85,8 @@ struct AddMacForm: View {
                 }
             } header: {
                 // The subtitle, right under the title as in the reference.
-                Text("The Mac that runs Herdr.").font(.body).foregroundStyle(.secondary).textCase(nil)
+                // An explicit colour: `.secondary` in a header is dimmed a second time.
+                Text("The Mac that runs Herdr.").font(.body).foregroundStyle(Color(uiColor: .secondaryLabel)).textCase(nil)
                     .padding(.leading, -16).padding(.bottom, 8)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
@@ -96,17 +94,24 @@ struct AddMacForm: View {
                     if hostEdited { TailscaleOnlyWarning(host: draft.target.host) }
                 }
             }
+            // At accessibility sizes a pinned button would cover the fields: it goes at the end of the form.
+            if typeSize.isAccessibilitySize {
+                Section { connectButton.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Connect a Mac")
         .onAppear { LocalNetworkPrompt.trigger() }
         .onChange(of: focus) { old, _ in if old == .host { hostEdited = true } }
         .safeAreaInset(edge: .bottom) {
-            Button(action: connect) { Text("Connect").frame(maxWidth: .infinity) }
-                .buttonStyle(.glassProminent).controlSize(.large)
-                .disabled(!draft.isValid)
-                .padding(.horizontal, 20).padding(.vertical, 8)
+            if !typeSize.isAccessibilitySize { connectButton.padding(.horizontal, 20).padding(.vertical, 8) }
         }
+    }
+
+    private var connectButton: some View {
+        Button(action: connect) { Text("Connect").frame(maxWidth: .infinity) }
+            .buttonStyle(.glassProminent).controlSize(.large)
+            .disabled(!draft.isValid)
     }
 
     private func row(_ label: String, @ViewBuilder field: () -> some View) -> some View {

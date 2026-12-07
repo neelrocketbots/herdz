@@ -8,6 +8,8 @@ struct CheckingView: View {
     var onDone: (() -> Void)? = nil
     /// Settings › Add Mac: check this Mac without making it current.
     var adding = false
+    /// Settings › Add Mac: the checks passed for this Mac (its id), before Done is tapped.
+    var onPassed: ((UUID) -> Void)? = nil
     @Environment(AppModel.self) private var model
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
@@ -93,6 +95,7 @@ struct CheckingView: View {
             let o = try await model.opener(for: mac)()
             opener = o
             report = try await ConnectionProbe.run(opener: o)
+            onPassed?(mac.id)
         } catch {
             failure = SSHErrorMapping.map(error)
         }

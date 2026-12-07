@@ -84,6 +84,9 @@ final class AppModel {
         // Read state lives in Herdr's shared `herdr.seen` label now; drop the old phone-only copy.
         UserDefaults.standard.removeObject(forKey: "herdie.lastSeenTurn")
         onboardingComplete = defaults.bool(forKey: "herdie.onboardingComplete")
+        // Add Mac saves a Mac before its key is trusted; one left over (the app was killed mid-sheet) goes.
+        // The current Mac stays even untrusted: onboarding is still checking it.
+        for mac in configs.macs where mac.pinnedHostKey == nil && mac.id != configs.currentID { configs.remove(id: mac.id) }
     }
 
     /// Set only by "Open Herdie" on the Checking screen — pinning the host key mid-check must not switch screens.
@@ -285,6 +288,11 @@ final class AppModel {
         removeSaved(id)
     }
 
+    /// Add Mac closing: the Macs it saved go, except `keeping` (one whose checks passed: saved, not current).
+    func discardDrafts(_ ids: Set<UUID>, keeping: UUID?) {
+        for id in ids where id != keeping { discardDraftMac(id) }
+    }
+
     /// Makes a saved, trusted Mac current: the old Mac's terminals, chats and saved transcripts go, then it connects.
     func switchMac(to id: UUID) async {
         guard id != configs.currentID, configs.macs.first(where: { $0.id == id })?.pinnedHostKey != nil else { return }
@@ -360,7 +368,9 @@ final class AppModel {
         configs.remove(id: id)
         seenHostKeys[id] = nil
         await clearMacState()
-        if !configs.macs.isEmpty { await restartConnection(); return }
+        // Only a trusted Mac takes over; half-added ones (no host key) go with it rather than reopen setup on them.
+        if configs.current?.pinnedHostKey != nil { await restartConnection(); return }
+        for mac in configs.macs { removeSaved(mac.id) }
         onboardingComplete = false
         defaults.set(false, forKey: "herdie.onboardingComplete")
     }
