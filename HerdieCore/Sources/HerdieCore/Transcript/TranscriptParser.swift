@@ -8,6 +8,10 @@ public enum TranscriptRecord: Equatable, Sendable {
     case thinking(uuid: String, text: String)
     case toolUse(id: String, name: String, input: JSONValue)
     case toolResult(toolUseID: String, text: String, isError: Bool)
+    /// A slash command or `!` shell command typed into Claude Code (see `HarnessTags`).
+    case command(uuid: String, text: String)
+    /// A message Claude Code wrote itself: a background task finished, a teammate's message, shell output.
+    case notice(uuid: String, title: String, detail: String?)
 }
 
 /// Claude Code 2.1.x JSONL → records. The only file that knows the transcript format.
@@ -43,21 +47,9 @@ public enum TranscriptParser {
         return String(hash, radix: 16)
     }
 
-    /// `hc send` wraps pasted text as `<hc from="t12">TEXT</hc>`; unwrap when the whole text is one envelope.
-    static func unwrapHC(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("<hc"), trimmed.hasSuffix("</hc>"),
-              let open = trimmed.firstIndex(of: ">") else { return text }
-        let tag = trimmed[trimmed.startIndex..<open]
-        guard tag == "<hc" || tag.hasPrefix("<hc ") else { return text }
-        let inner = trimmed[trimmed.index(after: open)...].dropLast("</hc>".count)
-        guard !inner.contains("<hc") else { return text }
-        return String(inner)
-    }
-
     private static func user(uuid: String, content: JSONValue, compact: Bool) -> [TranscriptRecord] {
         if let text = content.stringValue {
-            return compact ? [.compactSummary(uuid: uuid, text: preview(text))] : [.user(uuid: uuid, text: preview(unwrapHC(text)), imageCount: 0)]
+            return compact ? [.compactSummary(uuid: uuid, text: preview(HarnessTags.clean(text)))] : userRecords(uuid: uuid, text: text, images: 0)
         }
         var out: [TranscriptRecord] = []
         var texts: [String] = []
@@ -67,14 +59,35 @@ public enum TranscriptParser {
             case "tool_result":
                 guard let id = block["tool_use_id"]?.stringValue else { continue }
                 out.append(.toolResult(toolUseID: id, text: preview(resultText(block["content"])), isError: block["is_error"] == .bool(true)))
-            case "text": if let t = block["text"]?.stringValue { texts.append(unwrapHC(t)) }
+            case "text": if let t = block["text"]?.stringValue { texts.append(t) }
             case "image": images += 1
             default: continue
             }
         }
         if !texts.isEmpty || images > 0 {
-            let text = preview(texts.joined(separator: "\n"))
-            out.append(compact ? .compactSummary(uuid: uuid, text: text) : .user(uuid: uuid, text: text, imageCount: images))
+            let text = texts.joined(separator: "\n")
+            if compact {
+                out.append(.compactSummary(uuid: uuid, text: preview(HarnessTags.clean(text))))
+            } else {
+                out += userRecords(uuid: uuid, text: text, images: images)
+            }
+        }
+        return out
+    }
+
+    /// Harness parts become `command` / `notice` records (ids `<uuid>#h<n>`); plain text stays a `user` record.
+    private static func userRecords(uuid: String, text: String, images: Int) -> [TranscriptRecord] {
+        var out: [TranscriptRecord] = []
+        var plain: [String] = []
+        for (i, part) in HarnessTags.classify(text).enumerated() {
+            switch part {
+            case .text(let t): plain.append(t)
+            case .command(let c): out.append(.command(uuid: "\(uuid)#h\(i)", text: preview(c)))
+            case .notice(let title, let detail): out.append(.notice(uuid: "\(uuid)#h\(i)", title: preview(title), detail: detail.map(preview)))
+            }
+        }
+        if !plain.isEmpty || images > 0 {
+            out.append(.user(uuid: uuid, text: preview(plain.joined(separator: "\n")), imageCount: images))
         }
         return out
     }

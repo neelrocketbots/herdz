@@ -1,0 +1,73 @@
+import Testing
+@testable import HerdieCore
+
+@Test func harnessRecordsBecomeCommandsNoticesOrNothing() throws {
+    let r = try Fixture.text("transcript-harness.jsonl").split(separator: "\n")
+        .flatMap { TranscriptParser.parse(line: String($0)) }
+    #expect(r == [
+        .command(uuid: "h1#h0", text: "/clear"),
+        .command(uuid: "h2#h0", text: "/review PR 108"),
+        .command(uuid: "h5#h0", text: "! git status --short"),
+        .notice(uuid: "h6#h0", title: "Shell output", detail: "M README.md"),
+        .notice(uuid: "h7#h0", title: #"Background task finished: Background command "Run tests" completed (exit code 0)"#, detail: "All 42 tests passed."),
+        .notice(uuid: "h8#h0", title: "Message from island-idle-drag", detail: "The build is green; waiting on review."),
+        .user(uuid: "h10", text: "Fix the build", imageCount: 0),
+        .user(uuid: "h11", text: "Note from my phone: ship it", imageCount: 0),
+        .user(uuid: "h12", text: "<custom-thing>keep me</custom-thing>", imageCount: 0),
+    ])
+}
+
+@Test func harnessItemsFoldIntoChatItems() throws {
+    var t = Transcript()
+    t.append(try Fixture.text("transcript-harness.jsonl").split(separator: "\n").flatMap { TranscriptParser.parse(line: String($0)) })
+    #expect(t.items.first == .command(id: "h1#h0", text: "/clear"))
+    #expect(t.items.contains(.notice(id: "h8#h0", title: "Message from island-idle-drag", detail: "The build is green; waiting on review.")))
+}
+
+@Test func mentioningATagInProseStaysText() {
+    #expect(HarnessTags.classify("what does <command-name> do in the transcript?") == [.text("what does <command-name> do in the transcript?")])
+    #expect(HarnessTags.classify("I saw <teammate-message> without an id") == [.text("I saw <teammate-message> without an id")])
+    #expect(HarnessTags.classify("unclosed <system-reminder> here") == [.text("unclosed <system-reminder> here")])
+}
+
+@Test func shellOutputVariants() {
+    #expect(HarnessTags.classify("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>") == [.notice(title: "Shell command: no output", detail: nil)])
+    #expect(HarnessTags.classify("<bash-stdout></bash-stdout><bash-stderr>boom\n</bash-stderr>") == [.notice(title: "Shell error output", detail: "boom")])
+    #expect(HarnessTags.classify("<bash-stdout>a</bash-stdout><bash-stderr>b</bash-stderr>") == [.notice(title: "Shell output", detail: "a\nb")])
+}
+
+@Test func commandNameGetsOneSlashAndOptionalArgs() {
+    #expect(HarnessTags.commandLine(name: "compact", args: nil) == "/compact")
+    #expect(HarnessTags.commandLine(name: "/model", args: "  opus ") == "/model opus")
+}
+
+@Test func severalTaskNotificationsInOneRecord() {
+    let one = "<task-notification><summary>A done</summary></task-notification>"
+    let two = "<task-notification><summary>B done</summary><result>ok</result></task-notification>"
+    #expect(HarnessTags.classify(one + "\n" + two) == [
+        .notice(title: "Background task finished: A done", detail: nil),
+        .notice(title: "Background task finished: B done", detail: "ok"),
+    ])
+}
+
+@Test func envelopesAndRemindersAreStrippedAnywhere() {
+    #expect(HarnessTags.clean("<hc from=\"t1\">a</hc> and <hc>b</hc>") == "a and b")
+    #expect(HarnessTags.clean("<hcx>keep</hcx>") == "<hcx>keep</hcx>")
+    #expect(HarnessTags.clean("one<system-reminder>x</system-reminder>\ntwo<system-reminder>y</system-reminder>") == "onetwo")
+}
+
+@Test func compactSummaryDropsReminders() {
+    let line = #"{"type":"user","uuid":"c2","isCompactSummary":true,"message":{"content":"Summary:\n<system-reminder>\nTools used\n</system-reminder>\n1. Did things"}}"#
+    #expect(TranscriptParser.parse(line: line) == [.compactSummary(uuid: "c2", text: "Summary:\n1. Did things")])
+}
+
+@Test func hugeUserTextWithRemindersClassifiesFast() {
+    let big = String(repeating: "word ", count: 600_000)   // 3 MB
+    let text = big + "<system-reminder>\nnoise\n</system-reminder>\n" + big
+    let clock = ContinuousClock()
+    var parts: [HarnessContent] = []
+    let elapsed = clock.measure { parts = HarnessTags.classify(text) }
+    #expect(elapsed < .seconds(2))
+    guard case .text(let t) = parts.first else { Issue.record("not text"); return }
+    #expect(!t.contains("system-reminder"))
+}

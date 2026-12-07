@@ -23,10 +23,15 @@ public enum ChatItem: Equatable, Sendable, Identifiable {
     case thinking(id: String, text: String)
     case tool(ToolCall)
     case newSession(id: String)
+    /// A slash command or `!` shell command, shown as a user bubble.
+    case command(id: String, text: String)
+    /// A system row, expandable to `detail`.
+    case notice(id: String, title: String, detail: String?)
 
     public var id: String {
         switch self {
-        case .user(let id, _, _), .compactSummary(let id, _), .assistant(let id, _), .thinking(let id, _): id
+        case .user(let id, _, _), .compactSummary(let id, _), .assistant(let id, _), .thinking(let id, _),
+             .command(let id, _), .notice(let id, _, _): id
         case .tool(let call): call.id
         case .newSession(let id): "session:\(id)"
         }
@@ -100,6 +105,8 @@ public struct Transcript: Equatable, Sendable {
         case .compactSummary(let uuid, let text): item = .compactSummary(id: uuid, text: text)
         case .assistantText(let uuid, let text): item = .assistant(id: uuid, text: text)
         case .thinking(let uuid, let text): item = .thinking(id: uuid, text: text)
+        case .command(let uuid, let text): item = .command(id: uuid, text: text)
+        case .notice(let uuid, let title, let detail): item = .notice(id: uuid, title: title, detail: detail)
         }
         guard !items.contains(where: { $0.id == item.id }) else { return false }
         items.insert(item, at: index)

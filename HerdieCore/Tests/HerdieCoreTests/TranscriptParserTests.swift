@@ -39,7 +39,7 @@ private func records(_ name: String) throws -> [TranscriptRecord] {
     #expect(TranscriptParser.parse(line: a) == expected)
     #expect(TranscriptParser.parse(line: b) == expected)
     let mid = #"{"type":"user","uuid":"u8","message":{"content":"see <hc>x</hc> here"}}"#
-    #expect(TranscriptParser.parse(line: mid) == [.user(uuid: "u8", text: "see <hc>x</hc> here", imageCount: 0)])
+    #expect(TranscriptParser.parse(line: mid) == [.user(uuid: "u8", text: "see x here", imageCount: 0)])
 }
 
 @Test func hugeToolResultIsTruncated() {

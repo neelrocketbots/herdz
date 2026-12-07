@@ -24,7 +24,34 @@ struct ChatItemRow: View {
             ToolRow(call: call)
         case .newSession:
             HStack { VStack { Divider() }; Text("New session").font(.caption).foregroundStyle(.secondary); VStack { Divider() } }
+        case .command(_, let text):
+            HStack { Spacer(minLength: 40)
+                Text(text).font(.callout.monospaced()).textSelection(.enabled)
+                    .padding(10).background(.blue.opacity(0.25), in: .rect(cornerRadius: 16))
+            }
+        case .notice(_, let title, let detail):
+            NoticeRow(title: title, detail: detail)
         }
+    }
+}
+
+/// A line Claude Code wrote itself (background task, teammate message, shell output); expandable when it has detail.
+struct NoticeRow: View {
+    let title: String
+    let detail: String?
+    var body: some View {
+        if let detail {
+            DisclosureGroup {
+                Text(detail).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    .lineLimit(60).frame(maxWidth: .infinity, alignment: .leading)
+            } label: { label }
+            .tint(.secondary)
+        } else {
+            label
+        }
+    }
+    private var label: some View {
+        Label(title, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
     }
 }
 

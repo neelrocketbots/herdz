@@ -12,6 +12,8 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"user","uuid":"u2","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"File created"}]}}
 {"type":"assistant","uuid":"a2","sessionId":"s1","isSidechain":true,"message":{"content":[{"type":"text","text":"subagent chatter"}]}}
 {"type":"assistant","uuid":"a3","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"server_tool_use","id":"x"}]}}
+{"type":"user","uuid":"h1","sessionId":"s1","message":{"role":"user","content":"<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>PR 108</command-args>"}}
+{"type":"user","uuid":"h2","sessionId":"s1","message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n<summary>Background command \"Run tests\" completed (exit code 0)</summary>\n<result>All 42 tests passed.</result>\n</task-notification>"}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
     func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
