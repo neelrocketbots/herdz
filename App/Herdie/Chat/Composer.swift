@@ -7,23 +7,25 @@ struct Composer: View {
     var body: some View {
         VStack(spacing: 6) {
             if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange) }
-            ComposerStatus(model: model)
             HStack(alignment: .bottom, spacing: 8) {
-                if focused.wrappedValue {
-                    Button { focused.wrappedValue = false } label: {
-                        Image(systemName: "keyboard.chevron.compact.down").frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(.glass).accessibilityLabel("Hide keyboard")
-                }
                 TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
                     .lineLimit(1...6).padding(10).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
                     .focused(focused)
                     .accessibilityLabel("Message")
+                    .accessibilityAction(named: "Hide keyboard") { focused.wrappedValue = false }
                     .disabled(model.isBlocked)
                 SendStopButton(model: model)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        // Swipe down on the input to hide the keyboard (the list also dismisses it interactively).
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { g in
+                if g.translation.height > 30, abs(g.translation.height) > abs(g.translation.width) {
+                    focused.wrappedValue = false
+                }
+            }
+        )
     }
 }
 
@@ -69,51 +71,37 @@ struct SendStopButton: View {
             .frame(width: 36, height: 36)
         }
         .buttonStyle(.glass)
+        .overlay { if model.isWorking || model.isBlocked { WorkingRing(paused: model.isBlocked) } }
         .tint(mode == .stop ? .red : .blue)
         .disabled(model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
         .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : "Send")
+        .accessibilityValue(model.isBlocked ? "Waiting for approval" : model.isWorking ? "Claude is working" : "")
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .onChange(of: mode) { changedAt = .now }
     }
 }
 
-/// What the agent is doing, as one small icon above the input: approval, the running tool, or thinking.
-/// Idle shows nothing. Lives in the composer so its changes don't touch the message list.
-struct ComposerStatus: View {
-    let model: ChatModel
+/// A thin ring around Send/Stop while Claude works: spinning, or a still full ring under Reduce Motion.
+/// Orange and still while a prompt waits for approval. Not hit-testable, so taps reach the button.
+struct WorkingRing: View {
+    var paused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spin = false
 
     var body: some View {
-        if let state {
-            Image(systemName: state.icon)
-                .symbolEffect(.pulse, options: .repeating, isActive: state.busy && !reduceMotion)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(state.tint)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 6)
-                .accessibilityLabel(state.label)
-        }
-    }
-
-    private var state: (icon: String, label: String, tint: Color, busy: Bool)? {
-        if model.isBlocked { return ("hand.raised.fill", "Waiting for approval", .orange, false) }
-        guard model.isWorking else { return nil }
-        if let tool = model.transcript.pendingToolUse {
-            return (Self.icon(forTool: tool.name), "Running \(tool.name)", .secondary, true)
-        }
-        return ("brain", "Claude is thinking", .secondary, true)
-    }
-
-    static func icon(forTool name: String) -> String {
-        switch name {
-        case "Bash", "BashOutput", "KillShell": "terminal"
-        case "Edit", "MultiEdit", "Write", "NotebookEdit": "pencil"
-        case "Read": "doc.text"
-        case "Grep", "Glob": "magnifyingglass"
-        case "WebFetch", "WebSearch": "globe"
-        case "Task", "Agent": "person.2"
-        case "TodoWrite": "checklist"
-        default: "wrench.and.screwdriver"
-        }
+        let still = paused || reduceMotion
+        Circle()
+            .trim(from: 0, to: still ? 1 : 0.3)
+            .stroke(paused ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .opacity(still ? 0.6 : 1)
+            .rotationEffect(.degrees(spin ? 360 : 0))
+            .padding(-3)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear { spin = false; if !still { withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spin = true } } }
+            .onChange(of: still) { _, s in
+                if s { withAnimation(nil) { spin = false } }
+                else { withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spin = true } }
+            }
     }
 }

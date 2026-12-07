@@ -533,9 +533,3 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(ChatModel.previewContext(session: nil, foregroundCwd: nil) == nil)
     #expect(ChatModel.previewContext(session: nil, foregroundCwd: "") == nil)
 }
-
-@Test func composerToolIconsAreSymbols() {
-    #expect(ComposerStatus.icon(forTool: "Bash") == "terminal")
-    #expect(ComposerStatus.icon(forTool: "Edit") == "pencil")
-    #expect(ComposerStatus.icon(forTool: "Mystery") == "wrench.and.screwdriver")
-}
