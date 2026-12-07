@@ -85,6 +85,7 @@ struct CodeCopyButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(tint)
         .accessibilityLabel(done ? "Copied" : "Copy code")
+        .haptic(.success, trigger: copies)
         .task(id: copies) {
             guard done else { return }
             try? await Task.sleep(for: .seconds(1.5))

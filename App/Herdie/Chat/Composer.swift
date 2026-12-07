@@ -187,7 +187,7 @@ struct SendStopButton: View {
         .buttonStyle(.plain)
         .disabled(!isOnline || model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
         .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : model.visibleSuggestion != nil ? "Send suggestion" : "Send")
-        .sensoryFeedback(.impact(weight: .medium), trigger: stops)
+        .haptic(.impact(weight: .medium), trigger: stops)
         .onChange(of: mode) { old, new in if Self.armsTapGuard(from: old, to: new) { changedAt = .now } }
     }
 }
