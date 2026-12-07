@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 import HerdieCore
 
 struct Composer: View {
@@ -7,6 +9,8 @@ struct Composer: View {
     /// False while the link to the Mac is down: Send waits (the draft stays).
     var isOnline = true
     static let bashPink = Color(red: 1, green: 0.42, blue: 0.71)
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var pasteboardHasImage = UIPasteboard.general.hasImages
     private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
         VStack(spacing: 6) {
@@ -16,7 +20,16 @@ struct Composer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange) }
+            if !model.attachments.isEmpty || pasteboardHasImage {
+                AttachmentStrip(model: model, pasteboardHasImage: pasteboardHasImage)
+            }
             HStack(alignment: .bottom, spacing: 8) {
+                let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
+                PhotosPicker(selection: $picked, maxSelectionCount: max(1, room), matching: .images) {
+                    Image(systemName: "photo").font(.system(size: 22)).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .disabled(model.isBlocked || room == 0)
+                .accessibilityLabel("Add photo")
                 TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
                     .lineLimit(1...6).padding(10).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
                     // `!` runs the rest as a shell command on the Mac (Claude Code's bash mode): pink, as in the terminal.
@@ -35,6 +48,17 @@ struct Composer: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: model.slashMatches.isEmpty)
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task { for item in items { if let d = try? await item.loadTransferable(type: Data.self) { await model.addImage(d) } } }
+        }
+        .onDrop(of: [.image], isTargeted: nil) { providers in
+            ImageLoading.add(providers, to: model)
+            return !providers.isEmpty
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in pasteboardHasImage = UIPasteboard.general.hasImages }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in pasteboardHasImage = UIPasteboard.general.hasImages }
         .padding(.horizontal, 12).padding(.vertical, 8)
         // Swipe down on the input to hide the keyboard (the list also dismisses it interactively).
         .simultaneousGesture(
@@ -64,11 +88,13 @@ struct SendStopButton: View {
 
     enum Mode: Equatable { case send, sending, stop, idle }
 
-    private var mode: Mode { Self.mode(sending: model.isSending, draft: model.draft, working: model.isWorking) }
+    private var mode: Mode {
+        Self.mode(sending: model.isSending, draft: model.draft, working: model.isWorking, hasAttachments: !model.attachments.isEmpty)
+    }
 
-    static func mode(sending: Bool, draft: String, working: Bool) -> Mode {
+    static func mode(sending: Bool, draft: String, working: Bool, hasAttachments: Bool = false) -> Mode {
         if sending { return .sending }
-        if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
+        if hasAttachments || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
         if working { return .stop }
         return .idle
     }

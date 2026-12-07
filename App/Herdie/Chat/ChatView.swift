@@ -79,7 +79,16 @@ struct ChatView: View {
                         HStack { Spacer(minLength: 40)
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
-                                Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Sending")
+                                HStack(spacing: 4) {
+                                    if pending.images > 0 {
+                                        Image(systemName: "photo")
+                                        Text("\(pending.images)").accessibilityHidden(true)
+                                    }
+                                    Image(systemName: "clock").accessibilityLabel("Sending")
+                                }
+                                .font(.caption2).foregroundStyle(.secondary)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel(pending.images > 0 ? "Sending, \(pending.images) \(pending.images == 1 ? "image" : "images")" : "Sending")
                             }
                         }
                     }

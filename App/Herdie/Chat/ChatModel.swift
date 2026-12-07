@@ -54,11 +54,18 @@ final class ChatModel {
     /// Texts sent but not yet seen as a new user record in the transcript.
     var pendingSends: [String] { pending.map(\.text) }
     /// Same sends with a stable unique id each (the same text can be pending twice).
-    var pendingItems: [(id: UUID, text: String)] { pending.map { ($0.token, $0.text) } }
+    var pendingItems: [PendingItem] { pending.map { PendingItem(id: $0.token, text: $0.text, images: $0.images, queued: $0.queued) } }
+    struct PendingItem: Identifiable { let id: UUID; let text: String; let images: Int; let queued: Bool }
     private var pending: [Pending] = []
     private struct Pending {
         let token = UUID()
+        /// What the user typed.
         let text: String
+        /// What was sent (text plus image paths); what a transcript record is matched against.
+        var sent: String
+        var paths: [String] = []
+        let images: Int
+        var queued = false
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
         var baseline: Set<String>
     }
@@ -85,6 +92,8 @@ final class ChatModel {
     /// It can lag the Mac: an answer is bound to it, and `AgentActions` refuses if the live prompt differs.
     private(set) var blockedPrompt: PromptStamp?
     var draft = ""
+    /// Pictures waiting to go with the next send (at most `ImageUploadPolicy.maxImages`).
+    private(set) var attachments: [ComposerAttachment] = []
     /// Built-ins at once; the Mac's own commands once `loadCommands` has read them.
     private(set) var commands = BuiltinCommands.all
     /// The slash list: only while the draft is `/name` being typed.
@@ -426,7 +435,7 @@ final class ChatModel {
         var claimed = Set<String>()
         var remaining: [Pending] = []
         for p in pending {
-            let match = userRecords().first { $0.text == p.text && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
+            let match = userRecords().first { (p.paths.isEmpty ? $0.text == p.sent : AttachmentMessage.matches(sent: p.sent, paths: p.paths, record: $0.text)) && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
             if let match { claimed.insert(match.id) } else { remaining.append(p) }
         }
         for i in remaining.indices { remaining[i].baseline.formUnion(claimed) }
@@ -507,20 +516,56 @@ final class ChatModel {
         }
     }
 
+    func attach(_ a: ComposerAttachment) {
+        guard attachments.count < ImageUploadPolicy.maxImages else { return }
+        attachments.append(a)
+    }
+
+    func removeAttachment(_ id: UUID) { attachments.removeAll { $0.id == id } }
+
+    /// Encodes off the main actor, then attaches. Never touches the draft.
+    func addImage(_ original: Data) async {
+        guard attachments.count < ImageUploadPolicy.maxImages else { return }
+        guard let a = await ImageAttachmentEncoder.make(from: original) else { error = "Image too large."; return }
+        attach(a)
+    }
+
+    /// One order for every composer feature: resolve the text, guard, gate, snapshot, capture, upload, send, follow up.
     func send() async {
+        // 1. Text: the trimmed draft. (Task 8: an empty draft sends the visible suggestion here.)
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let entry = Pending(text: text, baseline: Set(userRecords().map(\.id)))
+        // 2. Something to send.
+        guard !text.isEmpty || !attachments.isEmpty else { return }
+        // 3. (Task 6: dialog gate, `checkForDialog`, goes here.)
+        // 4. Snapshot and clear.
+        let files = attachments
+        let entry = Pending(text: text, sent: text, images: files.count, baseline: Set(userRecords().map(\.id)))
         pending.append(entry)
         draft = ""
+        attachments = []
+        // 5. (Task 7: capture `wasWorking = isWorking` here, before the await changes the status.)
         sendsInFlight += 1
         defer { sendsInFlight -= 1 }
         do {
-            try await deps.send(terminalID, text)
+            // 6. Upload.
+            var paths: [String] = []
+            if !files.isEmpty {
+                guard let composer = deps.composer else { throw ActionError.unavailable }
+                for f in files { paths.append(try await composer.put(terminalID, f.name, f.data)) }
+            }
+            // 7-8. Send, matching the record by the full message.
+            let sent = AttachmentMessage.compose(text: text, paths: paths)
+            if let i = pending.firstIndex(where: { $0.token == entry.token }) {
+                pending[i].paths = paths
+                pending[i].sent = sent
+            }
+            try await deps.send(terminalID, sent)
             error = nil
+            // 9. (Task 6: schedule the stored slash follow-up here.)
         } catch {
             pending.removeAll { $0.token == entry.token }
             draft = text
+            attachments = files
             if !(error is CancellationError) {
                 self.error = (error as? ActionError)?.message ?? "Couldn't send."
             }

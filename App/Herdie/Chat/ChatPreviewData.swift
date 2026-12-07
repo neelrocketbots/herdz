@@ -1,5 +1,6 @@
 #if DEBUG
 import SwiftUI
+import UIKit
 import HerdieCore
 
 /// In-memory transcript for `-herdiePreviewChat` and #Preview.
@@ -66,7 +67,7 @@ struct TranscriptGrepRunner: CommandRunner {
 
 @MainActor
 enum ChatPreviewData {
-    static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false) -> ChatModel {
+    static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
@@ -89,6 +90,14 @@ enum ChatPreviewData {
         )
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
         if slash { model.draft = "/co" }
+        if attachments {
+            for color in [UIColor.systemTeal, .systemOrange] {
+                let png = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 160)).pngData { c in
+                    color.setFill(); c.fill(CGRect(x: 0, y: 0, width: 160, height: 160))
+                }
+                model.attach(ComposerAttachment(id: UUID(), data: png, format: .png, thumbnail: png))
+            }
+        }
         return model
     }
 
@@ -107,6 +116,7 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewSlow`: 600 messages over a link that takes 1 s per read.
     /// `-herdiePreviewLongPrompt`: the pending command runs over four lines.
     /// `-herdiePreviewSlash`: the draft is `/co`, so the slash list shows.
+    /// `-herdiePreviewAttachments`: two pictures wait in the composer.
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
     @State private var model = ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
@@ -114,7 +124,8 @@ struct ChatPreviewScreen: View {
             blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"),
             slow: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlow"),
             longPrompt: ProcessInfo.processInfo.arguments.contains("-herdiePreviewLongPrompt"),
-            slash: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlash"))
+            slash: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlash"),
+            attachments: ProcessInfo.processInfo.arguments.contains("-herdiePreviewAttachments"))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.
