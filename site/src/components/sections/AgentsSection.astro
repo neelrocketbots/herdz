@@ -1,4 +1,6 @@
 ---
+import { SITE } from '../../config';
+import BrandMark from '../ui/BrandMark.astro';
 import { STATUS, STATUS_ORDER, agentsByStatus } from '../../data/agents';
 import { features } from '../../data/features';
 import FeatureSection from './FeatureSection.astro';
@@ -7,10 +9,28 @@ const tiles = STATUS_ORDER.map((status) => {
   const agents = agentsByStatus(status);
   return { status, meta: STATUS[status], count: agents.length, example: agents[0] };
 });
+const needs = agentsByStatus('needs')[0];
 const summary = tiles.map((t) => `${t.count} ${t.meta.label.toLowerCase()}`).join(', ');
 ---
 
 <FeatureSection feature={features.agents} sectionId="features">
+  {
+    needs && (
+      <figure class="inapp">
+        <figcaption>In-app banner · only while {SITE.name} is open</figcaption>
+        <div class="banner">
+          <span class="app-icon" aria-hidden="true">
+            <BrandMark size={22} showName={false} />
+          </span>
+          <span class="banner-text">
+            <b>{needs.name} needs you</b>
+            <span>Run npm run migrate?</span>
+          </span>
+          <span class="review">Review</span>
+        </div>
+      </figure>
+    )
+  }
   <ul class="board" aria-label={`Agents grouped by status: ${summary}.`}>
     {
       tiles.map((t) => (
@@ -29,6 +49,65 @@ const summary = tiles.map((t) => `${t.count} ${t.meta.label.toLowerCase()}`).joi
 </FeatureSection>
 
 <style>
+  .inapp {
+    width: min(100%, 480px);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  figcaption {
+    padding-left: var(--space-2);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-ink-3);
+  }
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 12px 12px 12px;
+    border-radius: 22px;
+    background: #1b1c21;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 16px 40px rgba(0, 0, 0, 0.55);
+    line-height: 1.3;
+  }
+  .app-icon {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 11px;
+    background: #000;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: grid;
+    place-items: center;
+  }
+  .banner-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 15px;
+  }
+  .banner-text b {
+    font-weight: 600;
+  }
+  .banner-text span {
+    color: var(--c-ink-3);
+    font-size: 14px;
+  }
+  .review {
+    padding: 8px 14px;
+    border-radius: var(--r-pill);
+    background: var(--c-amber);
+    color: var(--c-on-amber);
+    font-size: 14px;
+    font-weight: 600;
+  }
   .board {
     list-style: none;
     padding: 0;
