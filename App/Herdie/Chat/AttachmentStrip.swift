@@ -3,22 +3,13 @@ import UIKit
 import UniformTypeIdentifiers
 import HerdieCore
 
-/// Pictures waiting to be sent, with a remove button on each, and a paste chip while the clipboard holds an image.
+/// Pictures waiting to be sent, with a remove button on each.
 struct AttachmentStrip: View {
     @Bindable var model: ChatModel
-    let pasteboardHasImage: Bool
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
-                if pasteboardHasImage && model.attachments.count < ImageUploadPolicy.maxImages {
-                    PasteButton(payloadType: ImagePayload.self) { payloads in
-                        ImageLoading.add(payloads, to: model)
-                    }
-                    .labelStyle(.iconOnly).buttonBorderShape(.circle)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .padding(.top, 22).padding(.trailing, 8)
-                }
                 ForEach(Array(model.attachments.enumerated()), id: \.element.id) { index, a in
                     thumbnail(a, index: index)
                 }

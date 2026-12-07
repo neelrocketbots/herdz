@@ -10,8 +10,9 @@ struct Composer: View {
     var isOnline = true
     static let bashPink = Color(red: 1, green: 0.42, blue: 0.71)
     @State private var picked: [PhotosPickerItem] = []
+    @State private var showPicker = false
     @State private var pasteboardHasImage = UIPasteboard.general.hasImages
-    /// The photo button's icon follows Dynamic Type; its target stays at least 44 pt.
+    /// The + button's icon follows Dynamic Type; its target stays at least 44 pt.
     @ScaledMetric(relativeTo: .title2) private var photoSize: CGFloat = 22
     private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
@@ -22,17 +23,27 @@ struct Composer: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
-            if !model.attachments.isEmpty || (pasteboardHasImage && !model.isBlocked) {
-                AttachmentStrip(model: model, pasteboardHasImage: pasteboardHasImage && !model.isBlocked)
+            if !model.attachments.isEmpty {
+                AttachmentStrip(model: model)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 let room = max(0, ImageUploadPolicy.maxImages - model.attachments.count)
                 let iconSize = photoSize
-                PhotosPicker(selection: $picked, maxSelectionCount: max(1, room), matching: .images) {
-                    Image(systemName: "photo").font(.system(size: iconSize)).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                // One + for pictures: the photo library, and a paste item while the clipboard holds an image.
+                Menu {
+                    Button { showPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+                    if pasteboardHasImage {
+                        PasteButton(payloadType: ImagePayload.self) { payloads in
+                            ImageLoading.add(payloads, to: model)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: iconSize))
+                        .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 }
                 .disabled(model.isBlocked || room == 0)
-                .accessibilityLabel("Add photo")
+                .accessibilityLabel("Add image")
+                .photosPicker(isPresented: $showPicker, selection: $picked, maxSelectionCount: max(1, room), matching: .images)
                 ZStack(alignment: .trailing) {
                 TextField(model.isBlocked ? "Waiting for approval" : (model.visibleSuggestion ?? "Reply"), text: $model.draft, axis: .vertical)
                     .lineLimit(1...6).padding(10)
