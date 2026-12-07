@@ -10,7 +10,7 @@ public struct RPCCall: Equatable, Sendable {
 /// The Terminal screen's key bar.
 public enum TerminalKey: String, CaseIterable, Sendable {
     case esc, ctrlC, tab, shiftTab, left, up, down, right, enter
-    /// hc's key names (`hc keys --help` names enter, esc, tab, up, ctrl+c; shift+tab, left and right follow the same pattern).
+    /// hc's key names. Verified live: shift+tab sends ESC[Z, left ESC[D, right ESC[C.
     public var hcName: String {
         switch self {
         case .ctrlC: "ctrl+c"

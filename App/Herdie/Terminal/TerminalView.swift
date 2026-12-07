@@ -8,35 +8,57 @@ struct TerminalView: View {
 
     init(model: TerminalScreenModel) { _model = State(initialValue: model) }
 
+    /// Within this many points of the end counts as "at the bottom".
+    private static let nearBottom: CGFloat = 48
+    @State private var atBottom = true
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView([.vertical, .horizontal]) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(model.lines.enumerated()), id: \.offset) { _, line in
-                        Text(line.isEmpty ? " " : line)
-                            .font(.system(size: 11, design: .monospaced))
-                            .fixedSize()
-                    }
+                    Text(model.lines.joined(separator: "\n"))
+                        .font(.system(.caption, design: .monospaced))
+                        .fixedSize()
+                        .textSelection(.enabled)
                     Color.clear.frame(width: 1, height: 1).id("bottom")
                 }
                 .padding(12)
-                .textSelection(.enabled)
             }
             .defaultScrollAnchor(.bottomLeading)
-            .onChange(of: model.lines) { proxy.scrollTo("bottom", anchor: .bottomLeading) }
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentSize.height - geo.contentOffset.y - geo.containerSize.height < Self.nearBottom
+            } action: { _, near in atBottom = near }
+            .onChange(of: model.lines) {
+                if atBottom { proxy.scrollTo("bottom", anchor: .bottomLeading) }
+            }
         }
+        .overlay(alignment: .bottom) { errorBanner }
+        .animation(.default, value: model.error)
         .background(AppBackground())
         .safeAreaInset(edge: .bottom) { controls }
         .navigationTitle(model.terminal?.programName ?? "Terminal")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.terminalID) { await model.run() }
+        .onChange(of: model.error) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+    }
+
+    @ViewBuilder private var errorBanner: some View {
+        if let error = model.error {
+            Text(error)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: .capsule)
+                .padding(.bottom, 8)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+        }
     }
 
     private var controls: some View {
         VStack(spacing: 8) {
-            if let error = model.error {
-                Text(error).font(.caption).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
-            }
             KeyBar { key in Task { await model.press(key) } }
             HStack(spacing: 8) {
                 TextField("Run a command…", text: $model.draft)
@@ -45,6 +67,7 @@ struct TerminalView: View {
                     .autocorrectionDisabled()
                     .submitLabel(.send)
                     .onSubmit { Task { await model.send() } }
+                    .disabled(model.isSending)
                     .padding(10)
                     .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
                     .accessibilityLabel("Command")
