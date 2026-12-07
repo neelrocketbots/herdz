@@ -361,3 +361,61 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     #expect(configs.macs.isEmpty)
     #expect(app.connection == nil)
 }
+
+@MainActor private func waitConnected(_ app: AppModel) async throws {
+    for _ in 0..<500 where app.connectionState != .connected || app.connection?.requests == nil {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(app.connectionState == .connected)
+}
+
+/// hc addresses repeat across Macs (both have a `t1`): what was built for Mac A must never reach Mac B.
+@MainActor @Test func depsBuiltForOneMacNeverReachAnother() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let macA = RecordingOpener(), macB = RecordingOpener()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { target, _, _, _ in target.host == "a" ? macA : macB })
+    app.startConnection()
+    try await waitConnected(app)
+    let chat = app.chatDeps()
+    let terminal = app.liveTerminalDeps()
+    _ = try? await chat.send("t1", "on a")               // still Mac A: goes there
+    #expect(macA.actions == ["terminal.send"])
+    await app.switchMac(to: b.id)
+    #expect(configs.currentID == b.id)
+    try await waitConnected(app)
+    await #expect(throws: ActionError.offline) { _ = try await chat.send("t1", "hi") }
+    await #expect(throws: ActionError.offline) { _ = try await chat.stop("t1") }
+    await #expect(throws: ActionError.offline) { _ = try await chat.screen?("t1") }
+    await #expect(throws: ActionError.offline) { _ = try await chat.locate(42) }
+    await #expect(throws: (any Error).self) { try await chat.composer?.keys("t1", ["Up"]) }
+    await #expect(throws: (any Error).self) { _ = try await chat.composer?.status("t1") }
+    await #expect(throws: (any Error).self) { _ = try await chat.source.read(path: "/p", offset: 1, limit: 10) }
+    await #expect(throws: ActionError.offline) { _ = try await chat.runner?.run("ls", timeout: 1) }
+    await #expect(throws: ActionError.offline) { try await terminal.keys("t1", ["Up"]) }
+    await #expect(throws: ActionError.offline) { try await terminal.send("t1", "hi") }
+    await #expect(throws: ActionError.offline) { _ = try await terminal.screen("t1", 0) }
+    #expect(macB.actions.isEmpty)
+    // Deps built now are Mac B's.
+    _ = try? await app.chatDeps().send("t1", "on b")
+    #expect(macB.actions == ["terminal.send"])
+    await app.stopConnection()
+}
+
+@MainActor @Test func aMacChangeBumpsTheGeneration() async throws {
+    let (defaults, configs, _, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let g0 = app.macGeneration
+    app.banners.visibleChatID = "t7"
+    await app.switchMac(to: b.id)
+    #expect(app.macGeneration == g0 + 1)
+    #expect(app.banners.visibleChatID == nil)
+    app.banners.visibleChatID = "t7"
+    await app.forgetCurrentMac()
+    #expect(app.macGeneration == g0 + 2)
+    #expect(app.banners.visibleChatID == nil)
+    await app.stopConnection()
+}

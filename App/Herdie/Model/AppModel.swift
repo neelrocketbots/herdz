@@ -25,6 +25,8 @@ final class AppModel {
     var hcVersion: String? { previewHcVersion ?? connection?.hcVersion }
     var previewHcVersion: String?
     private(set) var key: SSHKey?
+    /// Bumped each time the current Mac changes (switch or forget): open screens belong to the old one.
+    private(set) var macGeneration = 0
     /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
     @ObservationIgnored private var chatModelsMacID: UUID?
@@ -190,46 +192,55 @@ final class AppModel {
         for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
     }
 
-    @ObservationIgnored private lazy var slashCatalog = SlashCatalog(runner: LiveCommandRunner { [weak self] in await self?.connection?.requests })
+    /// One per Mac (its folders' commands): replaced when the Mac changes.
+    @ObservationIgnored private lazy var slashCatalog = makeSlashCatalog()
+    private func makeSlashCatalog() -> SlashCatalog {
+        let mac = configs.currentID
+        return SlashCatalog(runner: LiveCommandRunner { [weak self] in await self?.requests(for: mac) })
+    }
 
-    private func chatDeps() -> ChatDeps {
+    /// The live connection's request client, only while `mac` is still the current Mac. hc addresses repeat
+    /// across Macs (both have a `t1`), so anything built for one Mac must never reach another.
+    func requests(for mac: UUID?) -> HCClient? {
+        guard configs.currentID == mac else { return nil }
+        return connection?.requests
+    }
+
+    func chatDeps() -> ChatDeps {
         // Read the connection when each call runs: a model made before connecting (or across a restart) stays live.
-        ChatDeps(
+        // Bound to the Mac current now: after a switch every call throws `.offline`.
+        let mac = configs.currentID
+        let client: @Sendable () async -> HCClient? = { [weak self] in await self?.requests(for: mac) }
+        return ChatDeps(
             locate: { [weak self] pid in
                 // No link is "not connected", not "no session": the chat must not say the conversation is missing.
-                guard let connection = await self?.connection, let client = await connection.requests else { throw ActionError.offline }
+                guard let self, let client = await requests(for: mac), let connection = await connection else { throw ActionError.offline }
                 let dirs = await connection.configDirs
                 return try await SessionLocator(configDirs: dirs, files: HCFileReader(client: client)).locate(pid: pid)
             },
-            source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
-            send: { [weak self] t, text in try await Self.actions(self).reply(terminal: t, text: text) },
-            stop: { [weak self] t in try await Self.actions(self).stop(terminal: t) },
-            approve: { [weak self] t, d, expected, pending in
-                try await Self.actions(self).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
+            source: LiveTranscriptSource(client: client),
+            send: { t, text in try await AgentActions(client: Self.require(client)).reply(terminal: t, text: text) },
+            stop: { t in try await AgentActions(client: Self.require(client)).stop(terminal: t) },
+            approve: { t, d, expected, pending in
+                try await AgentActions(client: Self.require(client)).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
             },
-            markSeen: { [weak self] t in try await Self.terminalActions(self).markSeen(t) },
+            markSeen: { t in try await TerminalActions(client: Self.require(client)).markSeen(t) },
             cache: transcriptCache,
-            files: FilePreviewDeps(
-                source: LiveTranscriptSource { [weak self] in await self?.connection?.requests },
-                runner: LiveCommandRunner { [weak self] in await self?.connection?.requests }
-            ),
-            runner: LiveCommandRunner { [weak self] in await self?.connection?.requests },
-            screen: { [weak self] terminal in
-                guard let client = await self?.connection?.requests else { throw ActionError.offline }
-                return try await TerminalFooter.read(terminal: terminal, client: client)
-            },
+            files: FilePreviewDeps(source: LiveTranscriptSource(client: client), runner: LiveCommandRunner(client: client)),
+            runner: LiveCommandRunner(client: client),
+            screen: { terminal in try await TerminalFooter.read(terminal: terminal, client: Self.require(client)) },
             composer: ComposerDeps(
-                keys: { [weak self] t, k in try await Self.terminalActions(self).keys(t, names: k) },
-                put: { [weak self] t, name, data in try await Self.terminalActions(self).put(t, name: name, data: data) },
+                keys: { t, k in try await TerminalActions(client: Self.require(client)).keys(t, names: k) },
+                put: { t, name, data in try await TerminalActions(client: Self.require(client)).put(t, name: name, data: data) },
                 catalog: slashCatalog,
-                status: { [weak self] t in try await Self.terminalActions(self).status(t) }
+                status: { t in try await TerminalActions(client: Self.require(client)).status(t) }
             )
         )
     }
 
-    private static func actions(_ model: AppModel?) async throws -> AgentActions {
-        guard let client = await model?.connection?.requests else { throw ActionError.offline }
-        return AgentActions(client: client)
+    private static func require(_ client: @Sendable () async -> HCClient?) async throws -> HCClient {
+        guard let c = await client() else { throw ActionError.offline }
+        return c
     }
 
     /// Previews and tests replace the live deps.
@@ -237,41 +248,33 @@ final class AppModel {
 
     var terminalDeps: TerminalDeps { terminalDepsOverride ?? liveTerminalDeps() }
 
-    /// Reads the connection when each call runs, like `chatDeps()`. Placement follows the plan 3 spike.
-    private func liveTerminalDeps() -> TerminalDeps {
-        TerminalDeps(
-            screen: { [weak self] t, history in try await Self.terminalActions(self).screen(t, history: history) },
-            send: { [weak self] t, text in try await Self.terminalActions(self).send(t, text: text) },
-            keys: { [weak self] t, keys in try await Self.terminalActions(self).keys(t, names: keys) },
-            interrupt: { [weak self] t in try await Self.terminalActions(self).interrupt(t) },
-            close: { [weak self] t in try await Self.terminalActions(self).close(t) },
-            restart: { [weak self] t in
-                do { _ = try await Self.layoutActions(self).restart(t, recipe: LayoutCapabilities.newTerminal) }
+    /// Reads the connection when each call runs, like `chatDeps()`, and is bound to the Mac current now the same
+    /// way. Placement follows the plan 3 spike.
+    func liveTerminalDeps() -> TerminalDeps {
+        let mac = configs.currentID
+        let client: @Sendable () async -> HCClient? = { [weak self] in await self?.requests(for: mac) }
+        @Sendable func terminal() async throws -> TerminalActions { TerminalActions(client: try await Self.require(client)) }
+        @Sendable func layout() async throws -> LayoutActions { LayoutActions(client: try await Self.require(client)) }
+        return TerminalDeps(
+            screen: { t, history in try await terminal().screen(t, history: history) },
+            send: { t, text in try await terminal().send(t, text: text) },
+            keys: { t, keys in try await terminal().keys(t, names: keys) },
+            interrupt: { t in try await terminal().interrupt(t) },
+            close: { t in try await terminal().close(t) },
+            restart: { t in
+                do { _ = try await layout().restart(t, recipe: LayoutCapabilities.newTerminal) }
                 catch let error as RestartError { throw error.surfaced }
             },
-            newTerminal: { [weak self] request in
-                _ = try await Self.layoutActions(self).newTerminal(request, recipe: LayoutCapabilities.newTerminal)
+            newTerminal: { request in
+                _ = try await layout().newTerminal(request, recipe: LayoutCapabilities.newTerminal)
             },
-            newTab: { [weak self] space, folder in
-                try await Self.layoutActions(self).createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
+            newTab: { space, folder in
+                try await layout().createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
             },
-            newSpace: { [weak self] folder in
-                _ = try await Self.layoutActions(self).createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
+            newSpace: { folder in
+                _ = try await layout().createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
             }
         )
-    }
-
-    private static func requestClient(_ model: AppModel?) async throws -> HCClient {
-        guard let client = await model?.connection?.requests else { throw ActionError.offline }
-        return client
-    }
-
-    private static func terminalActions(_ model: AppModel?) async throws -> TerminalActions {
-        TerminalActions(client: try await requestClient(model))
-    }
-
-    private static func layoutActions(_ model: AppModel?) async throws -> LayoutActions {
-        LayoutActions(client: try await requestClient(model))
     }
 
     /// The saved config for this target, or a new one (added and made current). Never duplicates per target.
@@ -338,6 +341,9 @@ final class AppModel {
         lastPath = nil
         cancelPendingPathCheck()
         banners.reset()
+        banners.visibleChatID = nil
+        slashCatalog = makeSlashCatalog()
+        macGeneration += 1
         await transcriptCache.clear()
     }
 

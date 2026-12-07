@@ -26,6 +26,11 @@ struct RootView: View {
             inboxPath = next.inbox
             spacesPath = next.spaces
         }
+        // Another Mac: every open chat, space and terminal was the old one's (addresses repeat across Macs).
+        .onChange(of: model.macGeneration) {
+            inboxPath = []
+            spacesPath = []
+        }
     }
 }
 
