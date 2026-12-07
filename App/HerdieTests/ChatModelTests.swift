@@ -605,6 +605,19 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(model.pendingSends == ["hello"])   // bubble stays until the transcript shows it
 }
 
+/// Waits until `src` has seen no read for `quiet` (at most `timeout`): whatever a run started has finished.
+@MainActor private func waitForQuietReads(_ src: MemorySource, quiet: Duration = .milliseconds(300), timeout: Duration = .seconds(20)) async throws {
+    let deadline = ContinuousClock.now + timeout
+    var count = src.reads.withLock { $0.count }
+    var since = ContinuousClock.now
+    while ContinuousClock.now < deadline, ContinuousClock.now - since < quiet {
+        try await Task.sleep(for: .milliseconds(10))
+        let now = src.reads.withLock { $0.count }
+        if now != count { count = now; since = .now }
+    }
+    #expect(ContinuousClock.now - since >= quiet, "reads never went quiet")
+}
+
 /// Polls `condition` until it holds or `timeout` passes; no fixed sleeps ordering the steps.
 @MainActor private func waitUntil(timeout: Duration = .seconds(20), _ condition: () -> Bool) async throws {
     let deadline = ContinuousClock.now + timeout
@@ -667,10 +680,11 @@ private final class Flag: @unchecked Sendable { var on = false }
     src.set(path, userLine("u1", "hi"))
     let (model, _) = try blockedModel(src, path: path)
     let running = Task { await model.run() }
-    try await Task.sleep(for: .milliseconds(300))
+    try await waitUntil { model.isReadingPrompt }
     #expect(model.isReadingPrompt)
     src.set(path, userLine("u1", "hi") + toolUseLine("a1", [("toolu_1", "Bash")]))
-    try await Task.sleep(for: .milliseconds(1_500))        // one retry interval, nothing else changed
+    // Within one poll tick (1.5 s), nothing else changed.
+    try await waitUntil(timeout: .milliseconds(1_500)) { model.transcript.pendingToolUse?.id == "toolu_1" }
     #expect(model.transcript.pendingToolUse?.id == "toolu_1")
     running.cancel()
     await running.value
@@ -744,16 +758,18 @@ private final class Flag: @unchecked Sendable { var on = false }
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
     let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
     let running = Task { await model.run() }
-    try await Task.sleep(for: .milliseconds(200))
+    // Quiet first: the first refresh, the backfill and the forced status read have all finished reading.
+    try await waitUntil { model.transcript.items.map(\.id) == ["u1"] }
+    try await waitForQuietReads(src)
     let agentBefore = model.agent
     let readsBefore = src.reads.withLock { $0.count }
     store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 2, data: ["status": .object(["state": .string("idle"), "app": .string("claude-code"), "msg": .string("Thinking about it")])]))
-    try await Task.sleep(for: .milliseconds(200))
+    try await Task.sleep(for: .milliseconds(200))                    // idle: no poll reads in this window either
     #expect(model.agent == agentBefore)                              // no new value, no re-render
     #expect(src.reads.withLock { $0.count } == readsBefore)          // and no read
     src.set(path, userLine("u1", "hi") + userLine("u2", "more"))
     store.apply(HerdrEvent(type: "status", terminal: "t1", seq: 3, data: ["turn": .int(2)]))
-    try await Task.sleep(for: .milliseconds(200))                    // well under the 1.5 s poll
+    try await waitUntil(timeout: .milliseconds(1200)) { model.transcript.items.map(\.id) == ["u1", "u2"] }   // under the 1.5 s poll
     #expect(model.transcript.items.map(\.id) == ["u1", "u2"])
     running.cancel()
     await running.value
