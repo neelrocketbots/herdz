@@ -124,6 +124,25 @@ public actor TranscriptReader {
         return transcript
     }
 
+    /// Keeps about the newest `maxItems` items, cut where a line starts so `loadEarlier` reads exactly the
+    /// dropped lines back. Items of earlier sessions go too. For a chat that left the screen: on screen, the
+    /// user may be reading old pages. No-op when the items' lines aren't known (just restored or rewritten).
+    /// Like a snapshot, only calls just before the cut keep their result (it may sit on a kept line).
+    public func trim(toItems maxItems: Int) async {
+        await acquire()
+        defer { release() }
+        let items = transcript.items
+        guard restoredLines == nil, items.count > maxItems else { return }
+        let from = max(items.count - maxItems, transcript.currentSessionStart)
+        guard let line = items[from...].lazy.compactMap({ self.itemLines[$0.id] }).first, line > earliestLine else { return }
+        let start = items.firstIndex { (itemLines[$0.id] ?? 0) >= line } ?? from
+        let lines = itemLines
+        transcript = transcript.suffix(from: start) { (lines[$0.id] ?? 0) >= line - TranscriptSnapshot.resultLineWindow }
+        itemLines = itemLines.filter { $0.value >= line }
+        earliestLine = line
+        hasEarlier = true
+    }
+
     /// One page before what is loaded, sized by `PageSizer` (about 256 KB).
     @discardableResult
     public func loadEarlier() async throws -> Transcript {

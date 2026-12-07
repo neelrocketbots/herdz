@@ -100,11 +100,37 @@ public enum TranscriptParser {
             case "thinking": if let t = block["thinking"]?.stringValue, !t.allSatisfy(\.isWhitespace) { out.append(.thinking(uuid: "\(uuid)#\(i)", text: preview(t))) }
             case "tool_use":
                 guard let id = block["id"]?.stringValue, let name = block["name"]?.stringValue else { continue }
-                out.append(.toolUse(id: id, name: name, input: block["input"] ?? .object([:])))
+                out.append(.toolUse(id: id, name: name, input: cappedInput(block["input"] ?? .object([:]))))
             default: continue
             }
         }
         return out
+    }
+
+    /// Longest string kept inside a tool's input. A `Write` carries the whole file and an `Edit` both strings;
+    /// kept whole, a day of chats holds every written file in memory.
+    public static let inputLimit = 16_000
+    /// Set to `true` at the top of a tool input whose strings were cut at `inputLimit`.
+    public static let truncatedKey = "herdie_truncated"
+
+    /// `input` with every string over `inputLimit` characters cut to that length, and `truncatedKey` set if any was.
+    static func cappedInput(_ input: JSONValue) -> JSONValue {
+        var cut = false
+        func cap(_ value: JSONValue) -> JSONValue {
+            switch value {
+            case .string(let s) where s.utf8.count > inputLimit:
+                guard s.count > inputLimit else { return value }
+                cut = true
+                return .string(String(s.prefix(inputLimit)))
+            case .array(let a): return .array(a.map(cap))
+            case .object(let o): return .object(o.mapValues(cap))
+            default: return value
+            }
+        }
+        let capped = cap(input)
+        guard cut, case .object(var o) = capped else { return capped }
+        o[truncatedKey] = .bool(true)
+        return .object(o)
     }
 
     private static func resultText(_ content: JSONValue?) -> String {

@@ -16,12 +16,14 @@ public struct ApprovalPrompt: Equatable, Sendable {
     public var question: String
     /// The tool's name ("Bash", "Edit") for the request card; nil when the request is unknown.
     public var tool: String?
-    /// The command, path, pattern or URL, in full. Never truncated.
+    /// The command, path, pattern or URL, in full. Never truncated here (see `isTruncated`).
     public var target: String?
     public var diff: [DiffLine]
     public var added: Int
     public var removed: Int
     public var decisions: [ApprovalDecision]
+    /// The request was longer than Herdie keeps (`TranscriptParser.inputLimit` per string): only its start shows.
+    public var isTruncated = false
 
     /// A target longer than this many lines, or than `wideTarget` characters, opens the sheet large.
     public static let shortTargetLines = 2
@@ -48,6 +50,7 @@ public struct ApprovalPrompt: Equatable, Sendable {
         added = summary.diff.count(where: { $0.kind == .added })
         removed = summary.diff.count(where: { $0.kind == .removed })
         decisions = [.yes, .no]
+        isTruncated = pending.input[TranscriptParser.truncatedKey] == .bool(true)
     }
 
     public static func label(_ decision: ApprovalDecision) -> String {

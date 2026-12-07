@@ -109,6 +109,10 @@ struct ApprovalRequestCard: View {
                 Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if !prompt.diff.isEmpty { DiffView(lines: prompt.diff) }
+            if prompt.isTruncated {
+                Label("Cut short. Check on your Mac.", systemImage: "scissors")
+                    .font(.caption).foregroundStyle(.orange)
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

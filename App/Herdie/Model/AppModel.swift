@@ -19,6 +19,9 @@ final class AppModel {
     /// Kept across reconnects (ChatDeps reads the live connection per call); reset when the Mac changes.
     @ObservationIgnored private var chatModels: [String: ChatModel] = [:]
     @ObservationIgnored private var chatModelsMacID: UUID?
+    /// The most recently opened chats; older ones are dropped (each holds a transcript).
+    @ObservationIgnored private var recentChats = RecentKeys<String>(capacity: AppModel.keptChats)
+    nonisolated static let keptChats = 5
     /// Saved transcripts (Library/Caches/Transcripts), shared by every chat.
     @ObservationIgnored private let transcriptCache: TranscriptCache
     /// The delayed disconnect after going to background.
@@ -123,10 +126,12 @@ final class AppModel {
         // Another Mac's terminals are not this Mac's: start over when the target changes.
         if chatModelsMacID != configs.currentID {
             chatModels.removeAll()
+            recentChats.removeAll()
             // Saved transcripts belong to the previous Mac. (Not on the first call: nothing to forget yet.)
             if chatModelsMacID != nil { let cache = transcriptCache; Task { await cache.clear() } }
             chatModelsMacID = configs.currentID
         }
+        for evicted in recentChats.touch(terminalID) { chatModels[evicted] = nil }
         if let m = chatModels[terminalID] {
             // Its `agent` stopped following the store when the chat closed: catch up before the view reads it,
             // so a block that began meanwhile isn't taken as new (haptic, sheet) on reopen.
@@ -136,6 +141,11 @@ final class AppModel {
         let m = ChatModel(terminalID: terminalID, store: store, deps: chatDeps())
         chatModels[terminalID] = m
         return m
+    }
+
+    /// Memory warning: keep only the chat in use. The others reopen from the transcript cache.
+    func trimChatModels() {
+        for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
     }
 
     private func chatDeps() -> ChatDeps {
@@ -213,6 +223,7 @@ final class AppModel {
         configs.remove(id: id)
         seenHostKeys[id] = nil
         chatModels.removeAll()
+        recentChats.removeAll()
         chatModelsMacID = nil
         let cache = transcriptCache
         await cache.clear()

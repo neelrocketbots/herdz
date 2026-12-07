@@ -384,6 +384,24 @@ final class ChatModel {
         filling?.cancel()
         await filling?.value
         await saveCache()
+        await trimOffscreen()
+    }
+
+    /// Items a chat keeps once it leaves the screen; scrolling up pages the rest back in.
+    static let offscreenItems = 2_000
+
+    /// Off screen, drop all but the newest `offscreenItems` (after saving the cache, which has its own cap).
+    /// Not while a run is active: a quick pop and re-push overlaps runs, and the chat is back on screen.
+    func trimOffscreen() async {
+        guard activeRuns == 0 else { return }
+        let reader = reader
+        await reader.trim(toItems: Self.offscreenItems)
+        let trimmed = await reader.transcript
+        let earlier = await reader.hasEarlier
+        // Re-pushed during the trim: leave what is on screen; that run's next refresh publishes the reader.
+        guard activeRuns == 0, reader === self.reader else { return }
+        transcript = trimmed
+        hasEarlier = earlier
     }
 
     /// While working (or reading a prompt) the transcript grows without Herdr events: poll for it.

@@ -89,3 +89,64 @@ struct ForegroundReturnTests {
     #expect(app.chatModel(for: "t1") === chat)
     #expect(chat.isBlocked)
 }
+
+@MainActor
+@Test func onlyTheRecentChatsAreKept() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "k"))
+    let model = AppModel(configs: configs, defaults: defaults)
+    let first = model.chatModel(for: "t0")
+    let second = model.chatModel(for: "t1")
+    for i in 2..<AppModel.keptChats { _ = model.chatModel(for: "t\(i)") }
+    #expect(model.chatModel(for: "t0") === first)                     // used again: now the most recent
+    _ = model.chatModel(for: "t9")                                    // pushes out t1, the least recent
+    #expect(model.chatModel(for: "t1") !== second)
+    model.trimChatModels()
+    let kept = model.chatModel(for: "t1")
+    #expect(model.chatModel(for: "t1") === kept)
+}
+
+@MainActor
+@Test func chatTrimsItsTranscriptWhenItLeavesTheScreen() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let lines = (1...2_100).map { #"{"type":"assistant","uuid":"a\#($0)","message":{"content":[{"type":"text","text":"m\#($0)"}]}}"# }
+    src.set(path, lines.joined(separator: "\n") + "\n")
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
+        locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
+        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+    await model.refresh()
+    while model.hasEarlier { await model.loadEarlier() }
+    #expect(model.transcript.items.count == 2_100)
+    await model.trimOffscreen()
+    #expect(model.transcript.items.count == ChatModel.offscreenItems)
+    #expect(model.transcript.items.last?.id == "a2100#0")
+    #expect(model.hasEarlier)
+}
+
+/// A quick pop and re-push overlaps runs: the chat is back on screen, so the leaving run must not trim it.
+@MainActor
+@Test func chatOnScreenIsNotTrimmed() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let lines = (1...2_100).map { #"{"type":"assistant","uuid":"a\#($0)","message":{"content":[{"type":"text","text":"m\#($0)"}]}}"# }
+    src.set(path, lines.joined(separator: "\n") + "\n")
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"idle","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: ChatDeps(
+        locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
+        source: src, send: { _, _ in }, stop: { _ in "" }, approve: { _, _, _, _ in }))
+    let run = Task { await model.run() }
+    while model.phase != .loaded { await Task.yield() }
+    while model.hasEarlier { await model.loadEarlier() }
+    #expect(model.activeRuns == 1)
+    await model.trimOffscreen()
+    #expect(model.transcript.items.count == 2_100)
+    run.cancel()
+    await run.value
+    #expect(model.activeRuns == 0)
+    #expect(model.transcript.items.count == ChatModel.offscreenItems)  // the run's end trims it
+}
