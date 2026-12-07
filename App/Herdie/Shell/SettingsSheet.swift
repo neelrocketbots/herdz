@@ -41,7 +41,12 @@ struct SettingsSheet: View {
                         } label: { Label("Font", systemImage: "textformat") }
                     }
                 }
-                // Input (Task 11)
+                Section("Input") {
+                    NavigationLink { KeyBarEditor() } label: {
+                        LabeledContent { Text("\(prefs.keyBar.count)") } label: { Label("Key bar", systemImage: "keyboard") }
+                    }
+                    .accessibilityValue("\(prefs.keyBar.count) keys")
+                }
                 Section("Chat") {
                     toggle("Haptics", "iphone.radiowaves.left.and.right", $prefs.haptics)
                     toggle("Open Approve", "hand.raised", $prefs.autoOpenApprove)

@@ -120,7 +120,7 @@ struct KeyBar: View {
                 ForEach(items, id: \.self) { item in
                     let armed = latch.isArmed(item)
                     Button { press(item) } label: {
-                        label(item)
+                        KeyCap(item: item, escapeSymbol: escapeSymbol)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(.capsule)
                     }
@@ -133,12 +133,18 @@ struct KeyBar: View {
         }
         .scrollClipDisabled()
     }
+}
 
-    @ViewBuilder private func label(_ item: KeyBarItem) -> some View {
+/// A key's face: its symbol, or its text in monospace. The bar and the key bar editor both draw keys with it.
+struct KeyCap: View {
+    let item: KeyBarItem
+    var escapeSymbol = false
+
+    var body: some View {
         if let symbol = item == .key(.esc) && escapeSymbol ? "escape" : item.symbol {
             Image(systemName: symbol).padding(.horizontal, 8)
         } else {
-            Text(item.label).font(.system(.footnote, design: .monospaced).weight(.semibold)).padding(.horizontal, 10)
+            Text(item.label).font(.system(.footnote, design: .monospaced).weight(.semibold)).lineLimit(1).fixedSize().padding(.horizontal, 10)
         }
     }
 }
