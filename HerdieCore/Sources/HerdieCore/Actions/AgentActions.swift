@@ -14,17 +14,18 @@ public enum ActionError: Error, Equatable, Sendable {
         }
     }
 
-    static func from(_ error: Error) -> ActionError {
+    static func from(_ error: Error) -> Error {
+        if error is CancellationError { return error }
         if let action = error as? ActionError { return action }
-        guard let hc = error as? HCError else { return .other(String(describing: error)) }
+        guard let hc = error as? HCError else { return ActionError.other(String(describing: error)) }
         switch hc.kind {
-        case "blocked": return .blocked
-        case "finished": return .finished
-        case "not_found": return .notFound
-        case "unavailable": return .unavailable
+        case "blocked": return ActionError.blocked
+        case "finished": return ActionError.finished
+        case "not_found": return ActionError.notFound
+        case "unavailable": return ActionError.unavailable
         default:
-            if case .rpc(_, let message, _, _) = hc { return .other(message) }
-            return .other(String(describing: hc))
+            if case .rpc(_, let message, _, _) = hc { return ActionError.other(message) }
+            return ActionError.other(String(describing: hc))
         }
     }
 }
@@ -46,8 +47,13 @@ public struct AgentActions: Sendable {
         } catch { throw ActionError.from(error) }
     }
 
-    /// Re-checks that the terminal is still blocked and `currentPending()` is still `expectedToolUseID`;
-    /// otherwise throws `.promptChanged`. A nil `expectedToolUseID` allows only `.no`.
+    /// Re-checks that `currentPending()` is still `expectedToolUseID` and that the terminal is still
+    /// blocked on a permission prompt; otherwise throws `.promptChanged`. A nil `expectedToolUseID`
+    /// allows only `.no`, and only the blocked re-check applies.
+    ///
+    /// The pending check runs first and `terminal.get` immediately before `terminal.keys` to keep the
+    /// window small. A race remains: hc has no atomic guard for keys, so the prompt can still change
+    /// between the get and the keys.
     public func approve(
         terminal: String,
         decision: ApprovalDecision,
@@ -55,15 +61,21 @@ public struct AgentActions: Sendable {
         currentPending: @Sendable () async throws -> String?
     ) async throws {
         if expectedToolUseID == nil, decision != .no { throw ActionError.promptChanged }
-        let status: String?
+        if let expectedToolUseID {
+            let pending: String?
+            do { pending = try await currentPending() } catch { throw ActionError.from(error) }
+            guard pending == expectedToolUseID else { throw ActionError.promptChanged }
+        }
+        let state: String?
+        let kind: String?
         do {
             let t = try await client.call("terminal.get", ["terminal": .string(terminal)])
-            status = t["status"]?["state"]?.stringValue
+            state = t["status"]?["state"]?.stringValue
+            kind = t["status"]?["kind"]?.stringValue
         } catch { throw ActionError.from(error) }
-        guard status == "blocked" else { throw ActionError.promptChanged }
-        do {
-            if let expectedToolUseID, try await currentPending() != expectedToolUseID { throw ActionError.promptChanged }
-        } catch { throw ActionError.from(error) }
+        guard state == "blocked" else { throw ActionError.promptChanged }
+        // Older hc may not send `kind`; when present it must be a permission prompt.
+        if let kind, kind != "permission" { throw ActionError.promptChanged }
         do {
             _ = try await client.call("terminal.keys", [
                 "terminal": .string(terminal),

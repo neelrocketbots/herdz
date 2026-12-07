@@ -9,7 +9,7 @@ private final class Recorder: @unchecked Sendable {
     func add(_ call: String) { lock.withLock { _calls.append(call) } }
 }
 
-private func client(status: String, sendError: String? = nil, record: Recorder) async -> HCClient {
+private func client(status: String, sendError: String? = nil, statusKind: String? = nil, getError: String? = nil, record: Recorder) async -> HCClient {
     let ch = FakeChannel { req in
         let method = req["method"]?.stringValue ?? ""
         let params = req["params"] ?? .object([:])
@@ -22,9 +22,12 @@ private func client(status: String, sendError: String? = nil, record: Recorder) 
         }
         switch method {
         case "terminal.get":
+            if let getError { return replyError(req, kind: getError) }
+            var st: [String: JSONValue] = ["state": .string(status), "app": .string("claude-code")]
+            if let statusKind { st["kind"] = .string(statusKind) }
             return reply(req, .object([
                 "address": .string("t1"),
-                "status": .object(["state": .string(status), "app": .string("claude-code")]),
+                "status": .object(st),
                 "turn": .int(3),
             ]))
         case "terminal.send":
@@ -72,6 +75,7 @@ private func client(status: String, sendError: String? = nil, record: Recorder) 
     await #expect(throws: ActionError.promptChanged) {
         try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: nil, currentPending: { nil })
     }
+    #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
     try await actions.approve(terminal: "t1", decision: .no, expectedToolUseID: nil, currentPending: { nil })
     #expect(rec.calls.contains("terminal.keys [\"esc\"]"))
 }
@@ -98,4 +102,55 @@ private func client(status: String, sendError: String? = nil, record: Recorder) 
     #expect(ActionError.blocked.message == "Waiting for approval.")
     #expect(ActionError.finished.message == "This agent has exited.")
     #expect(ActionError.promptChanged.message == "This prompt changed. Showing the latest.")
+}
+
+@Test func noWithMismatchedIDIsRefused() async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "blocked", record: rec))
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions.approve(terminal: "t1", decision: .no, expectedToolUseID: "toolu_9", currentPending: { "toolu_10" })
+    }
+    #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
+}
+
+@Test(arguments: ["question", "auth", "plan"]) func nonPermissionPromptIsRefused(kind: String) async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "blocked", statusKind: kind, record: rec))
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { "toolu_9" })
+    }
+    #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
+}
+
+@Test func permissionKindIsAllowed() async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "blocked", statusKind: "permission", record: rec))
+    try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { "toolu_9" })
+    #expect(rec.calls.contains("terminal.keys [\"1\"]"))
+}
+
+@Test func getNotFoundMapsToNotFound() async throws {
+    let actions = AgentActions(client: await client(status: "blocked", getError: "not_found", record: Recorder()))
+    await #expect(throws: ActionError.notFound) {
+        try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { "toolu_9" })
+    }
+}
+
+@Test func unavailableMaps() async throws {
+    let actions = AgentActions(client: await client(status: "idle", sendError: "unavailable", record: Recorder()))
+    await #expect(throws: ActionError.unavailable) { try await actions.reply(terminal: "t1", text: "hi") }
+}
+
+@Test func actionErrorFromPendingPassesThrough() async throws {
+    let actions = AgentActions(client: await client(status: "blocked", record: Recorder()))
+    await #expect(throws: ActionError.finished) {
+        try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { throw ActionError.finished })
+    }
+}
+
+@Test func cancellationIsNotWrapped() async throws {
+    let actions = AgentActions(client: await client(status: "blocked", record: Recorder()))
+    await #expect(throws: CancellationError.self) {
+        try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { throw CancellationError() })
+    }
 }
