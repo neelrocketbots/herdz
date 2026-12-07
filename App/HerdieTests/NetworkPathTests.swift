@@ -1,6 +1,7 @@
 import Testing
 import CryptoKit
 import Foundation
+import Synchronization
 import HerdieSSH
 @testable import Herdie
 @testable import HerdieCore
@@ -18,6 +19,35 @@ private let down = NetworkPath(satisfied: false, interfaces: [])
     return AppModel(configs: configs, defaults: defaults,
                     keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
                     connect: { _, _, _, _ in throw ConnectionError.other("down") })
+}
+
+/// Connects fail; the first call at once, later ones only after `slow`, ignoring cancellation, so stopping a
+/// connection mid-attempt takes that long.
+private final class SlowConnects: Sendable {
+    let calls = Mutex(0)
+    let slow: Duration
+    init(slow: Duration) { self.slow = slow }
+    func connect() async throws -> any HCChannelOpener {
+        let n = calls.withLock { $0 += 1; return $0 }
+        if n > 1 { let end = ContinuousClock.now + slow; while ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) } }
+        throw ConnectionError.other("down")
+    }
+}
+
+@MainActor private func makeSlowApp(_ stub: SlowConnects) throws -> AppModel {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA"))
+    return AppModel(configs: configs, defaults: defaults,
+                    keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                    connect: { _, _, _, _ in try await stub.connect() })
+}
+
+/// Waits for the first connection's second attempt (after its 1 s backoff), which then holds for `slow`.
+@MainActor private func waitSlowAttempt(_ stub: SlowConnects) async throws {
+    for _ in 0..<400 where stub.calls.withLock({ $0 }) < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(stub.calls.withLock { $0 } >= 2)
 }
 
 @MainActor private func waitReconnecting(_ c: ConnectionController) async throws {
@@ -98,24 +128,24 @@ private let down = NetworkPath(satisfied: false, interfaces: [])
 
 @MainActor @Test func aNewerPathWithinTheSettleCancelsThePendingOne() async throws {
     let app = try makeApp()
-    app.pathSettleDelay = .milliseconds(150)
+    app.pathSettleDelay = .milliseconds(500)
     app.startConnection()
     let (stream, paths) = AsyncStream<NetworkPath>.makeStream()
     app.startWatchingNetwork { stream }
     let first = try #require(app.connection)
     try await waitReconnecting(first)
     paths.yield(wifi)
-    try await Task.sleep(for: .milliseconds(400))
+    try await Task.sleep(for: .milliseconds(1200))
     paths.yield(cell)
     try await Task.sleep(for: .milliseconds(40))
     paths.yield(wifi)                            // flapped back: the cellular one never settles
-    try await Task.sleep(for: .milliseconds(400))
+    try await Task.sleep(for: .milliseconds(1200))
     #expect(app.connection === first)
     paths.yield(cell)
     for _ in 0..<300 where app.connection === first || app.connection == nil { try await Task.sleep(for: .milliseconds(10)) }
     let second = try #require(app.connection)
     #expect(second !== first)
-    try await Task.sleep(for: .milliseconds(400))
+    try await Task.sleep(for: .milliseconds(1200))
     #expect(app.connection === second)
     app.stopWatchingNetwork()
     await app.stopConnection()
@@ -130,15 +160,42 @@ private let down = NetworkPath(satisfied: false, interfaces: [])
     app.stopWatchingNetwork()
 }
 
+@MainActor @Test func aRestartStillStartsWhenAnotherPathArrivesDuringTheStop() async throws {
+    let stub = SlowConnects(slow: .milliseconds(800))
+    let app = try makeSlowApp(stub)
+    app.pathSettleDelay = .milliseconds(50)
+    app.startConnection()
+    let (stream, paths) = AsyncStream<NetworkPath>.makeStream()
+    app.startWatchingNetwork { stream }
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    paths.yield(wifi)
+    try await Task.sleep(for: .milliseconds(200))
+    try await waitSlowAttempt(stub)
+    paths.yield(cell)
+    for _ in 0..<200 where app.connection === first { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.connection == nil)               // the restart is suspended in the stop
+    paths.yield(NetworkPath(satisfied: true, interfaces: ["cellular", "wifi"]))   // cancels the settle that runs it
+    for _ in 0..<300 where app.connection == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let second = try #require(app.connection)
+    #expect(second !== first)
+    app.stopWatchingNetwork()
+    await app.stopConnection()
+}
+
 @MainActor @Test func aRestartInFlightDoesNotStartAfterTheWatcherStops() async throws {
-    let app = try makeApp()
+    let stub = SlowConnects(slow: .milliseconds(800))
+    let app = try makeSlowApp(stub)
     app.startConnection()
     app.startWatchingNetwork(quiet)
     let first = try #require(app.connection)
     try await waitReconnecting(first)
     await app.pathSettled(wifi, now: .now)
-    app.stopWatchingNetwork()                    // backgrounded
-    await app.pathSettled(cell, now: .now)
-    #expect(app.connection === first)
-    await app.stopConnection()
+    try await waitSlowAttempt(stub)
+    let restart = Task { await app.pathSettled(cell, now: .now) }
+    for _ in 0..<200 where app.connection === first { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(app.connection == nil)               // suspended in stopConnection
+    app.stopWatchingNetwork()                    // backgrounded meanwhile
+    await restart.value
+    #expect(app.connection == nil)
 }

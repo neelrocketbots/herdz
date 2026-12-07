@@ -42,6 +42,8 @@ final class AppModel {
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored private var lastPath: NetworkPath?
     @ObservationIgnored private var lastPathRestart: ContinuousClock.Instant?
+    /// `stopConnection`s still awaiting the old connection (a path change must not start one meanwhile).
+    @ObservationIgnored private var stopsInFlight = 0
     @ObservationIgnored private var pendingPathCheck: Task<Void, Never>?
     @ObservationIgnored private var pendingBaseline: NetworkPath?
     @ObservationIgnored var pathSettleDelay = PathReconnect.settle
@@ -149,6 +151,8 @@ final class AppModel {
     }
 
     func stopConnection() async {
+        stopsInFlight += 1
+        defer { stopsInFlight -= 1 }
         // Detach first so a foreground return during the await can start a fresh connection.
         let old = connection
         connection = nil
@@ -426,6 +430,11 @@ final class AppModel {
         let baseline = pendingBaseline ?? previous
         pendingBaseline = nil
         guard isOnboarded, pathTask != nil else { return }
+        // Watching and onboarded with a trusted Mac but no connection, and no stop under way: bring it back.
+        if connection == nil {
+            if stopsInFlight == 0, configs.current?.pinnedHostKey != nil { startConnection() }
+            return
+        }
         guard PathReconnect.shouldReconnect(from: baseline, to: path, state: connection?.state, sinceLast: nil) else { return }
         if let last = lastPathRestart, now - last < pathMinimumGap {
             pendingBaseline = baseline
@@ -446,7 +455,8 @@ final class AppModel {
         let mac = configs.currentID
         lastPathRestart = now
         await stopConnection()
-        guard !Task.isCancelled, pathTask != nil, isOnboarded, configs.currentID == mac, connection == nil else { return }
+        // Not `Task.isCancelled`: a newer path cancels the settle that runs this, and the connection must still come back.
+        guard pathTask != nil, isOnboarded, configs.currentID == mac, connection == nil else { return }
         startConnection()
     }
 
