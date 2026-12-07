@@ -58,6 +58,8 @@ public enum TerminalCalls {
     }
 
     public static func interrupt(_ terminal: String) -> RPCCall { RPCCall("terminal.interrupt", ["terminal": .string(terminal)]) }
+
+    public static func get(_ terminal: String) -> RPCCall { RPCCall("terminal.get", ["terminal": .string(terminal)]) }
     public static func kill(_ terminal: String) -> RPCCall { RPCCall("terminal.kill", ["terminal": .string(terminal)]) }
     public static func remove(_ terminal: String) -> RPCCall { RPCCall("terminal.rm", ["terminal": .string(terminal)]) }
 
@@ -142,6 +144,11 @@ public struct TerminalActions: Sendable {
         let r = try await perform(TerminalCalls.put(terminal, name: name, data: data))
         guard let path = r["path"]?.stringValue, !path.isEmpty else { throw ActionError.other(ActionError.genericMessage) }
         return path
+    }
+
+    /// The live status (`terminal.get`), not the store's possibly lagging copy.
+    public func status(_ terminal: String) async throws -> LiveStatus {
+        LiveStatus(terminal: try await perform(TerminalCalls.get(terminal)))
     }
 
     /// `stopped`, `exited`, `still_working` or `unknown`.

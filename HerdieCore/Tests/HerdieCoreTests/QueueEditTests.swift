@@ -12,35 +12,30 @@ private let queuedLine = "  ⎿  Queued · ctrl+enter to send now"
     #expect(!QueueEdit.canStart(working: true, screen: ClaudeScreen.parse([queuedLine, "", "  Esc to cancel"].joined(separator: "\n")))) // no input box
 }
 
-@Test func recordedQueuedScreenAllowsEditAndSendNow() throws {
+@Test func recordedQueuedScreenAllowsEdit() throws {
     let s = ClaudeScreen.parse(try Fixture.text("screen-queued.txt"))
     #expect(QueueEdit.canStart(working: true, screen: s))
-    #expect(QueueEdit.canSendNow(working: true, screen: s))
+    #expect(!QueueEdit.queuedOnMacToo(screen: s, phoneQueued: 1))
+    #expect(QueueEdit.queuedOnMacToo(screen: s, phoneQueued: 0))
     let up = ClaudeScreen.parse(try Fixture.text("screen-queued-up.txt"))
-    #expect(QueueEdit.outcome(input: up.input, stillWorking: true, delivered: false) == .edit("after that, say bye"))
+    #expect(QueueEdit.classify(input: up.input, queued: ["after that, say bye"], history: nil) == .queue("after that, say bye"))
 }
 
-@Test func outcomeStripsEnvelopesAndSpotsTheRace() {
-    #expect(QueueEdit.outcome(input: #"<hc from="t4r">after that, say bye</hc>"#, stillWorking: true, delivered: false) == .edit("after that, say bye"))
-    #expect(QueueEdit.outcome(input: #"<hc from="t4r">one</hc>"# + "\n" + #"<hc from="t4r">two</hc>"#, stillWorking: true, delivered: false) == .edit("one\ntwo"))
-    #expect(QueueEdit.outcome(input: "after that, say bye", stillWorking: false, delivered: false) == .alreadySent)   // Up recalled history
-    #expect(QueueEdit.outcome(input: "after that, say bye", stillWorking: true, delivered: true) == .alreadySent)
-    #expect(QueueEdit.outcome(input: "", stillWorking: true, delivered: false) == .nothing)
-    #expect(QueueEdit.outcome(input: nil, stillWorking: true, delivered: false) == .nothing)
+@Test func pulledTextIsTheQueueHistoryOrUnknown() {
+    let q = ["after that, say bye"]
+    #expect(QueueEdit.classify(input: #"<hc from="t4r">after that, say bye</hc>"#, queued: q, history: nil) == .queue("after that, say bye"))
+    #expect(QueueEdit.classify(input: "one\ntwo", queued: ["one", "two"], history: nil) == .queue("one\ntwo"))
+    // A long message wraps on screen: the read has line breaks the message didn't.
+    #expect(QueueEdit.classify(input: "after that,\nsay bye", queued: q, history: nil) == .queue("after that,\nsay bye"))
+    #expect(QueueEdit.classify(input: "earlier prompt", queued: q, history: #"<hc from="t1">earlier prompt</hc>"#) == .history)
+    #expect(QueueEdit.classify(input: "someone typing", queued: q, history: "earlier prompt") == .unknown)
+    #expect(QueueEdit.classify(input: "", queued: q, history: nil) == .nothing)
+    #expect(QueueEdit.classify(input: nil, queued: q, history: nil) == .nothing)
 }
 
 @Test func mergePutsTheQueuedTextFirst() {
     #expect(QueueEdit.merge(queued: "a", draft: "") == "a")
     #expect(QueueEdit.merge(queued: "a", draft: "b") == "a\nb")
-}
-
-@Test func sendNowNeedsAQueueAnEmptyInputWhileWorking() {
-    let queued = ClaudeScreen.parse(claudeScreen([""], above: [queuedLine]))
-    #expect(QueueEdit.canSendNow(working: true, screen: queued))
-    #expect(!QueueEdit.canSendNow(working: false, screen: queued))
-    #expect(!QueueEdit.canSendNow(working: true, screen: ClaudeScreen.parse(claudeScreen([""]))))
-    // ctrl+enter with a Mac draft would send that draft instead.
-    #expect(!QueueEdit.canSendNow(working: true, screen: ClaudeScreen.parse(claudeScreen(["typing"], above: [queuedLine]))))
 }
 
 /// Spike: ctrl+u deletes the line, then the newline: 2n-1 presses clear n lines; 2n is safe.
@@ -49,5 +44,12 @@ private let queuedLine = "  ⎿  Queued · ctrl+enter to send now"
     #expect(QueueEdit.clearKeys(lines: 3) == Array(repeating: "ctrl+u", count: 6))
     #expect(QueueEdit.clearKeys(lines: 0) == ["ctrl+u", "ctrl+u"])
     #expect(QueueEdit.clearKeys(for: "a\nb") == Array(repeating: "ctrl+u", count: 4))
-    #expect(QueueEdit.sendNowKeys == ["ctrl+enter"])
+}
+
+@Test func liveStatusComesFromTerminalGet() throws {
+    let t = try JSONValue(parsing: #"{"address":"t1","status_ms":1700,"status":{"state":"blocked","msg":"x"}}"#)
+    #expect(LiveStatus(terminal: t) == LiveStatus(state: "blocked", statusMs: 1700))
+    #expect(LiveStatus(terminal: t).isBlocked)
+    #expect(!LiveStatus(state: "working", statusMs: 1).isBlocked)
+    #expect(TerminalCalls.get("t9") == RPCCall("terminal.get", ["terminal": .string("t9")]))
 }

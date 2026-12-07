@@ -186,7 +186,8 @@ final class AppModel {
             composer: ComposerDeps(
                 keys: { [weak self] t, k in try await Self.terminalActions(self).keys(t, names: k) },
                 put: { [weak self] t, name, data in try await Self.terminalActions(self).put(t, name: name, data: data) },
-                catalog: slashCatalog
+                catalog: slashCatalog,
+                status: { [weak self] t in try await Self.terminalActions(self).status(t) }
             )
         )
     }

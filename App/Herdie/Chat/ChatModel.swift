@@ -10,6 +10,8 @@ struct ComposerDeps: Sendable {
     var catalog: SlashCatalog?
     /// Waits between screen reads; tests pass `{ _ in }`.
     var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// The live status (`terminal.get`): queue keys go only while it matches the read they follow.
+    var status: @Sendable (String) async throws -> LiveStatus = { _ in throw ActionError.unavailable }
 }
 
 struct ChatDeps: Sendable {
@@ -68,6 +70,8 @@ final class ChatModel {
         var sent: String
         var paths: [String] = []
         let images: Int
+        /// The pictures themselves, so Edit and Send now can put them back.
+        var files: [ComposerAttachment] = []
         /// Sent while Claude worked: it waits in Claude Code's queue (Edit and Send now apply).
         var queued = false
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
@@ -94,6 +98,8 @@ final class ChatModel {
     private(set) var queueNote: String?
     /// Bumped to ask the view to focus the composer (Edit filled the draft).
     private(set) var focusTick = 0
+    /// A queue action may have left text in the Mac's input: sends read it first and wait while it holds text.
+    @ObservationIgnored private var macInputSuspect = false
     /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
     /// `isBlocked`, `isWorking`, `title` or `previewCwd` don't re-render on every Herdr event (they never read the store).
     private(set) var agent: ChatAgentState
@@ -665,34 +671,56 @@ final class ChatModel {
         func resolve() -> String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
         // 2. Something to send.
         guard !resolve().isEmpty || !attachments.isEmpty else { return }
-        // 3. Gate: a send into an open dialog presses Enter there (it picks an option or changes a setting).
-        //    The draft stays and the sheet shows what is open. A failed read sends, unless a dialog is known
-        //    or likely (a recent `/` from here): then it is refused.
-        if deps.screen != nil {
-            isGating = true
-            sendsInFlight += 1
-            // A `/` just sent may be opening its dialog: wait for its look ("/model", then "hello" at once).
-            await slashFollowUp?.value
-            // false: send. true: a dialog is open. nil: unknown, and too likely to send blind.
-            var open: Bool? = false
-            if SendGate.shouldCheck(working: isWorking, blocked: isBlocked, dialogKnown: dialog != nil, recentSlash: recentSlash) {
-                let failClosed = SendGate.failsClosed(dialogKnown: dialog != nil, recentSlash: recentSlash)
-                open = await readDialog() ?? (failClosed ? nil : false)
-            }
-            sendsInFlight -= 1
-            isGating = false
-            if open == true { dialogShown += 1; return }
-            if open == nil { error = "Couldn't check the Mac."; return }
-        }
+        // 3. Gate.
+        guard await passesGate() else { return }
         // Again after the read: the draft may have changed meanwhile.
         let text = resolve()
         guard !text.isEmpty || !attachments.isEmpty else { return }
         // 4. Snapshot and clear.
         let files = attachments
-        let entry = Pending(text: text, sent: text, images: files.count, baseline: Set(userRecords().map(\.id)))
-        pending.append(entry)
         draft = ""
         attachments = []
+        await deliver(text: text, files: files, mayQueue: true)
+    }
+
+    /// A send into an open dialog presses Enter there (it picks an option or changes a setting): the draft stays
+    /// and the sheet shows what is open. A failed read sends, unless a dialog is known or likely (a recent `/`
+    /// from here): then it is refused. After a queue action left text in the Mac's input, a send waits until
+    /// a read shows it empty (hc would wait on that draft, or merge into it).
+    private func passesGate() async -> Bool {
+        guard deps.screen != nil else { return true }
+        isGating = true
+        sendsInFlight += 1
+        defer { sendsInFlight -= 1; isGating = false }
+        if macInputSuspect {
+            guard let text = await readScreen() else { error = "Couldn't check the Mac."; return false }
+            let input = ClaudeScreen.parse(text).input
+            if input?.isEmpty == false { error = "Mac input in use."; return false }
+            if input == "" { macInputSuspect = false }
+        }
+        // A `/` just sent may be opening its dialog: wait for its look ("/model", then "hello" at once).
+        await slashFollowUp?.value
+        // false: send. true: a dialog is open. nil: unknown, and too likely to send blind.
+        var open: Bool? = false
+        if SendGate.shouldCheck(working: isWorking, blocked: isBlocked, dialogKnown: dialog != nil, recentSlash: recentSlash) {
+            let failClosed = SendGate.failsClosed(dialogKnown: dialog != nil, recentSlash: recentSlash)
+            open = await readDialog() ?? (failClosed ? nil : false)
+        }
+        if open == true { dialogShown += 1; return false }
+        if open == nil { error = "Couldn't check the Mac."; return false }
+        return true
+    }
+
+    /// Steps 5-9 of `send`, for text and pictures already taken from the composer. On failure they go back to the
+    /// draft: ahead of anything typed since when `merging` (Send now's withdrawn message), else only into an empty one.
+    private func deliver(text: String, files: [ComposerAttachment], mayQueue: Bool, merging: Bool = false) async {
+        let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)))
+        pending.append(entry)
+        func putBack() {
+            pending.removeAll { $0.token == entry.token }
+            if draft.isEmpty { draft = text } else if merging { draft = QueueEdit.merge(queued: text, draft: draft) }
+            attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
+        }
         // 5. Queued or not, by the status before the send: an idle send turns the terminal working during the await.
         let wasWorking = isWorking
         sendsInFlight += 1
@@ -714,7 +742,7 @@ final class ChatModel {
             let started = try await deps.send(terminalID, sent)
             error = nil
             // Still in a turn (working, or blocked mid-turn) when it returned: Claude Code queued it.
-            if wasWorking, isWorking || isBlocked, let i = pending.firstIndex(where: { $0.token == entry.token }) {
+            if mayQueue, wasWorking, isWorking || isBlocked, let i = pending.firstIndex(where: { $0.token == entry.token }) {
                 pending[i].queued = true
             }
             if text.hasPrefix("/") {
@@ -726,16 +754,12 @@ final class ChatModel {
                 // After-the-fact damage limiting, not a guard: by now hc has pressed Enter in the dialog, which may
                 // have picked an option or changed a setting. The gate above is what prevents that.
                 // Claude didn't start, and a dialog is open: it took the text, so nothing reached Claude. Put it back.
-                pending.removeAll { $0.token == entry.token }
-                if draft.isEmpty { draft = text }
-                attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
+                putBack()
                 dialogShown += 1
             }
         } catch {
-            pending.removeAll { $0.token == entry.token }
             // Keep anything typed or attached while the send was in flight.
-            if draft.isEmpty { draft = text }
-            attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
+            putBack()
             if !(error is CancellationError) {
                 self.error = (error as? ActionError)?.message ?? "Couldn't send."
             }
@@ -744,9 +768,105 @@ final class ChatModel {
 
     // MARK: Queue
 
+    /// A read a key press is bound to: the live status (`terminal.get`), then the screen.
+    private struct QueueRead { let screen: ClaudeScreen; let live: LiveStatus }
+
+    private func queueRead(_ c: ComposerDeps) async throws -> QueueRead? {
+        let live = try await c.status(terminalID)
+        guard let text = await readScreen() else { return nil }
+        return QueueRead(screen: ClaudeScreen.parse(text), live: live)
+    }
+
+    /// Right before a key (or the interrupt): not blocked by the store or a fresh `terminal.get`, and the status
+    /// (state and `status_ms`) unchanged since `read`, like an approval is bound to its prompt.
+    private func mayPress(after read: QueueRead, _ c: ComposerDeps) async throws -> Bool {
+        syncAgent()
+        guard !isBlocked else { return false }
+        let now = try await c.status(terminalID)
+        return !now.isBlocked && now == read.live
+    }
+
+    /// What may be in the Mac's input now: say so, and hold sends until a read shows it empty.
+    private func flagMacInput() {
+        error = "Check the Mac's input."
+        macInputSuspect = true
+    }
+
+    private enum Withdrawal {
+        /// The phone's queued messages are out of Claude Code's queue (and, when `cleared`, out of its input).
+        case withdrawn(entries: [Pending], cleared: Bool)
+        /// Nothing to go on with: refused, already sent, or an error was shown.
+        case handled
+    }
+
+    /// Pulls the phone's queued messages back out of Claude Code with Up, for Edit and Send now.
+    /// 1. A fresh read shows a queue (none of it the Mac's own), an empty input, and not blocked; Up, bound to it.
+    /// 2. Read until the input fills. Its text must be the queued messages; Up recalls history when the queue
+    ///    was already taken, so the transcript is re-read for them (`QueueEdit.deliveryChecks`) before believing it.
+    /// 3. Clear the input, only when its text is ours (the queue, or the history Up recalled).
+    private func withdraw(_ c: ComposerDeps, action: String) async throws -> Withdrawal {
+        guard let before = try await queueRead(c) else { error = "Couldn't read the screen."; return .handled }
+        syncAgent()
+        let entries = pending.filter(\.queued)
+        guard !isBlocked, !before.live.isBlocked, QueueEdit.canStart(working: isWorking, screen: before.screen) else {
+            await refuse(before.screen, action: action)
+            return .handled
+        }
+        if QueueEdit.queuedOnMacToo(screen: before.screen, phoneQueued: entries.count) { error = "Queued on the Mac too."; return .handled }
+        guard try await mayPress(after: before, c) else { error = "Claude's status changed."; return .handled }
+        try await c.keys(terminalID, ["up"])
+        // hc presses after ~3 s of quiet: read until the input fills.
+        var after: QueueRead?
+        for _ in 0..<QueueEdit.maxReads {
+            try await c.pause(QueueEdit.readInterval)
+            syncAgent()
+            if isBlocked { break }
+            guard let r = try await queueRead(c) else { continue }
+            guard let input = r.screen.input else { break }     // a prompt or dialog: no more keys
+            if !input.isEmpty { after = r; break }
+        }
+        // Up may still be waiting in hc, or its text is behind a prompt: no keys now.
+        guard let after, let input = after.screen.input, !isBlocked else { flagMacInput(); return .handled }
+        switch QueueEdit.classify(input: input, queued: entries.map(\.sent), history: userRecords().last?.text) {
+        case .nothing, .unknown:
+            flagMacInput()                                          // not ours to clear
+            return .handled
+        case .history:
+            if !(try await clearMacInput(c, shown: input)) { flagMacInput() }
+            for i in pending.indices { pending[i].queued = false }
+            queueNote = "Already sent"
+            return .handled
+        case .queue:
+            // The same text is also what Up recalls once the queue was taken: look for it in the transcript.
+            var delivered = false
+            for check in 0..<QueueEdit.deliveryChecks {
+                await refresh()
+                if entries.contains(where: { e in !pending.contains { $0.token == e.token } }) { delivered = true; break }
+                if check < QueueEdit.deliveryChecks - 1 { try await c.pause(QueueEdit.deliveryInterval) }
+            }
+            let cleared = try await clearMacInput(c, shown: input)
+            if delivered {
+                if !cleared { flagMacInput() }
+                for i in pending.indices { pending[i].queued = false }
+                queueNote = "Sent"
+                return .handled
+            }
+            return .withdrawn(entries: entries, cleared: cleared)
+        }
+    }
+
+    /// The withdrawn messages back in the composer: their typed text ahead of the draft, their pictures ahead of
+    /// the attached ones (at most `ImageUploadPolicy.maxImages`).
+    private func restoreToDraft(_ entries: [Pending]) {
+        let tokens = Set(entries.map(\.token))
+        pending.removeAll { tokens.contains($0.token) }
+        let text = entries.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+        if !text.isEmpty { draft = QueueEdit.merge(queued: text, draft: draft) }
+        attachments = Array((entries.flatMap(\.files) + attachments).prefix(ImageUploadPolicy.maxImages))
+        focusTick += 1
+    }
+
     /// Pulls the queued messages back into the draft (ahead of what is typed), leaving the Mac's input empty.
-    /// Every key goes only after a fresh read shows what it expects (a queue and an empty input for Up, the
-    /// pulled text for ctrl+u), and never while blocked. A key that never shows on screen gets no second press.
     func editQueued() async {
         guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
         syncAgent()
@@ -754,80 +874,58 @@ final class ChatModel {
         isQueueActionBusy = true
         defer { isQueueActionBusy = false }
         do {
-            guard let text = await readScreen() else { error = "Couldn't read the screen."; return }
-            let before = ClaudeScreen.parse(text)
-            syncAgent()
-            guard !isBlocked, QueueEdit.canStart(working: isWorking, screen: before) else {
-                await refuse(before, action: "Couldn't edit.")
-                return
-            }
-            let queuedBefore = pending.filter(\.queued).count
-            try await c.keys(terminalID, ["up"])
-            // hc presses after ~3 s of quiet: read until the input fills.
-            var input: String?
-            for _ in 0..<QueueEdit.maxReads {
-                try await c.pause(QueueEdit.readInterval)
-                syncAgent()
-                if isBlocked { break }
-                guard let text = await readScreen() else { continue }
-                let s = ClaudeScreen.parse(text)
-                guard let i = s.input else { break }            // a prompt or dialog: no more keys
-                if !i.isEmpty { input = i; break }
-            }
-            await refresh()                                     // a delivered message resolves its pending entry
-            // An approval came up: no keys now, and what Up pulled may be in the Mac's input.
-            guard !isBlocked else { error = "Check the Mac's input."; return }
-            let delivered = pending.filter(\.queued).count < queuedBefore
-            switch QueueEdit.outcome(input: input, stillWorking: isWorking, delivered: delivered) {
-            case .edit(let pulled):
-                let cleared = try await clearMacInput(c, shown: input ?? "")
-                pending.removeAll(where: \.queued)
-                draft = QueueEdit.merge(queued: pulled, draft: draft)
-                focusTick += 1
-                if !cleared { error = "Check the Mac's input." }
-            case .alreadySent:
-                // Up put it (or history) there: the input was empty before.
-                let cleared = try await clearMacInput(c, shown: input ?? "")
-                for i in pending.indices { pending[i].queued = false }
-                queueNote = "Sent"
-                if !cleared { error = "Check the Mac's input." }
-            case .nothing:
-                // Up may still be waiting in hc, or landed somewhere unseen.
-                error = "Check the Mac's input."
-            }
+            guard case .withdrawn(let entries, let cleared) = try await withdraw(c, action: "Couldn't edit.") else { return }
+            restoreToDraft(entries)
+            if !cleared { flagMacInput() }
         } catch is CancellationError {
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't edit."
         }
     }
 
-    /// Sends the queue at once with ctrl+enter, which interrupts the running turn (the view confirms first).
+    /// Withdraws the queued messages (as Edit), interrupts the turn the way Stop does, then sends them as a new
+    /// message through the usual gate. No ctrl+enter: on an approval picker it would approve. The view confirms first.
     func sendQueuedNow() async {
         guard let c = deps.composer, deps.screen != nil, !isQueueActionBusy, !isGating else { return }
         syncAgent()
         guard isWorking, !isBlocked, pending.contains(where: \.queued) else { return }
         isQueueActionBusy = true
         defer { isQueueActionBusy = false }
+        var withdrawn: [Pending] = []
         do {
-            guard let text = await readScreen() else { error = "Couldn't read the screen."; return }
-            let before = ClaudeScreen.parse(text)
-            syncAgent()
-            guard !isBlocked, QueueEdit.canSendNow(working: isWorking, screen: before) else {
-                await refuse(before, action: "Couldn't send now.")
+            guard case .withdrawn(let entries, let cleared) = try await withdraw(c, action: "Couldn't send now.") else { return }
+            withdrawn = entries
+            guard cleared else { restoreToDraft(entries); flagMacInput(); return }
+            // The interrupt is bound like a key: to a read showing the input empty and the status unchanged.
+            guard let r = try await queueRead(c), r.screen.input == "", try await mayPress(after: r, c) else {
+                restoreToDraft(entries)
+                error = "Claude's status changed."
                 return
             }
-            try await c.keys(terminalID, QueueEdit.sendNowKeys)
-            // It goes as a normal message: no more Edit or Send now on it.
-            for i in pending.indices { pending[i].queued = false }
-            // Busy until the queue leaves the screen, so a second tap can't press again while hc waits.
-            for _ in 0..<QueueEdit.maxReads {
-                try await c.pause(QueueEdit.readInterval)
-                guard let text = await readScreen() else { continue }
-                if !ClaudeScreen.parse(text).hasQueue { break }
+            let outcome = try await deps.stop(terminalID)
+            let live = try await c.status(terminalID)
+            guard outcome == "stopped" || AgentStatus(state: live.state ?? "").phase != .working else {
+                restoreToDraft(entries)
+                error = "Couldn't interrupt."
+                return
             }
+            withdrawn = []
+            let tokens = Set(entries.map(\.token))
+            pending.removeAll { tokens.contains($0.token) }
             await refresh()
+            let text = entries.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+            let files = Array(entries.flatMap(\.files).prefix(ImageUploadPolicy.maxImages))
+            guard await passesGate() else {
+                draft = QueueEdit.merge(queued: text, draft: draft)
+                attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
+                return
+            }
+            await deliver(text: text, files: files, mayQueue: false, merging: true)
         } catch is CancellationError {
+            if !withdrawn.isEmpty { restoreToDraft(withdrawn) }
         } catch {
+            // Withdrawn but not sent: keep the words.
+            if !withdrawn.isEmpty { restoreToDraft(withdrawn) }
             self.error = (error as? ActionError)?.message ?? "Couldn't send now."
         }
     }
@@ -844,27 +942,28 @@ final class ChatModel {
         }
     }
 
-    /// Clears the Mac's input, which last read as `shown`: `ctrl+u` twice per line in one call, then reads until
-    /// the screen changes. Again only if it changed but still has text; at most `QueueEdit.maxClears` rounds.
-    /// False when it couldn't confirm an empty input.
+    /// Clears the Mac's input, which last read as `shown`. Each round: a fresh read must show the input box (on
+    /// the first, still `shown`), then `ctrl+u` twice per line in one call, bound to that read, then reads until
+    /// the screen changes. At most `QueueEdit.maxClears` rounds. False when it couldn't confirm an empty input.
     private func clearMacInput(_ c: ComposerDeps, shown: String) async throws -> Bool {
-        var shown = shown
-        for _ in 0..<QueueEdit.maxClears {
-            if shown.isEmpty { return true }
-            syncAgent()
-            guard !isBlocked else { return false }
-            try await c.keys(terminalID, QueueEdit.clearKeys(for: shown))
-            var next: String?
+        var read = try await queueRead(c)
+        for round in 0..<QueueEdit.maxClears {
+            guard let r = read, let input = r.screen.input else { return false }
+            if input.isEmpty { return true }
+            if round == 0, input != shown { return false }        // changed under us: not ours to clear
+            guard try await mayPress(after: r, c) else { return false }
+            try await c.keys(terminalID, QueueEdit.clearKeys(for: input))
+            var next: QueueRead?
             for _ in 0..<QueueEdit.maxReads {
                 try await c.pause(QueueEdit.readInterval)
-                guard let text = await readScreen() else { continue }
-                guard let i = ClaudeScreen.parse(text).input else { return false }   // a prompt or dialog: stop
-                if i != shown { next = i; break }
+                guard let n = try await queueRead(c) else { continue }
+                guard n.screen.input != nil else { return false }  // a prompt or dialog: stop
+                if n.screen.input != input { next = n; break }
             }
-            guard let next else { return false }           // the press may still be waiting in hc: no second
-            shown = next
+            guard let next else { return false }                  // the press may still be waiting in hc: no second
+            read = next
         }
-        return shown.isEmpty
+        return read?.screen.input == ""
     }
 
     func stop() async {

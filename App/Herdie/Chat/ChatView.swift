@@ -331,29 +331,31 @@ struct ChatView: View {
 }
 
 /// A send not yet in the transcript. Same bubble as the user row it turns into, so the swap doesn't flash.
-/// A queued one has Send now and Edit on its leading side.
+/// A queued one has Send now and Edit in the row under it, beside the clock.
 struct PendingBubble: View {
     let pending: ChatModel.PendingItem
     @Bindable var model: ChatModel
 
     var body: some View {
-        HStack(alignment: .bottom) {
+        HStack {
             Spacer(minLength: 40)
-            if pending.queued { QueuedActions(model: model) }
             VStack(alignment: .trailing, spacing: 2) {
                 if !pending.text.isEmpty {
                     Text(pending.text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
                 }
                 HStack(spacing: 4) {
-                    if pending.images > 0 {
-                        Image(systemName: "photo")
-                        Text("\(pending.images)").accessibilityHidden(true)
+                    if pending.queued { QueuedActions(model: model) }
+                    HStack(spacing: 4) {
+                        if pending.images > 0 {
+                            Image(systemName: "photo")
+                            Text("\(pending.images)").accessibilityHidden(true)
+                        }
+                        if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
                     }
-                    if busy { ProgressView().controlSize(.mini) } else { Image(systemName: "clock") }
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(label)
                 }
-                .font(.caption2).foregroundStyle(.secondary)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(label)
             }
         }
     }

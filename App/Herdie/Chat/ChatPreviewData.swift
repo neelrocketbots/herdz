@@ -148,7 +148,7 @@ enum ChatPreviewData {
         }
         if queued {
             deps.screen = { _ in PreviewQueuedScreen.screen }
-            deps.composer = ComposerDeps(keys: { _, _ in })
+            deps.composer = ComposerDeps(keys: { _, _ in }, status: { _ in LiveStatus(state: "working", statusMs: 1) })
         }
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
         // Sent while working, so it waits in the queue (seeded through the real send, ruling 19), once the rows are up, like a real send.
