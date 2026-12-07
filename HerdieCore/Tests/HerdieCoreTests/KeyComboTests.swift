@@ -21,13 +21,24 @@ import Testing
     #expect(KeyCombo(typed: "é", ctrl: true, alt: false) == nil)
 }
 
-@Test func onlyPlainEnterAndDigitsSelect() {
+@Test func enterDigitsAndTheirControlFormsSelect() {
     #expect(KeyCombo(.enter).selects)
     #expect(KeyCombo(.one).selects && KeyCombo(.three).selects)
-    #expect(!KeyCombo(.enter, ctrl: true).selects)
-    #expect(!KeyCombo(.down).selects)
+    // A modified Enter or digit can still pick the highlighted option, so it counts too.
+    #expect(KeyCombo(.enter, ctrl: true).selects)
+    #expect(KeyCombo(.enter, alt: true).selects)
+    #expect(KeyCombo(.two, ctrl: true, alt: true).selects)
     #expect(KeyCombo(typed: "2", ctrl: false, alt: false)?.selects == true)
-    #expect(KeyCombo(typed: "2", ctrl: true, alt: false)?.selects == false)
+    #expect(KeyCombo(typed: "2", ctrl: true, alt: false)?.selects == true)
+    // ctrl+m is CR and ctrl+j is LF: Enter in a terminal.
+    #expect(KeyCombo(typed: "m", ctrl: true, alt: false)?.selects == true)
+    #expect(KeyCombo(typed: "j", ctrl: true, alt: false)?.selects == true)
+    #expect(KeyCombo(typed: "m", ctrl: true, alt: true)?.selects == true)
+    #expect(KeyCombo(typed: "m", ctrl: false, alt: true)?.selects == false)
+    #expect(KeyCombo(typed: "r", ctrl: true, alt: false)?.selects == false)
+    #expect(!KeyCombo(.down).selects)
+    #expect(!KeyCombo(.down, ctrl: true).selects)
+    #expect(!KeyCombo(.ctrlC).selects)
     #expect(TerminalKey.allCases.filter(\.selects) == [.enter, .one, .two, .three])
 }
 

@@ -33,10 +33,12 @@ public struct KeyCombo: Hashable, Sendable {
         return (Self.modifierOrder.filter(mods.contains) + [key]).joined(separator: "+")
     }
 
-    /// A plain Enter or digit: it would pick an option in a picker.
+    /// Could pick an option in a picker: Enter or a digit with any modifiers, or ctrl+m (CR) and ctrl+j (LF).
     public var selects: Bool {
-        guard !ctrl, !alt else { return false }
-        return base == "enter" || (base.count == 1 && base.first?.isNumber == true)
+        let parts = base.split(separator: "+").map(String.init)
+        guard let key = parts.last else { return false }
+        let hasCtrl = ctrl || parts.dropLast().contains("ctrl")
+        return key == "enter" || (key.count == 1 && key.first?.isNumber == true) || (hasCtrl && (key == "m" || key == "j"))
     }
 }
 
