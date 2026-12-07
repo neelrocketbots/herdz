@@ -1,0 +1,94 @@
+import Foundation
+import Testing
+import UIKit
+@testable import Herdie
+@testable import HerdieCore
+
+private let png = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).pngData { ctx in
+    UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+}
+
+@MainActor private func model(_ ref: FileRef, text: [String: String] = [:], binary: [String: Data] = [:]) -> FilePreviewModel {
+    let src = MemorySource()
+    for (p, t) in text { src.set(p, t) }
+    let runner = FakeRunner()
+    for (p, d) in binary { runner.set(p, d) }
+    let deps = FilePreviewDeps(source: BinaryAwareSource(text: src, binary: Set(binary.keys)), runner: runner)
+    return FilePreviewModel(ref: ref, cwd: "/r", home: "/Users/me", deps: deps)
+}
+
+private func numbered(_ n: Int) -> String { (1...n).map { "let v\($0) = \($0)\n" }.joined() }
+
+@MainActor @Test func relativeCodeFileOpensWithColours() async {
+    let m = model(FileRef(path: "src/a.swift"), text: ["/r/src/a.swift": numbered(2_500)])
+    #expect(m.path == "/r/src/a.swift")
+    #expect(m.kind == .text)
+    await m.load()
+    guard case .lines(let w) = m.content else { Issue.record("not lines: \(m.content)"); return }
+    #expect(w.lines.count == 2_000 && w.hasMore)
+    #expect(m.highlighted.count == 2_000)
+    #expect(m.markedLine == nil)
+    await m.loadMore()
+    guard case .lines(let all) = m.content else { return }
+    #expect(all.lines.count == 2_500)
+}
+
+@MainActor @Test func pathLineRefMarksAndScrollsToTheLine() async {
+    let m = model(FileRef(path: "~/notes/a.swift", line: 2_300), text: ["/Users/me/notes/a.swift": numbered(3_000)])
+    await m.load()
+    #expect(m.markedLine == 2_300)
+    #expect(m.scrollTarget?.line == 2_300)
+    await m.jump(to: 10)
+    #expect(m.markedLine == 10)
+    guard case .lines(let w) = m.content else { return }
+    #expect(w.contains(line: 10))
+}
+
+@MainActor @Test func jumpPastTheEndMarksNothing() async {
+    let m = model(FileRef(path: "a.txt", line: 500), text: ["/r/a.txt": numbered(20)])
+    await m.load()
+    guard case .lines(let w) = m.content else { Issue.record("not lines"); return }
+    #expect(w.lines.count == 20)
+    #expect(m.markedLine == nil)
+    await m.jump(to: 999)
+    #expect(m.markedLine == nil)
+}
+
+@MainActor @Test func markdownWithLineOpensInSource() async {
+    #expect(model(FileRef(path: "README.md")).showSource == false)
+    #expect(model(FileRef(path: "README.md", line: 3)).showSource == true)
+    #expect(model(FileRef(path: "README.md")).kind == .markdown)
+}
+
+@MainActor @Test func imageLoadsThroughExec() async {
+    let m = model(FileRef(path: "/r/shot.png"), binary: ["/r/shot.png": png])
+    await m.load()
+    #expect(m.content == .image(png))
+}
+
+@MainActor @Test func binaryTextFileFallsBackWithSize() async {
+    let m = model(FileRef(path: "build/app.zip"), binary: ["/r/build/app.zip": Data(count: 1_234)])
+    await m.load()
+    #expect(m.content == .unsupported(size: 1_234))
+}
+
+@MainActor @Test func undecodableOrHugeImageFallsBack() async {
+    let junk = model(FileRef(path: "x.png"), binary: ["/r/x.png": Data("not an image".utf8)])
+    await junk.load()
+    #expect(junk.content == .unsupported(size: 12))
+    let huge = model(FileRef(path: "big.png"), binary: ["/r/big.png": Data(count: ImageFetcher.maxBytes + 1)])
+    await huge.load()
+    #expect(huge.content == .unsupported(size: ImageFetcher.maxBytes + 1))
+}
+
+@MainActor @Test func missingFileSaysSo() async {
+    let m = model(FileRef(path: "gone.swift"))
+    await m.load()
+    #expect(m.content == .failed("File not found."))
+}
+
+@MainActor @Test func linksInsideAFileResolveFromItsFolder() {
+    let m = model(FileRef(path: "docs/guide.md"))
+    #expect(m.model(for: FileRef(path: "../src/a.swift")).path == "/r/src/a.swift")
+    #expect(m.model(for: FileRef(path: "/abs/b.md")).path == "/abs/b.md")
+}

@@ -13,6 +13,8 @@ struct HerdieApp: App {
                     AgentsView().environment(AgentsPreviewData.model())
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewChat") {
                     ChatPreviewScreen()
+                } else if let mode = UserDefaults.standard.string(forKey: "herdiePreviewFile") {
+                    FilePreviewDebugScreen(mode: mode)
                 } else if model.isOnboarded {
                     AgentsView()
                 } else {
