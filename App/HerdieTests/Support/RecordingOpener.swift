@@ -17,6 +17,7 @@ final class RecordingOpener: HCChannelOpener {
     }
 }
 
+/// Strings in order, from any thread (methods called, hosts connected to).
 final class MethodLog: Sendable {
     private let methods = Mutex<[String]>([])
     func append(_ m: String) { methods.withLock { $0.append(m) } }

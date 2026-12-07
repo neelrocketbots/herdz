@@ -199,3 +199,65 @@ private final class SlowConnects: Sendable {
     await restart.value
     #expect(app.connection == nil)
 }
+
+/// Two pinned Macs, `a` current; every connect records the host it went to, then behaves as `stub`.
+@MainActor private func makeTwoMacSlowApp(_ stub: SlowConnects, hosts: MethodLog) throws -> (AppModel, MacConfig) {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA"))
+    let b = MacConfig(id: UUID(), name: "b", target: SSHTarget(host: "b", username: "u"), pinnedHostKey: "ssh-ed25519 BBBB")
+    configs.add(b, makeCurrent: false)
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { target, _, _, _ in
+                           hosts.append(target.host)
+                           return try await stub.connect()
+                       })
+    return (app, b)
+}
+
+/// A return to the foreground while a switch waits on the old Mac's slow stop must not reconnect to the old Mac.
+@MainActor @Test func aForegroundReturnDuringASwitchConnectsOnlyToTheNewMac() async throws {
+    let stub = SlowConnects(slow: .milliseconds(800))
+    let hosts = MethodLog()
+    let (app, b) = try makeTwoMacSlowApp(stub, hosts: hosts)
+    app.startConnection()
+    app.startWatchingNetwork(quiet)              // so the foreground return starts no real path watcher
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    try await waitSlowAttempt(stub)
+    let switching = Task { await app.switchMac(to: b.id) }
+    for _ in 0..<200 where app.connection != nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(app.connection == nil)               // suspended in the stop
+    let before = hosts.all.count
+    app.scenePhaseChanged(.active)
+    await switching.value
+    #expect(app.configs.currentID == b.id)
+    let c = try #require(app.connection)
+    for _ in 0..<200 where hosts.all.count == before { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(Array(hosts.all.dropFirst(before)) == ["b"])
+    #expect(app.connection === c)
+    app.stopWatchingNetwork()
+    await app.stopConnection()
+}
+
+/// The same during a forget of the only Mac: nothing connected is carried into onboarding.
+@MainActor @Test func aForegroundReturnDuringAForgetLeavesNoConnection() async throws {
+    let stub = SlowConnects(slow: .milliseconds(800))
+    let app = try makeSlowApp(stub)
+    app.startConnection()
+    app.startWatchingNetwork(quiet)
+    let first = try #require(app.connection)
+    try await waitReconnecting(first)
+    try await waitSlowAttempt(stub)
+    let forgetting = Task { await app.forgetCurrentMac() }
+    for _ in 0..<200 where app.connection != nil { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(app.connection == nil)
+    app.scenePhaseChanged(.active)
+    await forgetting.value
+    #expect(!app.isOnboarded)
+    #expect(app.connection == nil)
+    app.stopWatchingNetwork()
+    await app.stopConnection()
+}

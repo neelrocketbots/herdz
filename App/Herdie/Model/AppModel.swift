@@ -46,6 +46,8 @@ final class AppModel {
     @ObservationIgnored private var lastPathRestart: ContinuousClock.Instant?
     /// `stopConnection`s still awaiting the old connection (a path change must not start one meanwhile).
     @ObservationIgnored private var stopsInFlight = 0
+    /// A switch or forget is under way: nothing connects (a foreground return would reach the old Mac).
+    @ObservationIgnored private var changingMac = false
     @ObservationIgnored private var pendingPathCheck: Task<Void, Never>?
     @ObservationIgnored private var pendingBaseline: NetworkPath?
     @ObservationIgnored var pathSettleDelay = PathReconnect.settle
@@ -136,7 +138,7 @@ final class AppModel {
     }
 
     func startConnection() {
-        guard connection == nil, let mac = configs.current else { return }
+        guard connection == nil, !changingMac, let mac = configs.current else { return }
         if bannerTask == nil {
             let banners = banners, store = store
             bannerTask = Task { await banners.run(store: store) }
@@ -310,11 +312,19 @@ final class AppModel {
 
     /// Makes a saved, trusted Mac current: the old Mac's terminals, chats and saved transcripts go, then it connects.
     func switchMac(to id: UUID) async {
-        guard id != configs.currentID, configs.macs.first(where: { $0.id == id })?.pinnedHostKey != nil else { return }
-        await stopConnection()
-        configs.select(id)
-        await clearMacState()
+        guard id != configs.currentID, !changingMac, configs.macs.first(where: { $0.id == id })?.pinnedHostKey != nil else { return }
+        await changeMac { configs.select(id) }
         startConnection()
+    }
+
+    /// Stops the connection, applies `change` to the saved Macs, then clears what was the old Mac's. No connection
+    /// starts meanwhile (a foreground return or a path change during the stop): the caller starts the new one.
+    private func changeMac(_ change: () -> Void) async {
+        changingMac = true
+        defer { changingMac = false }
+        await stopConnection()
+        change()
+        await clearMacState()
     }
 
     /// Forgets a saved Mac. The current one goes through `forgetCurrentMac` (another takes over, or onboarding).
@@ -384,11 +394,11 @@ final class AppModel {
     /// Removes the current Mac. Its saved chats go too; the phone's key stays. With another Mac saved, that
     /// one becomes current and connects; with none left, back to onboarding.
     func forgetCurrentMac() async {
-        guard let id = configs.currentID else { return }
-        await stopConnection()
-        configs.remove(id: id)
-        seenHostKeys[id] = nil
-        await clearMacState()
+        guard let id = configs.currentID, !changingMac else { return }
+        await changeMac {
+            configs.remove(id: id)
+            seenHostKeys[id] = nil
+        }
         // Only a trusted Mac takes over; half-added ones (no host key) go with it rather than reopen setup on them.
         if configs.current?.pinnedHostKey != nil { await restartConnection(); return }
         for mac in configs.macs { removeSaved(mac.id) }
