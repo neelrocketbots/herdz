@@ -53,7 +53,6 @@ struct ToolRow: View {
         }
         .tint(.secondary)
         .padding(10).card()
-        .accessibilityElement(children: .combine)
     }
     private var icon: String { call.result == nil ? "hourglass" : (call.result!.isError ? "xmark.circle" : "checkmark.circle") }
 }

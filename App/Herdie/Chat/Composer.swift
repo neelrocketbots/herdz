@@ -9,6 +9,7 @@ struct Composer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
                     .lineLimit(1...6).padding(10).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+                    .accessibilityLabel("Message")
                     .disabled(model.isBlocked)
                 if model.isWorking {
                     Button { Task { await model.stop() } } label: { Image(systemName: "stop.fill").frame(width: 36, height: 36) }

@@ -17,6 +17,8 @@ final class ChatModel {
     private(set) var hasEarlier = false
     /// Texts sent but not yet seen as a new user record in the transcript.
     var pendingSends: [String] { pending.map(\.text) }
+    /// Same sends with a stable unique id each (the same text can be pending twice).
+    var pendingItems: [(id: UUID, text: String)] { pending.map { ($0.token, $0.text) } }
     private var pending: [Pending] = []
     private struct Pending {
         let token = UUID()

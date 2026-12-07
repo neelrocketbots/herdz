@@ -13,7 +13,7 @@ struct ChatView: View {
                         Button("Load earlier") { Task { await model.loadEarlier() } }.frame(maxWidth: .infinity)
                     }
                     ForEach(model.transcript.items) { ChatItemRow(item: $0).id($0.id) }
-                    ForEach(model.pendingSends, id: \.self) { text in
+                    ForEach(model.pendingItems, id: \.id) { pending in let text = pending.text
                         HStack { Spacer(); Text(text).padding(10).background(.blue.opacity(0.2), in: .rect(cornerRadius: 16)).overlay(alignment: .bottomTrailing) { Text("Sending…").font(.caption2).foregroundStyle(.secondary).offset(y: 14) } }
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -22,7 +22,8 @@ struct ChatView: View {
             }
             .background(AppBackground())
             .defaultScrollAnchor(.bottom)
-            .onChange(of: model.transcript.items.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.transcript.items.last?.id) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.pendingItems.count) { proxy.scrollTo("bottom", anchor: .bottom) }
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
