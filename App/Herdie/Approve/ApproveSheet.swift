@@ -66,6 +66,7 @@ struct ApproveSheet: View {
 /// The request in full: tool, diff counts, the command or path (with Copy), and the diff.
 struct ApprovalRequestCard: View {
     let prompt: ApprovalPrompt
+    @State private var copies = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -77,8 +78,13 @@ struct ApprovalRequestCard: View {
                 }
                 Spacer()
                 if let target = prompt.target {
-                    Button { UIPasteboard.general.string = target } label: { Image(systemName: "doc.on.doc") }
-                        .accessibilityLabel("Copy").buttonStyle(.borderless)
+                    Button { UIPasteboard.general.string = target; copies += 1 } label: {
+                        Image(systemName: copies > 0 ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(copies > 0 ? "Copied" : "Copy").buttonStyle(.borderless)
+                    .sensoryFeedback(.success, trigger: copies)
                 }
             }
             if let target = prompt.target {

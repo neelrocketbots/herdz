@@ -61,7 +61,7 @@ private func call(_ name: String, _ input: [String: JSONValue]) -> ToolCall {
     #expect(!twoLines.opensLarge(accessibilitySize: false))
     let threeLines = ApprovalPrompt(pending: call("Bash", ["command": .string("cd r\nls\npwd")]))
     #expect(threeLines.opensLarge(accessibilitySize: false))
-    let wide = ApprovalPrompt(pending: call("Bash", ["command": .string(String(repeating: "x", count: 121))]))
+    let wide = ApprovalPrompt(pending: call("Bash", ["command": .string(String(repeating: "x", count: 81))]))
     #expect(wide.opensLarge(accessibilitySize: false))
     let write = ApprovalPrompt(pending: call("Write", ["file_path": .string("/r/a"), "content": .string("hi")]))
     #expect(write.opensLarge(accessibilitySize: false))

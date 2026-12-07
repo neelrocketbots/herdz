@@ -25,7 +25,7 @@ public struct ApprovalPrompt: Equatable, Sendable {
 
     /// A target longer than this many lines, or than `wideTarget` characters, opens the sheet large.
     public static let shortTargetLines = 2
-    public static let wideTarget = 120
+    public static let wideTarget = 80
 
     public init(pending: ToolCall?, isReading: Bool = false) {
         guard let pending else {
