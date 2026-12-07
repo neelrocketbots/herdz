@@ -404,3 +404,45 @@ private func liveModel(_ live: PromptStamp,
         #expect(SubagentLabels.phase(.done) == "Done")
     }
 }
+
+@Suite struct SubagentLinkTests {
+    static func state(_ id: String, toolUse: String?, phase: SubagentPhase) -> SubagentState {
+        SubagentState(id: id, meta: SubagentMeta(agentType: nil, description: "d", toolUseID: toolUse, model: nil, finished: phase == .done),
+                      modified: 0, phase: phase, transcript: nil)
+    }
+    static let snapshot = SubagentSnapshot(now: 100, agents: [
+        state("a1", toolUse: "toolu_1", phase: .running),
+        state("b2", toolUse: nil, phase: .done),
+        state("c3", toolUse: "toolu_3", phase: .quiet),
+    ])
+
+    @Test func resolvesByToolUseID() {
+        let call = ToolCall(id: "toolu_1", name: "Agent", input: .object([:]), result: nil)
+        #expect(Self.snapshot.agent(for: call)?.id == "a1")
+    }
+    @Test func resolvesByResultAgentID() {
+        let call = ToolCall(id: "toolu_x", name: "Agent", input: .object([:]),
+                            result: ToolResult(text: "Async agent launched.\nagentId: b2 (internal ID)", isError: false))
+        #expect(Self.snapshot.agent(for: call)?.id == "b2")
+    }
+    @Test func unknownCallIsNil() {
+        let call = ToolCall(id: "toolu_x", name: "Agent", input: .object([:]),
+                            result: ToolResult(text: "agentId: zzz", isError: false))
+        #expect(Self.snapshot.agent(for: call) == nil)
+        #expect(Self.snapshot.agent(for: ToolCall(id: "toolu_1", name: "Bash", input: .object([:]), result: nil)) == nil)
+    }
+    @Test func noticeLinksOnlyKnownIDs() {
+        #expect(NoticeLink.target(taskID: "b2", in: Self.snapshot) == "b2")
+        #expect(NoticeLink.target(taskID: "nope", in: Self.snapshot) == nil)
+        #expect(NoticeLink.target(taskID: nil, in: Self.snapshot) == nil)
+    }
+    @Test func headerCountsRunningOnly() {
+        #expect(Self.snapshot.runningCount == 1)
+        #expect(SubagentSnapshot.empty.runningCount == 0)
+    }
+    @Test func cardLabelIncludesTypeModelAndState() {
+        let label = SubagentLabels.card(description: "Clean", type: "general-purpose", model: "Haiku", phase: .running)
+        #expect(label == "Subagent: Clean, type general-purpose, model Haiku, Running")
+        #expect(SubagentLabels.card(description: "Clean", type: nil, model: nil, phase: nil) == "Subagent: Clean")
+    }
+}

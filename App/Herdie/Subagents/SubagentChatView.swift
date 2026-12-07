@@ -19,11 +19,19 @@ struct SubagentChatView: View {
         }
         .background(AppBackground())
         .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .overlay {
             if !model.isLoaded {
                 ProgressView().accessibilityLabel("Loading")
             } else if model.transcript.items.isEmpty {
-                ContentUnavailableView(model.error ?? "Nothing yet", systemImage: "person.2")
+                // Icon first, short copy: a failed read shows the warning, an empty one the people.
+                VStack(spacing: 8) {
+                    Image(systemName: model.error == nil ? "person.2" : "exclamationmark.triangle").font(.largeTitle)
+                    if let error = model.error { Text(error).font(.footnote) }
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(model.error ?? "Nothing yet")
             }
         }
         .navigationTitle(model.title)

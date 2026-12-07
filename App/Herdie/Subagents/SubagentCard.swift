@@ -13,6 +13,25 @@ enum SubagentLabels {
     }
 }
 
+extension SubagentLabels {
+    /// The card's one VoiceOver label.
+    static func card(description: String, type: String?, model: String?, phase: SubagentPhase?) -> String {
+        var parts = ["Subagent: \(description)"]
+        if let type { parts.append("type \(type)") }
+        if let model { parts.append("model \(model)") }
+        if let phase { parts.append(Self.phase(phase)) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Which notices link to a subagent: only a known id.
+enum NoticeLink {
+    static func target(taskID: String?, in snapshot: SubagentSnapshot) -> String? {
+        guard let taskID, snapshot.agent(id: taskID) != nil else { return nil }
+        return taskID
+    }
+}
+
 /// Open a subagent's chat by agent id. Set by `ChatView`.
 struct OpenSubagentAction: Sendable {
     let handler: @MainActor @Sendable (String) -> Void
@@ -64,7 +83,7 @@ struct SubagentCard: View {
         .disabled(agent == nil)
         .padding(10).card()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Subagent: \(description)")
+        .accessibilityLabel(SubagentLabels.card(description: description, type: type, model: model.map(ModelContext.displayName), phase: phase))
         .accessibilityHint(agent == nil ? "" : "Opens its conversation")
     }
 }
