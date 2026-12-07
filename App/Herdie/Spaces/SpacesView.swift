@@ -31,6 +31,8 @@ struct SpacesView: View {
         }
         .background(AppBackground())
         .navigationTitle("Spaces")
+        // Large on the tab root, always: `.automatic` flipped it to inline depending on the scroll state.
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if LayoutCapabilities.newSpace != .unsupported {
                 ToolbarItem(placement: .topBarTrailing) {

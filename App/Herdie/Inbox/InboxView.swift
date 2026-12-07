@@ -45,8 +45,11 @@ struct InboxView: View {
                 Task { await model.restartConnection() }
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Jump to a terminal…")
+        // `.always` laid the title out inline (it flipped to large once scrolled): the drawer shows on a pull instead.
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Jump to a terminal…")
         .navigationTitle("Inbox")
+        // Large on the tab root, always: `.automatic` flipped it to inline depending on the scroll state.
+        .navigationBarTitleDisplayMode(.large)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsButton() } }
     }
 
