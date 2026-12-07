@@ -419,3 +419,29 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     #expect(app.banners.visibleChatID == nil)
     await app.stopConnection()
 }
+
+/// Forget the last Mac, onboard another: the slash catalog follows the new Mac (no relaunch needed).
+@MainActor @Test func theSlashCatalogFollowsAMacOnboardedAfterForgettingTheLast() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    defaults.set(true, forKey: "herdie.onboardingComplete")
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "ssh-ed25519 AAAA"))
+    let macA = RecordingOpener(), macC = RecordingOpener()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { target, _, _, _ in target.host == "a" ? macA : macC })
+    app.startConnection()
+    try await waitConnected(app)
+    _ = app.chatDeps()                                   // the catalog exists, bound to Mac A
+    await app.forgetCurrentMac()
+    #expect(!app.isOnboarded)
+    let c = app.macConfig(for: SSHTarget(host: "c", username: "u"))
+    app.pinHostKeyIfNeeded(macID: c.id, seen: "ssh-ed25519 CCCC")
+    app.finishOnboarding()
+    try await waitConnected(app)
+    let execs = macC.log.all.filter { $0 == "machine.exec" }.count
+    let catalog = try #require(app.chatDeps().composer?.catalog)
+    _ = await catalog.load(configDir: "/c", cwd: "/r")
+    #expect(macC.log.all.filter { $0 == "machine.exec" }.count > execs)
+    await app.stopConnection()
+}

@@ -198,11 +198,15 @@ final class AppModel {
         for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
     }
 
-    /// One per Mac (its folders' commands): replaced when the Mac changes.
-    @ObservationIgnored private lazy var slashCatalog = makeSlashCatalog()
-    private func makeSlashCatalog() -> SlashCatalog {
+    /// One per Mac (its folders' commands), bound to that Mac like the deps.
+    @ObservationIgnored private var slashCatalogStore: (mac: UUID?, catalog: SlashCatalog)?
+    /// The current Mac's catalog, rebuilt at use whenever the Mac differs (switch, forget, onboarding another).
+    private var slashCatalog: SlashCatalog {
         let mac = configs.currentID
-        return SlashCatalog(runner: LiveCommandRunner { [weak self] in await self?.requests(for: mac) })
+        if let s = slashCatalogStore, s.mac == mac { return s.catalog }
+        let catalog = SlashCatalog(runner: LiveCommandRunner { [weak self] in await self?.requests(for: mac) })
+        slashCatalogStore = (mac, catalog)
+        return catalog
     }
 
     /// The live connection's request client, only while `mac` is still the current Mac. hc addresses repeat
@@ -356,7 +360,6 @@ final class AppModel {
         cancelPendingPathCheck()
         banners.reset()
         banners.visibleChatID = nil
-        slashCatalog = makeSlashCatalog()
         macGeneration += 1
         await transcriptCache.clear()
     }
