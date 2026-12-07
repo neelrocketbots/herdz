@@ -113,6 +113,7 @@ func claudeScreen(_ input: [String], above: [String] = []) -> String {
 
 @Test func aNumberedDraftIsNotAPicker() {
     #expect(ClaudeScreen.parse(claudeScreen(["1. buy milk"])).input == "1. buy milk")
+    #expect(ClaudeScreen.parse(claudeScreen(["1. buy milk", "2. eggs"])).input == "1. buy milk\n2. eggs")
     let picker = ["", rule, "❯ 1. Default", "  2. Opus", rule, "Enter to confirm"].joined(separator: "\n")
     #expect(ClaudeScreen.parse(picker).input == nil)
     let single = ["", rule, "❯ 1. Yes", rule, "Esc to exit"].joined(separator: "\n")
