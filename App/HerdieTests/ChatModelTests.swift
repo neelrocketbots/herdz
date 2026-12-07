@@ -1,4 +1,5 @@
 import Testing
+import Observation
 @testable import Herdie
 @testable import HerdieCore
 
@@ -434,4 +435,87 @@ private final class Flag: @unchecked Sendable { var on = false }
     let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
     await model.refresh()
     #expect(model.phase == .loading)
+}
+
+/// What the main actor (and so a SwiftUI update) can see each time `transcript` changes.
+@MainActor private final class PublishLog {
+    struct Seen: Equatable { var items: Int; var phase: ChatModel.Phase; var pending: Int }
+    var seen: [Seen] = []
+    let model: ChatModel
+    init(_ model: ChatModel) { self.model = model; watch() }
+    func watch() {
+        withObservationTracking { _ = model.transcript } onChange: { [weak self] in
+            // onChange runs before the change lands; this runs at the model's next suspension point,
+            // which is when SwiftUI could render.
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.seen.append(Seen(items: self.model.transcript.items.count, phase: self.model.phase,
+                                      pending: self.model.pendingSends.count))
+                self.watch()
+            }
+        }
+    }
+}
+
+@MainActor @Test func refreshPublishesItemsPhaseAndPendingTogether() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, userLine("u0", "hi"))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(src, path: path))
+    let log = PublishLog(model)
+    await model.refresh()
+    await Task.yield()
+    // First open: the messages never show while the phase still says loading.
+    #expect(log.seen.first == .init(items: 1, phase: .loaded, pending: 0))
+
+    model.draft = "ship it"
+    await model.send()
+    src.set(path, userLine("u0", "hi") + userLine("u1", "ship it"))
+    await model.refresh()
+    await Task.yield()
+    // The sent message never shows twice (its record plus the "Sending…" bubble).
+    #expect(log.seen.last == .init(items: 2, phase: .loaded, pending: 0))
+}
+
+@MainActor @Test func restoredCachePublishesWithLoadedPhase() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, assistantLines(1...40))
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    var d = deps(src, path: path)
+    d.cache = TranscriptCache(storage: MemoryCacheStorage())
+    let first = ChatModel(terminalID: "t1", store: store, deps: d)
+    await first.refresh()
+    await first.backfill()
+    src.delay.withLock { $0 = .milliseconds(200) }
+    let second = ChatModel(terminalID: "t1", store: store, deps: d)
+    let log = PublishLog(second)
+    await second.refresh()
+    await Task.yield()
+    #expect(!log.seen.isEmpty)
+    #expect(log.seen.allSatisfy { $0.items == 0 || $0.phase == .loaded })
+}
+
+@Test func wholesaleReplaceIsDetectedOnlyWhenTheHeldRowIsGone() {
+    #expect(ChatScroll.replacedWholesale(trackedTopID: "a", newIDs: ["b", "c"]))
+    #expect(!ChatScroll.replacedWholesale(trackedTopID: "a", newIDs: ["z", "a", "c"]))
+    #expect(!ChatScroll.replacedWholesale(trackedTopID: nil, newIDs: ["b"]))
+    #expect(ChatScroll.replacedWholesale(trackedTopID: "a", newIDs: []))
+}
+
+@Test func viewportPastTheEndIsDetected() {
+    // Content 15138, viewport 700, bottom inset 100: the furthest offset is 14538.
+    #expect(!ChatScroll.isPastEnd(offsetY: 14538, contentHeight: 15138, viewportHeight: 700, insetBottom: 100))
+    #expect(ChatScroll.isPastEnd(offsetY: 15196, contentHeight: 15138, viewportHeight: 700, insetBottom: 100))
+    #expect(!ChatScroll.isPastEnd(offsetY: 0, contentHeight: 300, viewportHeight: 700, insetBottom: 0))
+    #expect(!ChatScroll.isPastEnd(offsetY: 50, contentHeight: 0, viewportHeight: 700, insetBottom: 0))
+}
+
+@Test func composerToolIconsAreSymbols() {
+    #expect(ComposerStatus.icon(forTool: "Bash") == "terminal")
+    #expect(ComposerStatus.icon(forTool: "Edit") == "pencil")
+    #expect(ComposerStatus.icon(forTool: "Mystery") == "wrench.and.screwdriver")
 }

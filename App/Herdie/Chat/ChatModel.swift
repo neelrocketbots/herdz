@@ -115,16 +115,23 @@ final class ChatModel {
             // First open of this session: show the cached copy while the network catches up.
             if let cache = deps.cache, await reader.session == nil,
                let snapshot = await cache.load(sessionID: session.sessionID, transcriptPath: session.transcriptPath),
-               let restored = await reader.restore(snapshot, session: session), reader === self.reader {
-                transcript = restored
-                hasEarlier = await reader.hasEarlier
-                phase = .loaded
+               let restored = await reader.restore(snapshot, session: session) {
+                let earlier = await reader.hasEarlier
+                if reader === self.reader {
+                    // Published together (no await between): a view update must not see the items with the old phase.
+                    transcript = restored
+                    hasEarlier = earlier
+                    phase = .loaded
+                }
             }
             let refreshed = try await reader.refresh(session: session)
+            let earlier = await reader.hasEarlier
             // A pid change may have replaced the reader during the await: drop the stale result.
             guard reader === self.reader else { return }
+            // Published together, with no await in between: a frame must not show the new user record
+            // next to its still-pending "Sending…" bubble, or the items with the loading phase.
             transcript = refreshed
-            hasEarlier = await reader.hasEarlier
+            hasEarlier = earlier
             phase = .loaded
             resolvePending()
             error = nil
@@ -206,9 +213,10 @@ final class ChatModel {
         do {
             let reader = reader
             let page = try await reader.loadEarlierPage()
+            let earlier = await reader.hasEarlier
             guard reader === self.reader else { return true }
             transcript = page.transcript
-            hasEarlier = await reader.hasEarlier
+            hasEarlier = earlier
             // Older records revealed by paging are not new sends. Only the items this page inserted count:
             // a new tail record that arrived meanwhile must still match its pending send.
             let added = Set(userRecords().map(\.id)).intersection(page.inserted)

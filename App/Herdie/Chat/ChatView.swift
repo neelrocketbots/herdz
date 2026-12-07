@@ -6,37 +6,112 @@ struct ChatView: View {
     @State private var showApprove = false
     @State private var openFile: FileRef?
     /// The top-most visible row. Tracking it makes the scroll view keep that row in place when
-    /// earlier rows are inserted above it, so paging back doesn't jump.
+    /// earlier rows are inserted above it, so paging back doesn't jump. Used only while scrolled away:
+    /// at the end it is cleared, or it would hold that row in place and pull the list off the bottom.
     @State private var topRowID: String?
+    /// The rows on screen. Filled once the screen is up, not while it is built for the push (a scroll
+    /// view built with its rows mid-push keeps stale safe-area insets and stops short of the bottom), and
+    /// not changed while the list is dragged or decelerating: a scroll view in motion doesn't keep its
+    /// rows in place when a page is inserted above, so the screen jumped ~140 messages back.
+    @State private var rows: [ChatItem] = []
+    @State private var showRows = false
+    @State private var isScrolling = false
+    /// The first row's onAppear also fires during the first layout (from the top, before the scroll to
+    /// the bottom). Paging back waits until the user has scrolled.
+    @State private var userScrolled = false
+    /// The end of the list is on screen.
+    @State private var atBottom = true
+    /// The user scrolled up and left it there. Until then size changes keep the bottom in place and new
+    /// messages scroll into view; after, the top row stays put and the jump button counts new messages.
+    /// (Not `!atBottom`: a reply growing the list leaves the bottom for a moment without the user moving.)
+    @State private var scrolledAway = false
+    @FocusState private var composerFocused: Bool
+    /// The last message seen at the bottom; messages after it are counted on the jump button.
+    @State private var lastSeenID: String?
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(model.transcript.items) { item in
+                    ForEach(rows) { item in
                         ChatItemRow(item: item).id(item.id)
-                            .onAppear { if item.id == model.transcript.items.first?.id { model.topReached() } }
+                            .onAppear { if userScrolled, item.id == rows.first?.id { model.topReached() } }
                     }
                     ForEach(model.pendingItems, id: \.id) { pending in let text = pending.text
-                        HStack { Spacer(); Text(text).padding(10).background(.blue.opacity(0.2), in: .rect(cornerRadius: 16)).overlay(alignment: .bottomTrailing) { Text("Sending…").font(.caption2).foregroundStyle(.secondary).offset(y: 14) } }
+                        // Same bubble as the user row it turns into, so the swap doesn't flash.
+                        HStack { Spacer(minLength: 40); Text(text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)).overlay(alignment: .bottomTrailing) { Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary).offset(y: 14).accessibilityLabel("Sending") } }
                     }
                     Color.clear.frame(height: 1).id("bottom")
+                        // Checked over 32 pt reaching up into the last row, so a list a few points short of
+                        // the end still counts as at the bottom.
+                        .background(alignment: .bottom) {
+                            Color.clear.frame(height: 32)
+                                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                                    atBottom = visible
+                                    if visible { scrolledAway = false; lastSeenID = model.transcript.items.last?.id }
+                                }
+                        }
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, 16)
             }
             .scrollPosition(id: $topRowID, anchor: .top)
             .background(AppBackground())
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .defaultScrollAnchor(scrolledAway ? nil : .bottom, for: .sizeChanges)
+            .scrollDismissesKeyboard(.interactively)
+            // Simultaneous, so links, tool cards and buttons still get their taps.
+            .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { userScrolled = true }
+                isScrolling = phase != .idle
+                if phase == .idle { scrolledAway = !atBottom }
+                if !isScrolling, showRows { show(model.transcript.items, proxy: proxy) }
+            }
+            // A viewport past the end of the content is a blank screen: put it back on the end.
+            .onScrollGeometryChange(for: Bool.self) { g in
+                ChatScroll.isPastEnd(offsetY: g.contentOffset.y, contentHeight: g.contentSize.height,
+                                     viewportHeight: g.containerSize.height, insetBottom: g.contentInsets.bottom)
+            } action: { _, past in
+                if past { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
             .overlay(alignment: .top) {
                 if model.isLoadingEarlier {
                     ProgressView().controlSize(.small).padding(8).glassEffect(.regular, in: .circle).padding(.top, 8)
                         .accessibilityLabel("Loading earlier messages")
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if showRows && scrolledAway {
+                    JumpToLatestButton(unseen: unseenCount) {
+                        withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    }
+                    .padding(16)
+                }
+            }
             .overlay { ChatPlaceholder(model: model) }
-            .onChange(of: model.transcript.items.last?.id) { proxy.scrollTo("bottom", anchor: .bottom) }
-            .onChange(of: model.pendingItems.count) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .task { rows = model.transcript.items; showRows = true }
+            .onChange(of: model.transcript.items) { _, items in if showRows, !isScrolling { show(items, proxy: proxy) } }
+            .onChange(of: rows.first?.id) { old, _ in
+                // A page landed above. Scrolled up, `scrollPosition` keeps the top row in place (rows only
+                // change while the list is still). At the end, stay there: the bottom anchor lets go as soon
+                // as the list is a point or two off the end, and the list then showed the page's oldest rows.
+                // After this update's layout, so the end is where the new rows put it.
+                if old != nil, !scrolledAway { Task { proxy.scrollTo("bottom", anchor: .bottom) } }
+            }
+            .onChange(of: rows.last?.id) { old, _ in
+                if old == nil {
+                    proxy.scrollTo("bottom", anchor: .bottom)       // first content: straight to the end
+                } else if !scrolledAway {
+                    withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    lastSeenID = rows.last?.id
+                }
+            }
+            .onChange(of: model.pendingItems.count) { old, new in
+                // Your own send always goes to the end.
+                if new > old { withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) } }
+            }
         }
         .environment(\.openFile, OpenFileAction { openFile = $0 })
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
@@ -48,7 +123,7 @@ struct ChatView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(.orange).padding(.horizontal, 12)
                 }
-                Composer(model: model)
+                Composer(model: model, focused: $composerFocused)
             }
         }
         .navigationTitle(model.terminal?.displayName ?? "Chat")
@@ -66,6 +141,48 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showApprove) { ApproveSheet(model: model) }
     }
+
+    /// Puts new rows on screen (only while the list is still).
+    private func show(_ items: [ChatItem], proxy: ScrollViewProxy) {
+        guard rows != items else { return }
+        let replaced = ChatScroll.replacedWholesale(trackedTopID: topRowID, newIDs: items.map(\.id))
+        if !scrolledAway || replaced { topRowID = nil }
+        if replaced { scrolledAway = false }
+        rows = items
+        // The row we were holding is gone (cache dropped, restart, new process): nothing to hold, so go to the end.
+        if replaced { Task { proxy.scrollTo("bottom", anchor: .bottom) } }
+    }
+
+    /// Messages after the last one seen at the bottom.
+    private var unseenCount: Int {
+        let items = model.transcript.items
+        guard let lastSeenID, let i = items.lastIndex(where: { $0.id == lastSeenID }) else { return 0 }
+        return items.count - 1 - i
+    }
+}
+
+/// Floating "jump to latest" while scrolled up, with a count of messages that arrived meanwhile.
+struct JumpToLatestButton: View {
+    let unseen: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down.circle").font(.title3.weight(.semibold)).frame(width: 40, height: 40)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .overlay(alignment: .topTrailing) {
+            if unseen > 0 {
+                Text(unseen > 99 ? "99+" : "\(unseen)").font(.caption2.weight(.bold).monospacedDigit())
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.blue, in: .capsule).foregroundStyle(.white)
+                    .offset(x: 6, y: -6)
+            }
+        }
+        .accessibilityLabel(unseen > 0 ? "Jump to latest, \(unseen) new" : "Jump to latest")
+        .transition(.scale.combined(with: .opacity))
+    }
 }
 
 /// What the chat shows instead of an empty screen: loading, no session, a failed first read, or no messages.
@@ -76,7 +193,7 @@ struct ChatPlaceholder: View {
         if model.transcript.items.isEmpty && model.pendingItems.isEmpty {
             switch model.phase {
             case .loading:
-                ProgressView("Loading conversation…")
+                DelayedProgress().accessibilityLabel("Loading conversation")
             case .noSession:
                 ContentUnavailableView {
                     Label("No Claude session found in this terminal", systemImage: "questionmark.bubble")
@@ -99,5 +216,35 @@ struct ChatPlaceholder: View {
                 }
             }
         }
+    }
+}
+
+/// A spinner that shows only if loading takes a moment, so a cached or quick open goes straight to the
+/// messages instead of flashing "Loading…" for a frame or two.
+struct DelayedProgress: View {
+    @State private var visible = false
+
+    var body: some View {
+        ProgressView()
+            .opacity(visible ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(400))
+                withAnimation(.easeIn(duration: 0.2)) { visible = true }
+            }
+    }
+}
+
+/// Pure scroll decisions, kept apart from the view so they can be tested.
+enum ChatScroll {
+    /// The rows were replaced and the row the scroll view was holding is not in the new ones.
+    static func replacedWholesale(trackedTopID: String?, newIDs: [String]) -> Bool {
+        guard let trackedTopID else { return false }
+        return !newIDs.contains(trackedTopID)
+    }
+
+    /// The viewport sits beyond the end of the content (blank screen). One point of slack for rounding.
+    static func isPastEnd(offsetY: Double, contentHeight: Double, viewportHeight: Double, insetBottom: Double) -> Bool {
+        guard contentHeight > 0 else { return false }
+        return offsetY > max(0, contentHeight + insetBottom - viewportHeight) + 1
     }
 }

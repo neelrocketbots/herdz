@@ -15,8 +15,10 @@ struct ChatItemRow: View {
         case .assistant(_, let text):
             ChatMarkdown(text: text).equatable().frame(maxWidth: .infinity, alignment: .leading)
         case .thinking(_, let text):
-            DisclosureGroup("Thinking") { Text(text).font(.footnote).foregroundStyle(.secondary) }
-                .font(.footnote).foregroundStyle(.secondary)
+            DisclosureGroup { Text(text).font(.footnote).foregroundStyle(.secondary) } label: {
+                Image(systemName: "brain").accessibilityLabel("Thinking")
+            }
+            .font(.footnote).foregroundStyle(.secondary)
         case .compactSummary(_, let text):
             DisclosureGroup("Conversation compacted") { Text(text).font(.footnote) }.font(.footnote)
         case .tool(let call):
