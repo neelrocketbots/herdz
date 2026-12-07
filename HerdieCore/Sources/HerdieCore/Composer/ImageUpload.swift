@@ -70,7 +70,7 @@ public enum AttachmentMessage {
         normalize(sent, paths) == normalize(record, paths)
     }
 
-    private static func normalize(_ s: String, _ paths: [String]) -> String {
+    static func normalize(_ s: String, _ paths: [String]) -> String {
         var out = s
         for p in paths {
             for form in [escaped(p), p] { out = out.replacingOccurrences(of: form, with: " ") }

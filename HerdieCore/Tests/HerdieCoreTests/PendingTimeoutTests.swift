@@ -20,3 +20,16 @@ import Testing
     #expect(!PendingTimeout.looselyDelivered("fix it", in: ["fix that"]))
     #expect(!PendingTimeout.looselyDelivered("   ", in: ["anything"]))
 }
+
+@Test func looseMatchIsEqualityNotSubstring() {
+    #expect(!PendingTimeout.looselyDelivered("go", in: ["go on"]))
+    #expect(!PendingTimeout.looselyDelivered("fix it", in: ["fix items"]))
+    #expect(!PendingTimeout.looselyDelivered("fix it", in: ["please fix it now"]))
+    #expect(PendingTimeout.looselyDelivered("fix it", in: ["<hc from=\"t4\">\n fix it\n</hc>"]))
+}
+
+@Test func looseMatchIgnoresImagePaths() {
+    let sent = "look at this\n\n/Users/n/.hc/put/a b.png"
+    #expect(PendingTimeout.looselyDelivered(sent, paths: ["/Users/n/.hc/put/a b.png"], in: ["look  at this [Image #1]"]))
+    #expect(!PendingTimeout.looselyDelivered(sent, paths: ["/Users/n/.hc/put/a b.png"], in: ["look at that [Image #1]"]))
+}

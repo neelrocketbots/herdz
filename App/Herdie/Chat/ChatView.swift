@@ -250,7 +250,10 @@ struct ChatView: View {
             }
         }
         // Back online: read again at once, which also clears the "Not connected" error.
-        .onChange(of: app.connectionState?.isOnline) { _, online in if online == true { Task { await model.refresh() } } }
+        .onChange(of: app.connectionState?.isOnline, initial: true) { _, online in
+            model.setOnline(online ?? false)
+            if online == true { Task { await model.refresh() } }
+        }
         .toolbar {
             // A small spinner before the title, only while Claude works.
             ToolbarItem(placement: .principal) {
@@ -433,7 +436,7 @@ struct StaleActions: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.blue)
-        .disabled(model.isSending)
+        .disabled(!model.canActOnStale(id))
     }
 }
 

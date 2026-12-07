@@ -337,16 +337,17 @@ final class ChatModel {
     }
 
     /// Takes the store's current view of the terminal, if it changed.
-    func syncAgent() {
-        setAgent(ChatAgentState(store.terminal(terminalID)))
+    func syncAgent(now: ContinuousClock.Instant = .now) {
+        setAgent(ChatAgentState(store.terminal(terminalID)), now: now)
         syncBlockedPrompt()
     }
 
-    private func setAgent(_ new: ChatAgentState) {
+    private func setAgent(_ new: ChatAgentState, now: ContinuousClock.Instant = .now) {
         guard new != agent else { return }
         let old = agent
         agent = new
-        if old.isWorking || old.isBlocked, !new.isWorking, !new.isBlocked { idleSince = .now }
+        // Any change into idle (also from unknown or a vanished terminal) gives the records a moment to land.
+        if !new.isWorking, !new.isBlocked, new.state != old.state || !old.exists || old.pid != new.pid { idleSince = now }
         // A turn only starts once the Mac's input was submitted: whatever a queue action left there is gone.
         // Not blocked to working: that is the answered prompt's turn going on.
         if new.isWorking, !old.isWorking, !old.isBlocked, macInputSuspect { clearMacInputFlag() }
@@ -959,6 +960,7 @@ final class ChatModel {
 
     /// Marks sends no record matched in time (`PendingTimeout`). The poll calls this; tests pass `now`.
     func markStalePending(now: ContinuousClock.Instant = .now) {
+        guard isOnline, agent.exists, agent.pid != nil else { return }
         for i in pending.indices where !pending[i].stale {
             if PendingTimeout.isStale(sentAt: pending[i].sentAt, idleSince: idleSince, now: now,
                                       queued: pending[i].queued, working: isWorking, blocked: isBlocked) {
@@ -967,21 +969,43 @@ final class ChatModel {
         }
     }
 
+    /// The link to the Mac. Nothing goes stale while it is down, and a reconnect gives the records a moment to land.
+    func setOnline(_ online: Bool, now: ContinuousClock.Instant = .now) {
+        guard online != isOnline else { return }
+        isOnline = online
+        if online { idleSince = now }
+    }
+    private(set) var isOnline = true
+
     func removePending(_ id: UUID) { pending.removeAll { $0.token == id } }
 
+    /// Whether the stale buttons may act: not while a send, key, queue action or this retry is under way.
+    func canActOnStale(_ id: UUID) -> Bool { !isSending && !isPressingKey && !isQueueActionBusy && !retrying.contains(id) }
+    private(set) var retrying: Set<UUID> = []
+
     /// Re-reads first: if a record since the send holds the text (whitespace aside), it arrived changed, so the
-    /// bubble goes with "Sent". Otherwise it is sent again through the same gate as any send.
+    /// bubble goes with "Sent". Otherwise it is sent again through the same gate as any send. One retry per bubble
+    /// at a time, and a failed read sends nothing.
     func retryPending(_ id: UUID) async {
-        guard let entry = pending.first(where: { $0.token == id && $0.stale }), !isGating, !isQueueActionBusy else { return }
-        await refresh()
-        guard pending.contains(where: { $0.token == id }) else { return }          // the re-read matched it
-        let since = userRecords().filter { !entry.baseline.contains($0.id) }.map(\.text)
-        if PendingTimeout.looselyDelivered(entry.sent, in: since) {
+        guard let entry = pending.first(where: { $0.token == id && $0.stale }),
+              !isGating, !isQueueActionBusy, !isPressingKey, !retrying.contains(id) else { return }
+        retrying.insert(id)
+        defer { retrying.remove(id) }
+        /// true: no longer to send (it arrived or the bubble is gone). nil: the transcript couldn't be read.
+        func arrived() async -> Bool? {
+            syncAgent()
+            guard await reload() else { error = "Couldn't check the Mac."; return nil }
+            guard pending.contains(where: { $0.token == id }) else { return true }      // the read matched it
+            let since = userRecords().filter { !entry.baseline.contains($0.id) }.map(\.text)
+            guard PendingTimeout.looselyDelivered(entry.sent, paths: entry.paths, in: since) else { return false }
             removePending(id)
             queueNote = "Sent"
-            return
+            return true
         }
+        guard await arrived() == false else { return }
         guard await passesGate() else { return }
+        // The record may have landed while the gate ran.
+        guard await arrived() == false else { return }
         removePending(id)
         await deliver(text: entry.text, files: entry.files, mayQueue: true)
     }

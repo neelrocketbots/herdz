@@ -13,13 +13,16 @@ public enum PendingTimeout {
         return true
     }
 
-    /// Whether a record holds the sent text, whitespace collapsed. Retry checks this first, so a message that did
-    /// arrive (changed) isn't sent twice.
-    public static func looselyDelivered(_ sent: String, in records: [String]) -> Bool {
-        let want = collapse(sent)
+    /// Whether a record is this send once hc's `<hc …>` wrapper, image paths and `[Image #n]` placeholders are
+    /// dropped and whitespace is collapsed. Equality, not containment ("go" is not in "go on"). Retry checks this
+    /// first, so a message that did arrive (changed) isn't sent twice.
+    public static func looselyDelivered(_ sent: String, paths: [String] = [], in records: [String]) -> Bool {
+        let want = AttachmentMessage.normalize(sent, paths)
         guard !want.isEmpty else { return false }
-        return records.contains { collapse($0).contains(want) }
+        return records.contains { AttachmentMessage.normalize(stripWrapper($0), paths) == want }
     }
 
-    static func collapse(_ s: String) -> String { s.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    static func stripWrapper(_ s: String) -> String {
+        s.replacingOccurrences(of: #"</?hc\b[^>]*>"#, with: " ", options: .regularExpression)
+    }
 }
