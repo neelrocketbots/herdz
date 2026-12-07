@@ -109,7 +109,7 @@ import Synchronization
     let combo = try #require(model.interceptTyped(from: "fix", to: "fixr"))
     #expect(model.draft == "fix")
     #expect(combo.hcName == "ctrl+r")
-    await model.pressKey(combo)
+    await model.pressKey(combo, claimed: true)
     #expect(mac.keys.withLock { $0 } == [["ctrl+r"]])
     #expect(model.interceptTyped(from: "fix", to: "fixe") == nil)     // disarmed: typing is typing again
 }
@@ -178,7 +178,7 @@ import Synchronization
     await model.tapKeyBarItem(.ctrl)
     model.draft = "m"
     let combo = try #require(model.interceptTyped(from: "", to: "m"))
-    await model.pressKey(combo)
+    await model.pressKey(combo, claimed: true)
     #expect(mac.keys.withLock { $0 }.isEmpty)
     #expect(model.dialogShown == 1)
 }
@@ -234,4 +234,17 @@ import Synchronization
 
 private func queueKeyScreen() -> String {
     claudeScreen("Press up to edit queued messages", above: [#"❯ <hc from="t4r">q</hc>"#, "  ⎿  Queued · ctrl+enter to send now"])
+}
+
+@MainActor @Test func chatInterceptedComboIsNotDroppedByAQueuedTap() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let model = try keyModel(mac)
+    await model.tapKeyBarItem(.ctrl)
+    model.draft = "r"
+    let combo = model.interceptTyped(from: "", to: "r")
+    #expect(combo != nil && !model.canPressKey)           // the slot is claimed synchronously
+    await model.tapKeyBarItem(.key(.left))                // a bar tap that runs first is refused
+    if let combo { await model.pressKey(combo, claimed: true) }
+    #expect(mac.keys.withLock { $0 } == [["ctrl+r"]])
+    #expect(!model.isPressingKey)
 }

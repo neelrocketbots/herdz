@@ -97,7 +97,7 @@ struct Composer: View {
         // ctrl or alt armed: the next character typed is a key, not text (online only, or it would be dropped).
         .onChange(of: model.draft) { old, new in
             guard isOnline, let combo = model.interceptTyped(from: old, to: new) else { return }
-            Task { await model.pressKey(combo) }
+            Task { await model.pressKey(combo, claimed: true) }
         }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }

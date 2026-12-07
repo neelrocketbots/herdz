@@ -274,6 +274,63 @@ private final class Log: @unchecked Sendable {
     m.draft = "r"
     let combo = m.interceptTyped(from: "", to: "r")
     #expect(m.draft == "")
-    if let combo { await m.press(combo) }
+    if let combo { await m.press(combo, claimed: true) }
     #expect(log.all == ["ctrl+r"])
+}
+
+@MainActor private func armedAndBusy(_ m: TerminalScreenModel) async {
+    await m.tap(.ctrl)
+    #expect(!m.canPress)
+    await m.tap(.key(.left))                              // refused: the latch stays armed
+    #expect(m.modifiers.ctrl)
+    await m.tap(.alt)                                     // modifiers still toggle
+    #expect(m.modifiers.alt)
+    m.draft = "r"
+    #expect(m.interceptTyped(from: "", to: "r") == nil)
+    #expect(m.draft == "r" && m.modifiers.ctrl && m.modifiers.alt)
+}
+
+@MainActor @Test func busyKeyPressKeepsLatchAndTypedCharacter() async {
+    let gate = AsyncStream<Void>.makeStream()
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); for await _ in gate.stream { break } }
+    let m = screenModel(d)
+    let first = Task { await m.press(.esc) }
+    while log.all.isEmpty { await Task.yield() }
+    await armedAndBusy(m)
+    #expect(log.all == ["esc"])
+    gate.continuation.yield()
+    await first.value
+}
+
+@MainActor @Test func sendingKeepsLatchAndTypedCharacter() async {
+    let gate = AsyncStream<Void>.makeStream()
+    let started = Log()
+    var d = TerminalDeps.noop
+    d.send = { _, _ in started.add("s"); for await _ in gate.stream { break } }
+    let m = screenModel(d)
+    m.draft = "ls"
+    let sending = Task { await m.send() }
+    while started.all.isEmpty { await Task.yield() }
+    #expect(m.isSending)
+    m.draft = ""
+    await armedAndBusy(m)
+    gate.continuation.yield()
+    await sending.value
+}
+
+@MainActor @Test func interceptedComboIsNotDroppedByAQueuedTap() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    let m = screenModel(d)
+    await m.tap(.ctrl)
+    m.draft = "r"
+    let combo = m.interceptTyped(from: "", to: "r")
+    #expect(combo != nil && !m.canPress)                  // the slot is claimed synchronously
+    await m.tap(.key(.enter))                             // a bar tap that runs first is refused
+    if let combo { await m.press(combo, claimed: true) }
+    #expect(log.all == ["ctrl+r"])
+    #expect(m.canPress)
 }

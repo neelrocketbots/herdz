@@ -109,8 +109,9 @@ final class TerminalScreenModel {
 
     func press(_ key: TerminalKey) async { await press(KeyCombo(key)) }
 
-    func press(_ combo: KeyCombo) async {
-        guard canPress else { return }
+    /// `claimed`: `interceptTyped` already took the pressing slot for this combo, so it can't be dropped.
+    func press(_ combo: KeyCombo, claimed: Bool = false) async {
+        guard claimed || canPress else { return }
         isPressing = true
         defer { isPressing = false }
         do {
@@ -127,6 +128,7 @@ final class TerminalScreenModel {
     func interceptTyped(from old: String, to new: String) -> KeyCombo? {
         guard canPress, let hit = modifiers.intercept(old: old, new: new) else { return nil }
         draft = hit.draft
+        isPressing = true                                      // claimed: the caller presses with `claimed: true`
         return hit.combo
     }
 

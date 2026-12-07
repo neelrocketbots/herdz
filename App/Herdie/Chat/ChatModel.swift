@@ -911,6 +911,7 @@ final class ChatModel {
     func interceptTyped(from old: String, to new: String) -> KeyCombo? {
         guard canPressKey, let hit = modifiers.intercept(old: old, new: new) else { return nil }
         draft = hit.draft
+        isPressingKey = true                                   // claimed: the caller presses with `claimed: true`
         return hit.combo
     }
 
@@ -920,13 +921,15 @@ final class ChatModel {
     /// picker, so with a dialog open (known, or seen by a fresh read) the dialog sheet opens instead; a failed or
     /// impossible read refuses. After a press the Mac's input may hold text (Up recalls history, Tab takes the
     /// suggestion): the next send reads it first.
-    func pressKey(_ combo: KeyCombo) async {
-        guard canPressKey, let c = deps.composer else { return }
+    /// `claimed`: `interceptTyped` already took the pressing slot for this combo, so it can't be dropped.
+    func pressKey(_ combo: KeyCombo, claimed: Bool = false) async {
+        guard claimed || canPressKey else { return }
+        isPressingKey = true
+        defer { isPressingKey = false }
+        guard let c = deps.composer else { return }
         syncAgent()
         guard !isBlocked else { return }
         let shown = LiveStatus(stored: terminal)
-        isPressingKey = true
-        defer { isPressingKey = false }
         guard shown.isKnown else { error = "Couldn't check the Mac."; return }
         if combo.selects {
             if dialog != nil { dialogShown += 1; return }

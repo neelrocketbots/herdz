@@ -41,7 +41,7 @@ struct TerminalView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.terminalID) { await model.run() }
         .onChange(of: model.draft) { old, new in
-            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo) } }
+            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
         }
         .onChange(of: model.error) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
