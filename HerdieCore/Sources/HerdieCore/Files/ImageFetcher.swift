@@ -57,7 +57,7 @@ public struct ImageFetcher: Sendable {
     /// The size check: exit 3 = missing, 4 = not a regular file, else `stat` prints the size (macOS `stat`).
     static func sizeLine(_ path: String) -> String {
         let q = ShellQuote.single(path)
-        return "[ -e \(q) ] || exit 3; [ -f \(q) ] || exit 4; stat -L -f%z \(q)"
+        return "[ -e \(q) ] || exit 3; [ -f \(q) ] || exit 4; stat -L -f%z -- \(q)"
     }
 
     static func chunkLine(_ path: String, index: Int) -> String {
@@ -69,24 +69,25 @@ public struct ImageFetcher: Sendable {
         switch r.code {
         case 0:
             guard let n = Int(r.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                throw FileFetchError.failed("Couldn't read the file size.")
+                throw FileFetchError.failed("Couldn't read this image.")
             }
             return n
         case 3: throw FileFetchError.notFound
         case 4: throw FileFetchError.notAFile
-        default: throw FileFetchError.failed(Self.detail(r, fallback: "Couldn't read the file size."))
+        default: throw FileFetchError.failed("Couldn't read this image.")
         }
     }
 
     public func fetch(_ path: String) async throws -> Data {
         let size = try await size(of: path)
+        guard size > 0 else { throw FileFetchError.failed("This image is empty.") }
         guard size <= Self.maxBytes else { throw FileFetchError.tooLarge(bytes: size) }
         var data = Data(capacity: size)
         var index = 0
         while data.count < size {
             let r = try await runner.run(Self.chunkLine(path, index: index), timeout: 60)
             guard r.code == 0, r.timedOut == false, r.truncated != true, let bytes = r.stdoutData else {
-                throw FileFetchError.failed(Self.detail(r, fallback: "Couldn't read the file."))
+                throw FileFetchError.failed("Couldn't read this image.")
             }
             if bytes.isEmpty { break }
             data.append(bytes)
@@ -94,10 +95,5 @@ public struct ImageFetcher: Sendable {
         }
         guard data.count == size else { throw FileFetchError.changed }
         return data
-    }
-
-    private static func detail(_ r: ExecResult, fallback: String) -> String {
-        let err = r.stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return err.isEmpty ? fallback : err
     }
 }

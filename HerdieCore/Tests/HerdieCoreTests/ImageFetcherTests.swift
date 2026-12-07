@@ -61,10 +61,29 @@ private func runner(serving bytes: Data, sizeCode: Int32 = 0) -> FakeRunner {
     await #expect(throws: FileFetchError.self) { try await ImageFetcher(runner: r).fetch("/a.png") }
 }
 
+@Test func emptyFileIsRefused() async throws {
+    let r = FakeRunner { _ in ExecResult(code: 0, stdout: Data("0\n".utf8)) }
+    await #expect(throws: FileFetchError.failed("This image is empty.")) { try await ImageFetcher(runner: r).fetch("/a/e.png") }
+}
+
+@Test func execFailureUsesFixedCopyNotStderr() async throws {
+    let r = FakeRunner { line in
+        line.hasPrefix("[ -e") ? ExecResult(code: 0, stdout: Data("10\n".utf8)) : ExecResult(code: 1, stdout: Data(), stderr: "dd: secret/path: Permission denied")
+    }
+    await #expect(throws: FileFetchError.failed("Couldn't read this image.")) { try await ImageFetcher(runner: r).fetch("/a.png") }
+}
+
+@Test func fileThatGrewAfterStatIsChanged() async throws {
+    let r = FakeRunner { line in
+        line.hasPrefix("[ -e") ? ExecResult(code: 0, stdout: Data("100\n".utf8)) : ExecResult(code: 0, stdout: Data(count: 150))
+    }
+    await #expect(throws: FileFetchError.changed) { try await ImageFetcher(runner: r).fetch("/a.png") }
+}
+
 @Test func pathsAreQuotedForTheShell() {
     let nasty = #"/Users/me/it's $(rm -rf ~) `x` "q".png"#
     let q = ShellQuote.single(nasty)
-    #expect(ImageFetcher.sizeLine(nasty) == "[ -e \(q) ] || exit 3; [ -f \(q) ] || exit 4; stat -L -f%z \(q)")
+    #expect(ImageFetcher.sizeLine(nasty) == "[ -e \(q) ] || exit 3; [ -f \(q) ] || exit 4; stat -L -f%z -- \(q)")
     #expect(ImageFetcher.chunkLine(nasty, index: 2) == "dd if=\(q) bs=4194304 skip=2 count=1 2>/dev/null")
 }
 
@@ -105,6 +124,16 @@ private struct LocalShellRunner: CommandRunner {
     try bytes.write(to: file)
     let fetcher = ImageFetcher(runner: LocalShellRunner())
     #expect(try await fetcher.fetch(file.path) == bytes)
+    let cwd = FileManager.default.currentDirectoryPath
+    defer { FileManager.default.changeCurrentDirectoryPath(cwd) }
+    for name in ["-x.png", "line\nbreak.png"] {
+        let f = dir.appendingPathComponent(name)
+        try bytes.write(to: f)
+        // A relative path puts the leading dash first, as an option would be read.
+        let path = name.hasPrefix("-") ? "-x.png" : f.path
+        FileManager.default.changeCurrentDirectoryPath(dir.path)
+        #expect(try await fetcher.fetch(path) == bytes)
+    }
     await #expect(throws: FileFetchError.notFound) { try await fetcher.fetch(dir.appendingPathComponent("missing.png").path) }
     await #expect(throws: FileFetchError.notAFile) { try await fetcher.fetch(dir.path) }
 }
