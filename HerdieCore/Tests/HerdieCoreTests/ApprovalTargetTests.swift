@@ -215,3 +215,12 @@ private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: 
     // A finished subagent's leftover launch doesn't count.
     #expect(resolve([agent("a1", open: [("n1", "Agent", "{}")], phase: .done), agent("a2", open: [bash("s2")])])?.call.id == "s2")
 }
+
+/// Claude Code shows Edit as "Update" and WebFetch as "Fetch" in its prompt (plan 4 spike, claude 2.1.337).
+@Test func promptDisplayNamesMatchTheirTools() {
+    let subs = [agent("a1", open: [("s1", "Edit", #"{"file_path":"/r/note.txt","old_string":"a","new_string":"b"}"#)]),
+                agent("a2", open: [("s2", "WebFetch", #"{"url":"https://example.com","prompt":"p"}"#)])]
+    #expect(resolve(subs, msg: "approve Update: /r/note.txt")?.call.id == "s1")
+    #expect(resolve(subs, msg: "approve Fetch: https://example.com")?.call.id == "s2")
+    #expect(resolve(subs, msg: "approve Update: https://example.com") == nil)
+}

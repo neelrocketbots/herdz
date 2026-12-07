@@ -43,3 +43,12 @@ private func cmd(_ name: String, _ summary: String = "", _ source: SlashCommand.
 @Test func invocationAddsSlashAndSpace() {
     #expect(cmd("ns:hello").invocation == "/ns:hello ")
 }
+
+@Test func commandDraftsAreTypedLiterally() {
+    #expect(DraftInput.isLiteral("!ls -la"))
+    #expect(DraftInput.isLiteral("/compact"))
+    #expect(DraftInput.isLiteral("!"))
+    #expect(!DraftInput.isLiteral(""))                   // prose starts with a capital, as usual
+    #expect(!DraftInput.isLiteral("fix the build"))
+    #expect(!DraftInput.isLiteral("see /tmp and !x"))
+}

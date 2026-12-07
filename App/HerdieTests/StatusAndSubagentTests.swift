@@ -531,3 +531,28 @@ private func askedWhileBothOpen(msg: String?) async throws -> ChatModel {
     #expect(SubagentLabels.asked(description: "Clean up") == "Asked by subagent Clean up")
     #expect(SubagentLabels.card(description: "Clean", type: nil, model: nil, phase: .running, lastLine: "Bash · ls") == "Subagent: Clean, Running, Bash · ls")
 }
+
+// MARK: - The preview fixture (B2)
+
+/// `-herdiePreviewChat` shows a pending `rm -rf build`: the sheet must name it, like on a device (whose
+/// `AppModel.chatDeps` always passes a runner for the subagent listing).
+@MainActor @Test func previewChatNamesItsPendingCall() async throws {
+    let m = ChatPreviewData.model(blocked: true)
+    await m.refresh()
+    await m.refreshSubagents(tails: .unfinished)
+    #expect(m.pendingApproval?.call.id == "toolu_2")
+    #expect(ApprovalPrompt(pending: m.pendingApproval?.call).decisions == [.yes, .no])
+}
+
+/// The device path: a blocked main call with no subagents directory (the listing prints only the Mac's
+/// clock) is named once the listing is from after the block began.
+@MainActor @Test func mainCallWithNoSubagentsDirectoryIsNamed() async throws {
+    let src = MemorySource()
+    let runner = StatusRunner()
+    runner.listing.withLock { $0 = "2001\n" }
+    src.set(path, toolUse("m1", [("toolu_1", "Bash")]))
+    let (m, _) = try model(src, runner: runner)
+    await m.refresh()
+    await m.refreshSubagents(tails: .unfinished)
+    #expect(m.pendingApproval?.call.id == "toolu_1")
+}

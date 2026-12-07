@@ -53,10 +53,14 @@ struct PreviewTranscriptSource: TranscriptSource {
     }
 }
 
-/// Answers the pasted-image `grep` from the preview transcript, and everything else like the file preview's runner.
+/// Answers the pasted-image `grep` from the preview transcript, the subagent listing (the Mac's clock, no
+/// subagents), and everything else like the file preview's runner.
 struct TranscriptGrepRunner: CommandRunner {
     let text: String
     func run(_ line: String, timeout: Int) async throws -> ExecResult {
+        if line == SubagentPaths.listLine(directory: SubagentPaths.directory(transcriptPath: ChatPreviewData.transcriptPath)) {
+            return ExecResult(code: 0, stdout: Data("\(Int(Date().timeIntervalSince1970))\n".utf8))
+        }
         guard line.hasPrefix("grep "), let match = line.firstMatch(of: /"uuid":"([0-9a-fA-F-]{36})"/) else {
             return try await FilePreviewData.Runner().run(line, timeout: timeout)
         }
@@ -119,19 +123,23 @@ enum PreviewQueuedScreen {
 
 @MainActor
 enum ChatPreviewData {
+    nonisolated static let transcriptPath = "/preview.jsonl"
+
     static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
                       dialog: Bool = false, queued: Bool = false, suggestion: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
                 "address": .string("t1"), "state": .string("live"), "turn": .int(3),
-                "status_ms": .int(Int64(Date().timeIntervalSince1970 * 1000)),
+                // A whole second, like the listing's clock: the block began no later than the first listing.
+                "status_ms": .int(Int64(Date().timeIntervalSince1970) * 1000),
                 "labels": .object(["where": .string("acme-web / 1")]),
                 "status": .object(["app": .string("claude-code"), "state": .string(queued ? "working" : blocked ? "blocked" : "idle"), "msg": .string("Wants to run rm -rf build")]),
                 "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
             ]),
         ])
-        let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: "/preview.jsonl", updatedAt: nil)
+        let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: transcriptPath, updatedAt: nil)
+        let runner = TranscriptGrepRunner(text: PreviewTranscriptSource.withImage)
         var deps = ChatDeps(
             locate: { _ in session },
             source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
@@ -139,7 +147,9 @@ enum ChatPreviewData {
             send: { _, _ in nil },
             stop: { _ in "" },
             approve: { _, _, _, _ in },
-            files: FilePreviewDeps(source: FilePreviewData.Source(), runner: TranscriptGrepRunner(text: PreviewTranscriptSource.withImage))
+            files: FilePreviewDeps(source: FilePreviewData.Source(), runner: runner),
+            // As on a device (`AppModel.chatDeps`): without it no subagent listing is taken, so no approval is named.
+            runner: runner
         )
         if dialog {
             let mac = PreviewDialogScreen()

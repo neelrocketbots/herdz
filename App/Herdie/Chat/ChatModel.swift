@@ -343,6 +343,8 @@ final class ChatModel {
         // A turn only starts once the Mac's input was submitted: whatever a queue action left there is gone.
         // Not blocked to working: that is the answered prompt's turn going on.
         if new.isWorking, !old.isWorking, !old.isBlocked, macInputSuspect { clearMacInputFlag() }
+        // Unblocked: the next prompt opens the sheet again even if Herdr gives it the same stamp.
+        if !new.isBlocked { autoPresented = nil }
         if new.isWorking || new.isBlocked {
             suggestionTask?.cancel()
             suggestion = nil
@@ -505,6 +507,18 @@ final class ChatModel {
                 return
             }
         }
+    }
+
+    /// The prompt (`blockedPrompt`) the approve sheet last opened for by itself.
+    @ObservationIgnored private var autoPresented: PromptStamp?
+
+    /// Whether the approve sheet may open by itself now; true at most once per prompt (its `status_ms` and
+    /// message), so coming back to the chat doesn't pop it again. Never offline: the answer couldn't go.
+    /// The "Needs your approval" bar always opens it.
+    func claimAutoPresent(online: Bool) -> Bool {
+        guard online, isBlocked, let prompt = blockedPrompt, prompt != autoPresented else { return false }
+        autoPresented = prompt
+        return true
     }
 
     private func syncBlockedPrompt() {

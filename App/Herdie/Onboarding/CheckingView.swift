@@ -10,6 +10,8 @@ struct CheckingView: View {
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
     @State private var running = false
+    /// The check ran (or runs) for this target: before that nothing is ticked.
+    @State private var started = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -18,7 +20,8 @@ struct CheckingView: View {
             row(.herdr, "Herdr found", detail: report.map { "hc \($0.hcVersion)" })
             row(.connected, "Connected to Herdr", detail: report.map { "\($0.terminalCount) terminals" })
             row(.sessions, "Claude Code sessions", detail: report.map { "\($0.sessionsFound) of \($0.agentCount) agents" })
-            if let pinned = model.configs.current?.pinnedHostKey {
+            // This target's key, never the last Mac's (`current` only becomes this one once the check runs).
+            if let pinned = model.pinnedHostKey(for: draft.target) {
                 Section {
                     HostKeyFingerprintView(openSSH: pinned)
                 } header: {
@@ -56,7 +59,8 @@ struct CheckingView: View {
         .task { await run() }
     }
 
-    private var hostPinned: Bool { model.configs.current?.pinnedHostKey != nil }
+    /// SSH reached the host key: only once this target's check has started.
+    private var hostPinned: Bool { started && model.pinnedHostKey(for: draft.target) != nil }
 
     private func row(_ step: CheckStep, _ title: String, detail: String? = nil) -> some View {
         let state = OnboardingCheck.state(of: step, finished: report != nil, running: running, failure: failure, hostPinned: hostPinned)
@@ -78,6 +82,7 @@ struct CheckingView: View {
 
     private func run() async {
         running = true
+        started = true
         failure = nil
         defer { running = false }
         let mac = model.macConfig(for: draft.target)

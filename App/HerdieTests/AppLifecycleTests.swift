@@ -191,3 +191,13 @@ struct ForegroundReturnTests {
     await run.value
     #expect(model.transcript.items.count == ChatModel.offscreenItems)
 }
+
+/// Checking a new Mac must not show the previous Mac's key (or count SSH as done from it) before running.
+@MainActor @Test func checkingANewMacShowsNoKeyOfTheLastOne() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "k"))
+    let model = AppModel(configs: configs)
+    #expect(model.pinnedHostKey(for: SSHTarget(host: "b", username: "u")) == nil)
+    #expect(model.pinnedHostKey(for: SSHTarget(host: "a", username: "u")) == "k")
+}
