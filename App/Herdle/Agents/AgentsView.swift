@@ -11,10 +11,10 @@ struct AgentsView: View {
                     header
                     failureCard
                     let g = model.store.groups
-                    section("Needs you", .orange, g.needsYou, highlight: true)
-                    section("Working", .blue, g.working)
-                    section("Done", .green, g.done)
-                    section("Idle", .secondary, g.idle)
+                    section("Needs you", .orange, g.needsYou, avatar: AnyShapeStyle(.orange))
+                    section("Working", .blue, g.working, avatar: AnyShapeStyle(LinearGradient(colors: [.blue, .indigo], startPoint: .top, endPoint: .bottom)))
+                    section("Done", .green, g.done, avatar: AnyShapeStyle(.green))
+                    section("Idle", .secondary, g.idle, avatar: AnyShapeStyle(.gray))
                     if model.store.agents.isEmpty, model.connection?.state == .connected {
                         Text("No Claude agents running in Herdr.")
                             .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
@@ -74,14 +74,15 @@ struct AgentsView: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ color: Color, _ items: [Terminal], highlight: Bool = false) -> some View {
+    private func section(_ title: String, _ color: Color, _ items: [Terminal], avatar: AnyShapeStyle) -> some View {
         if !items.isEmpty {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(color).padding(.horizontal, 6)
             VStack(spacing: 0) {
                 ForEach(items) { t in
-                    AgentRow(terminal: t, highlight: highlight)
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.markSeen(t.address) }
+                    Button { model.markSeen(t.address) } label: {
+                        AgentRow(terminal: t, avatar: avatar).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                     if t.id != items.last?.id { Divider().opacity(0.3) }
                 }
             }
@@ -92,20 +93,23 @@ struct AgentsView: View {
 
 struct AgentRow: View {
     let terminal: Terminal
-    var highlight = false
+    /// The section's colour (orange Needs you, blue Working, green Done, grey Idle).
+    let avatar: AnyShapeStyle
 
     var body: some View {
         HStack(spacing: 12) {
             Circle()
-                .fill(highlight ? AnyShapeStyle(.orange) : AnyShapeStyle(LinearGradient(colors: [.blue, .indigo], startPoint: .top, endPoint: .bottom)))
+                .fill(avatar)
                 .frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(terminal.displayName).font(.subheadline.weight(.semibold))
                     Spacer()
                     if let ms = terminal.statusMs {
-                        Text(Date(timeIntervalSince1970: Double(ms) / 1000), style: .relative)
-                            .font(.caption).foregroundStyle(.secondary)
+                        TimelineView(.everyMinute) { context in
+                            Text(CompactAge.text(since: Date(timeIntervalSince1970: Double(ms) / 1000), now: context.date))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 Text(terminal.status?.msg ?? terminal.title)
@@ -114,5 +118,18 @@ struct AgentRow: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(minHeight: 44)
+    }
+}
+
+/// "now", "1m", "20m", "2h", "3d": how long since an agent's status changed, without ticking seconds.
+enum CompactAge {
+    static func text(since date: Date, now: Date) -> String {
+        let seconds = Int(now.timeIntervalSince(date))
+        switch seconds {
+        case ..<60: return "now"
+        case ..<3600: return "\(seconds / 60)m"
+        case ..<86400: return "\(seconds / 3600)h"
+        default: return "\(seconds / 86400)d"
+        }
     }
 }
