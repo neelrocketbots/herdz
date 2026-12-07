@@ -80,12 +80,15 @@ public struct AgentActions: Sendable {
         currentPending: @Sendable (PromptStamp) async throws -> String?
     ) async throws {
         if expected.toolUseID == nil, decision != .no { throw ActionError.promptChanged }
-        let live = try await blockedPrompt(terminal: terminal, expected: expected)
+        // A named call is bound to the prompt it was shown for: without that stamp, nothing goes.
+        if expected.toolUseID != nil, expected.prompt == nil { throw ActionError.promptChanged }
+        let stamp = expected.toolUseID == nil ? nil : expected.prompt
+        let live = try await blockedPrompt(terminal: terminal, kind: "permission", stamp: stamp)
         if let id = expected.toolUseID {
             let pending: String?
             do { pending = try await currentPending(live) } catch { throw ActionError.from(error) }
             guard pending == id else { throw ActionError.promptChanged }
-            _ = try await blockedPrompt(terminal: terminal, expected: expected)
+            _ = try await blockedPrompt(terminal: terminal, kind: "permission", stamp: stamp)
         }
         var keys = ApprovalKeys.keys(for: decision)
         if decision == .yes {
@@ -107,16 +110,15 @@ public struct AgentActions: Sendable {
     /// When the prompt on screen has no plain one-time Yes.
     public static let answerInTerminal = "This prompt has no plain Yes. Answer it in the terminal."
 
-    /// The live prompt from `terminal.get`; throws `.promptChanged` unless it is a permission prompt and,
-    /// with an expected call, exactly the expected one.
-    private func blockedPrompt(terminal: String, expected: ApprovalExpectation) async throws -> PromptStamp {
+    /// The live prompt from `terminal.get`; throws `.promptChanged` unless the terminal is blocked, on a `kind`
+    /// prompt (when both `kind` and hc's are known: older hc may not send it), and, with a `stamp`, exactly that one.
+    func blockedPrompt(terminal: String, kind: String?, stamp: PromptStamp?) async throws -> PromptStamp {
         let t: JSONValue
         do { t = try await client.call("terminal.get", ["terminal": .string(terminal)]) } catch { throw ActionError.from(error) }
         guard t["status"]?["state"]?.stringValue == "blocked" else { throw ActionError.promptChanged }
-        // Older hc may not send `kind`; when present it must be a permission prompt.
-        if let kind = t["status"]?["kind"]?.stringValue, kind != "permission" { throw ActionError.promptChanged }
+        if let kind, let live = t["status"]?["kind"]?.stringValue, live != kind { throw ActionError.promptChanged }
         let live = PromptStamp(terminal: t)
-        if expected.toolUseID != nil, live != expected.prompt { throw ActionError.promptChanged }
+        if let stamp, live != stamp { throw ActionError.promptChanged }
         return live
     }
 }

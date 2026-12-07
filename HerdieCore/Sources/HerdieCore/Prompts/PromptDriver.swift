@@ -1,0 +1,118 @@
+import Foundation
+
+/// One card answer: the steps, the prompt they are for, and the `kind` hc must report.
+public struct PromptRun: Equatable, Sendable {
+    /// `permission` or `question`; nil: don't check (an older hc without `kind`, or the fallback's Esc).
+    public var statusKind: String?
+    public var expected: ApprovalExpectation
+    public var steps: [PromptStep]
+    public init(statusKind: String?, expected: ApprovalExpectation, steps: [PromptStep]) {
+        self.statusKind = statusKind; self.expected = expected; self.steps = steps
+    }
+    /// Just Esc: allowed without a named call, like `approve`'s No.
+    public var isEscapeOnly: Bool { steps == PromptSteps.escape }
+
+    /// The questions this run answers: each question's steps check its question text; the review step doesn't.
+    var questionIndices: Set<Int> {
+        Set(steps.filter { Self.asksQuestion($0.check) }.map(\.answer))
+    }
+
+    /// Questions whose every step went in the first `sent` steps.
+    func answered(sent: Int) -> Int {
+        let pending = Set(steps.dropFirst(sent).map(\.answer))
+        return questionIndices.subtracting(pending).count
+    }
+
+    private static func asksQuestion(_ check: ScreenCheck) -> Bool {
+        switch check {
+        case .question: return true
+        case .all(let checks): return checks.contains { if case .question = $0 { true } else { false } }
+        default: return false
+        }
+    }
+}
+
+public enum PromptDriveError: Error, Equatable, Sendable {
+    /// The screen didn't show what step `sent` needs (or the prompt moved on mid-run). `sent` steps already went:
+    /// 0 means nothing was typed.
+    case mismatch(sent: Int)
+
+    /// One line on how far `run` got before it stopped.
+    public func message(for run: PromptRun) -> String {
+        switch self {
+        case .mismatch(let sent):
+            if sent == 0 { return "Nothing was sent." }
+            let total = run.questionIndices.count
+            if total == 0 { return "Stopped partway." }
+            return "Stopped after answering \(run.answered(sent: sent)) of \(total)."
+        }
+    }
+}
+
+public enum PromptDriver {
+    /// Each step's screen is read this often, at most `checks` times, until it shows the step's marker (Task 0).
+    public static let poll: Duration = .milliseconds(250)
+    public static let checks = 24
+}
+
+extension AgentActions {
+    /// Answers a prompt card, step by step, only while it is the prompt the user saw.
+    ///
+    /// 0. A run with no shown prompt (`run.expected.prompt == nil`) sends nothing; neither does one without a named
+    ///    call, unless it is just Esc.
+    /// 1. `terminal.get`: blocked, `kind` as `run.statusKind` (when both are known), and the same `status_ms` and msg
+    ///    as `run.expected.prompt`. Then `currentPending(live)` must still name `run.expected.toolUseID`.
+    /// 2. For each step: read the screen until it satisfies the step's check (`PromptDriver`; `.noRead` skips this),
+    ///    `terminal.get` again with the checks of 1, then press (keys, or a force-send for text). The same
+    ///    `status_ms` means the same prompt, so the same call.
+    ///
+    /// Before the first key, failures throw as `approve` does (`.promptChanged`, or `.mismatch(sent: 0)` for the
+    /// screen). After it, any failure, cancellation included, throws `.mismatch(sent:)`: the prompt is half answered
+    /// and the user must finish in the terminal. A race remains, as for `approve`: hc has no atomic guard between
+    /// get and keys.
+    public func answer(terminal: String, run: PromptRun,
+                       currentPending: @Sendable (PromptStamp) async throws -> String?,
+                       pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async throws {
+        guard let stamp = run.expected.prompt else { throw ActionError.promptChanged }
+        guard !run.steps.isEmpty else { return }
+        if run.expected.toolUseID == nil, !run.isEscapeOnly { throw ActionError.promptChanged }
+        let live = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp)
+        if let id = run.expected.toolUseID {
+            let pending: String?
+            do { pending = try await currentPending(live) } catch { throw ActionError.from(error) }
+            guard pending == id else { throw ActionError.promptChanged }
+        }
+        for (sent, step) in run.steps.enumerated() {
+            do {
+                if step.check != .noRead { try await waitForScreen(terminal, step.check, pause: pause) }
+                _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp)
+                try await press(terminal, step.input)
+            } catch {
+                if sent > 0 { throw PromptDriveError.mismatch(sent: sent) }
+                throw error
+            }
+        }
+    }
+
+    private func waitForScreen(_ terminal: String, _ check: ScreenCheck,
+                               pause: @Sendable (Duration) async throws -> Void) async throws {
+        for attempt in 0..<PromptDriver.checks {
+            if attempt > 0 { try await pause(PromptDriver.poll) }
+            let text: String
+            do { text = try await TerminalFooter.read(terminal: terminal, client: client) } catch { throw ActionError.from(error) }
+            if PromptScreen.parse(text).satisfies(check) { return }
+        }
+        throw PromptDriveError.mismatch(sent: 0)
+    }
+
+    private func press(_ terminal: String, _ input: PromptInput) async throws {
+        do {
+            switch input {
+            case .keys(let names):
+                _ = try await client.call("terminal.keys", ["terminal": .string(terminal), "keys": .array(names.map(JSONValue.string))])
+            case .text(let text):
+                _ = try await client.call("terminal.send", ["terminal": .string(terminal), "text": .string(text), "force": .bool(true)])
+            }
+        } catch { throw ActionError.from(error) }
+    }
+}

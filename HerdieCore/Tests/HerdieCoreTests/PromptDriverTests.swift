@@ -1,0 +1,186 @@
+import Foundation
+import Testing
+@testable import HerdieCore
+
+/// A fake Mac for prompt runs: `terminal.get` answers its status, `terminal.read` walks `screens` (the last one
+/// repeats), and keys or sends can move it on.
+private final class Mac: @unchecked Sendable {
+    private let lock = NSLock()
+    private var screens: [String]
+    private var status: [String: JSONValue]
+    private var statusMs: Int64
+    init(screens: [String], state: String = "blocked", kind: String = "permission", msg: String = "approve plan") {
+        self.screens = screens
+        status = ["state": .string(state), "kind": .string(kind), "msg": .string(msg), "app": .string("claude-code")]
+        statusMs = 5_000
+    }
+    func screen() -> String { lock.withLock { screens.count > 1 ? screens.removeFirst() : screens[0] } }
+    func terminal() -> JSONValue { lock.withLock { .object(["address": .string("t1"), "status": .object(status), "status_ms": .int(statusMs)]) } }
+    func newPrompt() { lock.withLock { statusMs += 1 } }
+}
+
+private func actions(_ mac: Mac, _ log: CallLog, onInput: (@Sendable () -> Void)? = nil) async -> AgentActions {
+    AgentActions(client: await recordingClient(log) { method, _ in
+        switch method {
+        case "terminal.get": return .ok(mac.terminal())
+        case "terminal.read": return .ok(.object(["text": .string(mac.screen())]))
+        case "terminal.keys", "terminal.send": onInput?(); return .ok(.object(["turn": .int(4)]))
+        default: return .fail("unknown_method")
+        }
+    })
+}
+
+private let shown = PromptStamp(statusMs: 5_000, msg: "approve plan")
+private func run(_ steps: [PromptStep], id: String? = "toolu_plan", kind: String? = "permission") -> PromptRun {
+    PromptRun(statusKind: kind, expected: ApprovalExpectation(toolUseID: id, prompt: shown), steps: steps)
+}
+private let noPause: @Sendable (Duration) async throws -> Void = { _ in }
+private let approve = PromptStep(check: .row(2, PlanPrompt.approveLabel, prefix: true), input: .keys(["2"]))
+private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: true), input: .keys(["3"])),
+                      PromptStep(check: .all([.row(3, PlanPrompt.reviseLabel, prefix: true), .highlighted(3)]), input: .text("Add a test step"))]
+
+@Test func keysGoOnlyOnceTheScreenShowsTheExpectedRow() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt"), try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    #expect(log.methods.filter { $0 == "terminal.read" }.count == 2)
+    #expect(log.params("terminal.keys").map { $0["keys"] } == [.array([.string("2")])])
+    #expect(Array(log.methods.suffix(2)) == ["terminal.get", "terminal.keys"])     // a fresh get right before the key
+}
+
+@Test func nothingIsSentWhenTheScreenNeverMatches() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt")])
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.mismatch(sent: 0)) {
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    #expect(!log.methods.contains("terminal.keys") && !log.methods.contains("terminal.send"))
+    #expect(log.methods.filter { $0 == "terminal.read" }.count == PromptDriver.checks)
+}
+
+@Test func aRunThatStopsPartwaySaysHowFarItGot() async throws {
+    // The Mac never shows row 3 focused: the digit went, the text must not.
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
+        try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    #expect(log.params("terminal.keys").count == 1)
+    #expect(log.params("terminal.send").isEmpty)
+}
+
+@Test func textIsTypedWithForce() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt"), try Fixture.text("prompt-plan-approval-3.txt")])
+    let log = CallLog()
+    try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    let send = try #require(log.params("terminal.send").first)
+    #expect(send["text"] == .string("Add a test step"))
+    #expect(send["force"] == .bool(true))
+}
+
+@Test func aNewPromptMidRunStopsTheRun() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt"), try Fixture.text("prompt-plan-approval-3.txt")])
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
+        try await actions(mac, log, onInput: { mac.newPrompt() })
+            .answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    #expect(log.params("terminal.send").isEmpty)
+}
+
+@Test func notBlockedSendsNothing() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")], state: "idle")
+    let log = CallLog()
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    #expect(!log.methods.contains("terminal.keys"))
+    #expect(!log.methods.contains("terminal.read"))
+}
+
+@Test func anotherKindSendsNothing() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")], kind: "question")
+    let log = CallLog()
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    #expect(!log.methods.contains("terminal.keys"))
+}
+
+@Test func theCallMustStillBeTheOneShown() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_other" }, pause: noPause)
+    }
+    #expect(!log.methods.contains("terminal.keys"))
+}
+
+@Test func onlyEscapeGoesWithoutANamedCall() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve], id: nil), currentPending: { _ in nil }, pause: noPause)
+    }
+    try await actions(mac, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in nil }, pause: noPause)
+    #expect(log.params("terminal.keys").map { $0["keys"] } == [.array([.string("esc")])])
+    #expect(!log.methods.contains("terminal.read"))                // Esc needs no screen check
+}
+
+@Test func aRunWithoutAStampSendsNothing() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    let unstamped = PromptRun(statusKind: "permission", expected: ApprovalExpectation(toolUseID: "toolu_plan", prompt: nil), steps: [approve])
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log).answer(terminal: "t1", run: unstamped, currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    let escape = PromptRun(statusKind: nil, expected: ApprovalExpectation(toolUseID: nil, prompt: nil), steps: PromptSteps.escape)
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log).answer(terminal: "t1", run: escape, currentPending: { _ in nil }, pause: noPause)
+    }
+    #expect(log.methods.isEmpty)
+}
+
+@Test func escapeStillNeedsTheSamePrompt() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    mac.newPrompt()
+    let log = CallLog()
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in nil }, pause: noPause)
+    }
+    let idle = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")], state: "idle")
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(idle, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in nil }, pause: noPause)
+    }
+    #expect(!log.methods.contains("terminal.keys"))
+}
+
+@Test func theScreenIsPolledAtTheDriverPace() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt")])
+    let pauses = Pauses()
+    await #expect(throws: PromptDriveError.mismatch(sent: 0)) {
+        try await actions(mac, CallLog()).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" },
+                                                 pause: { pauses.add($0) })
+    }
+    #expect(pauses.all == Array(repeating: PromptDriver.poll, count: PromptDriver.checks - 1))
+}
+
+@Test func aStopPartwaySaysHowManyAnswersWent() {
+    let q = { (n: Int, text: String) in
+        PromptStep(check: .all([.question(text), .row(1, "A", prefix: false)]), input: .keys(["1"]), answer: n)
+    }
+    let review = PromptStep(check: .all([.review([]), .row(1, "Submit answers", prefix: false)]), input: .keys(["1"]), answer: 2)
+    let questions = run([q(0, "One?"), q(1, "Two?"), q(1, "Two?"), review], kind: "question")
+    #expect(PromptDriveError.mismatch(sent: 0).message(for: questions) == "Nothing was sent.")
+    #expect(PromptDriveError.mismatch(sent: 1).message(for: questions) == "Stopped after answering 1 of 2.")
+    #expect(PromptDriveError.mismatch(sent: 2).message(for: questions) == "Stopped after answering 1 of 2.")
+    #expect(PromptDriveError.mismatch(sent: 3).message(for: questions) == "Stopped after answering 2 of 2.")
+    #expect(PromptDriveError.mismatch(sent: 1).message(for: run(revise)) == "Stopped partway.")
+}
+
+private final class Pauses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [Duration] = []
+    func add(_ d: Duration) { lock.withLock { items.append(d) } }
+    var all: [Duration] { lock.withLock { items } }
+}
