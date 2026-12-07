@@ -23,6 +23,8 @@ private func hc(_ log: CallLog, doc: JSONValue, setFailures: Int = 0, run: Strin
     }
 }
 
+private func rawSpace(_ doc: JSONValue, _ id: String) -> JSONValue? { doc["spaces"]?.arrayValue?.first { $0["id"]?.stringValue == id } }
+
 struct HerdrDocEditTests {
     @Test func idsLookLikeHerdrs() {
         let id = HerdrIDs.make("sp")
@@ -60,12 +62,21 @@ struct HerdrDocEditTests {
         #expect(l.space(id: web)?.tabs.map(\.id) == [webTab, "tbNew"])
         #expect(l.space(id: web)?.tabs.last?.root.terminalIDs == ["t9"])
         #expect(l.space(id: mobile) == beforeLayout.space(id: mobile))
+        #expect(rawSpace(after, mobile) == rawSpace(before, mobile))   // untouched space, raw JSON
         #expect(throws: DocEditError.spaceNotFound) { try HerdrDocEdit.addingTab(before, spaceID: "spNope", tabID: "t", paneID: "p", terminal: "t1") }
     }
 
     @Test func addingPaneAppendsToTheTabRoot() throws {
         let after = try HerdrDocEdit.addingPane(try doc(), spaceID: web, tabID: webTab, paneID: "pNew", terminal: "t9")
         #expect(try HerdrLayout(doc: after).space(id: web)?.tabs.first?.root.terminalIDs == ["t16", "t2v", "t9"])
+        let before = try doc()
+        #expect(rawSpace(after, mobile) == rawSpace(before, mobile))
+        var rawRootBefore = try #require(rawSpace(before, web)?["tabs"]?.arrayValue?.first?["root"]?.objectValue)
+        var rawRootAfter = try #require(rawSpace(after, web)?["tabs"]?.arrayValue?.first?["root"]?.objectValue)
+        #expect(rawRootAfter["children"]?.arrayValue?.count == (rawRootBefore["children"]?.arrayValue?.count ?? 0) + 1)
+        rawRootBefore["children"] = nil
+        rawRootAfter["children"] = nil
+        #expect(rawRootAfter == rawRootBefore)
         #expect(throws: DocEditError.tabNotFound) { try HerdrDocEdit.addingPane(try doc(), spaceID: web, tabID: "tbNope", paneID: "p", terminal: "t9") }
         let blockRoot = try JSONValue(parsing: #"{"spaces":[{"id":"sp1","tabs":[{"id":"tb1","root":{"id":"p1","type":"block","content":{"terminal":"t1"}}}]}]}"#)
         #expect(throws: DocEditError.unsupportedLayout) { try HerdrDocEdit.addingPane(blockRoot, spaceID: "sp1", tabID: "tb1", paneID: "p", terminal: "t9") }
@@ -78,6 +89,7 @@ struct HerdrDocEditTests {
             PaneRef(paneID: "p77c8b581ee20abacca7ac2635952f284", terminal: "t50"),
         ])
         #expect(try HerdrLayout(doc: after).space(id: mobile)?.terminalIDs == ["t4q"])
+        #expect(rawSpace(after, mobile) == rawSpace(try doc(), mobile))
     }
 
     @Test func removingSpaceRemovesOnlyIt() throws {
@@ -93,15 +105,71 @@ struct LayoutActionsTests {
         let client = await hc(log, doc: try doc(), setFailures: 1)
         try await LayoutActions(client: client).update { try HerdrDocEdit.removingSpace($0, spaceID: mobile) }
         #expect(log.methods == ["doc.get", "doc.set", "doc.get", "doc.set"])
+        #expect(log.params("doc.get") == [.object(["name": .string("herdr-app")]), .object(["name": .string("herdr-app")])])
+        #expect(log.params("doc.set").map { $0["name"] } == [.string("herdr-app"), .string("herdr-app")])
         #expect(log.params("doc.set").map { $0["version"] } == [.int(7), .int(8)])
         #expect(try written(log, 1).spaces.map(\.id) == [web])
+    }
+
+    // Unknown keys survive a write: the written doc is the raw fixture minus only what the edit removed.
+    @Test func unknownKeysSurviveAWrite() async throws {
+        let raw = try doc()
+        let log = CallLog()
+        let client = await hc(log, doc: raw)
+        try await LayoutActions(client: client).update { try HerdrDocEdit.removingSpace($0, spaceID: mobile) }
+        var expected = try #require(raw.objectValue)
+        expected["spaces"] = .array((raw["spaces"]?.arrayValue ?? []).filter { $0["id"]?.stringValue != mobile })
+        #expect(log.params("doc.set").first?["value"] == .object(expected))
+    }
+
+    @Test func unchangedEditWritesNothing() async throws {
+        let log = CallLog()
+        let client = await hc(log, doc: try doc())
+        try await LayoutActions(client: client).update { $0 }
+        #expect(log.methods == ["doc.get"])
+    }
+
+    @Test func unclearWriteFailureKeepsThePaneThatMadeItIn() async throws {
+        let log = CallLog()
+        let reads = Counter()
+        let base = try doc()
+        let landed = try HerdrDocEdit.addingPane(base, spaceID: web, tabID: webTab, paneID: "pX", terminal: "t50")
+        let client = await recordingClient(log) { method, _ in
+            switch method {
+            case "doc.get": .ok(.object(["value": reads.next() == 0 ? base : landed, "version": .int(7)]))   // the re-read sees it
+            case "doc.set": .failNoKind
+            case "terminal.run": .ok(.object(["address": .string("t50")]))
+            default: .fail("unknown_method")
+            }
+        }
+        let address = try await LayoutActions(client: client).newTerminal(NewTerminal(cwd: "/x", spaceID: web, tabID: webTab), recipe: .doc)
+        #expect(address == "t50")
+        #expect(log.methods == ["terminal.run", "doc.get", "doc.set", "doc.get"])
+    }
+
+    @Test func unclearWriteFailureCleansUpWhenThePaneIsNotThere() async throws {
+        let log = CallLog()
+        let base = try doc()
+        let client = await recordingClient(log) { method, _ in
+            switch method {
+            case "doc.get": return .ok(.object(["value": base, "version": .int(7)]))
+            case "doc.set": return .failNoKind
+            case "terminal.run": return .ok(.object(["address": .string("t50")]))
+            default: return .ok(.object(["address": .string("t50"), "state": .string("finished")]))
+            }
+        }
+        await #expect(throws: (any Error).self) {
+            try await LayoutActions(client: client).newTerminal(NewTerminal(cwd: "/x", spaceID: web, tabID: webTab), recipe: .doc)
+        }
+        #expect(log.params("terminal.kill") == [.object(["terminal": .string("t50")])])
+        #expect(log.params("terminal.rm") == [.object(["terminal": .string("t50")])])
     }
 
     @Test func updateGivesUpAfterThreeConflicts() async throws {
         let log = CallLog()
         let client = await hc(log, doc: try doc(), setFailures: 5)
-        await #expect(throws: ActionError.other("conflict")) {
-            try await LayoutActions(client: client).update { $0 }
+        await #expect(throws: ActionError.other(LayoutActions.conflictMessage)) {
+            try await LayoutActions(client: client).update { try HerdrDocEdit.addingSpace($0, spaceID: "sp9", folder: "/z", tabID: "tb9", paneID: "p9", terminal: "t9") }
         }
         #expect(log.params("doc.set").count == 3)
     }
@@ -111,7 +179,7 @@ struct LayoutActionsTests {
         let client = await recordingClient(log) { method, _ in
             method == "doc.get" ? .ok(.object(["value": .null, "version": .int(1)])) : .fail("unavailable")
         }
-        await #expect(throws: ActionError.unavailable) { try await LayoutActions(client: client).update { $0 } }
+        await #expect(throws: ActionError.unavailable) { try await LayoutActions(client: client).update { try HerdrDocEdit.addingSpace($0, spaceID: "sp9", folder: "/z", tabID: "tb9", paneID: "p9", terminal: "t9") } }
         #expect(log.params("doc.set").count == 1)
     }
 
@@ -148,7 +216,8 @@ struct LayoutActionsTests {
         let client = await hc(log, doc: try doc(), setFailures: 5)
         await #expect(throws: (any Error).self) { try await LayoutActions(client: client).createSpace(folder: "/x/new", recipe: .doc) }
         #expect(Array(log.methods.suffix(2)) == ["terminal.kill", "terminal.rm"])
-        #expect(log.params("terminal.kill").first?["terminal"] == .string("t50"))
+        #expect(log.params("terminal.kill") == [.object(["terminal": .string("t50")])])
+        #expect(log.params("terminal.rm") == [.object(["terminal": .string("t50")])])
     }
 
     @Test func unsupportedRecipeDoesNothing() async throws {
@@ -183,6 +252,9 @@ struct LayoutActionsTests {
         #expect(try await LayoutActions(client: client).restart(old, recipe: .doc) == "t60")
         #expect(log.methods == ["terminal.kill", "terminal.run", "doc.get", "doc.set", "terminal.rm"])
         #expect(try written(log).space(id: web)?.tabs.first?.root.terminalIDs == ["t16", "t60"])
+        #expect(log.params("terminal.kill") == [.object(["terminal": .string("t2v")])])
+        #expect(log.params("terminal.rm") == [.object(["terminal": .string("t2v")])])
+        #expect(log.params("terminal.run").first?["argv"] == .array(old.argv.map(JSONValue.string)))
     }
 
     @Test func folderExistsUsesTestD() async throws {

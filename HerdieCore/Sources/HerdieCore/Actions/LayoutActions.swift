@@ -118,27 +118,48 @@ public struct LayoutActions: Sendable {
 
     private var terminals: TerminalActions { TerminalActions(client: client) }
 
+    public static let conflictMessage = "Your Mac changed the layout. Try again."
+    static let goneMessage = "That space or tab is no longer on your Mac."
+
+    /// A failure and whether it is certain the write did not happen. A transport error or timeout is not:
+    /// the Mac may have applied the write before the answer was lost.
+    struct WriteFailure: Error {
+        var error: Error
+        var definite: Bool
+    }
+
     /// Reads the doc, applies `edit`, and writes it back only if nobody wrote in between (`doc.set` with the
     /// version read). When the Mac wins that race, reads again and re-applies: at most 3 attempts.
+    /// An edit that changes nothing writes nothing.
     public func update(_ edit: (JSONValue) throws -> JSONValue) async throws {
-        var lastError: Error = ActionError.other(ActionError.genericMessage)
+        do { try await write(edit) } catch let failure as WriteFailure { throw failure.error }
+    }
+
+    private func write(_ edit: (JSONValue) throws -> JSONValue) async throws {
         for _ in 0..<3 {
             let current: JSONValue
-            do { current = try await client.call("doc.get", ["name": .string(Self.docName)]) } catch { throw ActionError.from(error) }
+            do { current = try await client.call("doc.get", ["name": .string(Self.docName)]) } catch {
+                throw WriteFailure(error: ActionError.from(error), definite: true)   // nothing was written
+            }
             let edited: JSONValue
             do { edited = try edit(current["value"] ?? .null) } catch is DocEditError {
-                throw ActionError.other("That space or tab is no longer on your Mac.")
+                throw WriteFailure(error: ActionError.other(Self.goneMessage), definite: true)
             }
+            if edited == (current["value"] ?? .null) { return }
             do {
                 _ = try await client.call("doc.set", ["name": .string(Self.docName), "value": edited, "version": current["version"] ?? .int(0)])
                 return
             } catch let error as HCError {
-                // A stale version is `conflict`; any other failure is final.
-                guard case .rpc(_, _, "conflict", _) = error else { throw ActionError.from(error) }
-                lastError = error
+                guard case .rpc(_, _, let kind?, _) = error else {
+                    throw WriteFailure(error: ActionError.from(error), definite: false)
+                }
+                // A stale version is `conflict`; any other kind is a final answer.
+                guard kind == "conflict" else { throw WriteFailure(error: ActionError.from(error), definite: true) }
+            } catch {
+                throw WriteFailure(error: ActionError.from(error), definite: false)
             }
         }
-        throw ActionError.from(lastError)
+        throw WriteFailure(error: ActionError.other(Self.conflictMessage), definite: true)
     }
 
     @discardableResult
@@ -203,11 +224,17 @@ public struct LayoutActions: Sendable {
         } catch { throw ActionError.from(error) }
     }
 
-    /// A doc write that fails must not leave a new shell outside every tab.
+    /// A doc write that fails must not leave a new shell outside every tab. Only a definite failure closes it;
+    /// when the outcome is unclear, the doc is read again and the pane is kept if it made it in.
     private func writeOrCleanUp(_ terminal: String, _ edit: (JSONValue) throws -> JSONValue) async throws {
-        do { try await update(edit) } catch {
+        do { try await write(edit) } catch let failure as WriteFailure {
+            if !failure.definite {
+                guard let doc = try? await client.call("doc.get", ["name": .string(Self.docName)]) else { throw failure.error }
+                if let layout = try? HerdrLayout(doc: doc["value"] ?? .null),
+                   layout.spaces.contains(where: { $0.terminalIDs.contains(terminal) }) { return }
+            }
             try? await terminals.close(terminal)
-            throw error
+            throw failure.error
         }
     }
 }

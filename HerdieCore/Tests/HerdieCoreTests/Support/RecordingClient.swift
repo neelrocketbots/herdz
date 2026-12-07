@@ -2,7 +2,7 @@ import Foundation
 @testable import HerdieCore
 
 /// What a fake hc answers for one call: a result, or an error with this `kind`.
-enum Answer: Sendable { case ok(JSONValue), fail(String) }
+enum Answer: Sendable { case ok(JSONValue), fail(String), failNoKind }
 
 /// Every call a client made, in order.
 final class CallLog: @unchecked Sendable {
@@ -22,6 +22,7 @@ func recordingClient(_ log: CallLog, _ answer: @escaping @Sendable (String, JSON
         switch answer(method, params) {
         case .ok(let result): return reply(request, result)
         case .fail(let kind): return replyError(request, kind: kind)
+        case .failNoKind: return replyErrorWithoutKind(request)
         }
     }
     let client = HCClient(channel: channel)

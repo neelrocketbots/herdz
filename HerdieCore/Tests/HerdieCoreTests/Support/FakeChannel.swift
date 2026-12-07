@@ -55,3 +55,11 @@ func replyError(_ request: JSONValue, kind: String) -> String {
         "error": .object(["code": .int(-32000), "message": .string(kind), "data": .object(["kind": .string(kind)])]),
     ]).serialized()
 }
+
+/// An error with no `data.kind`, like a timeout: the caller can't tell whether the call took effect.
+func replyErrorWithoutKind(_ request: JSONValue) -> String {
+    try! JSONValue.object([
+        "jsonrpc": .string("2.0"), "id": request["id"]!,
+        "error": .object(["code": .int(-32000), "message": .string("timed out")]),
+    ]).serialized()
+}
