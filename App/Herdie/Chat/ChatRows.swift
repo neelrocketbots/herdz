@@ -82,11 +82,12 @@ struct NoticeRow: View {
     @Environment(\.openSubagent) private var openSubagent
     var body: some View {
         if let id = NoticeLink.target(taskID: taskID, in: subagents) {
-            // The disclosure keeps the detail; a separate 44 pt button opens the subagent.
+            // The disclosure keeps the detail (with its own chevron); a separate 44 pt button opens the subagent,
+            // with the subagent symbol so the row never shows two chevrons.
             HStack(alignment: .top, spacing: 0) {
                 notice.frame(maxWidth: .infinity, alignment: .leading)
                 Button { openSubagent(id) } label: {
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    Image(systemName: "person.2.circle").font(.body).foregroundStyle(.secondary)
                         .frame(width: 44, height: 44).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
