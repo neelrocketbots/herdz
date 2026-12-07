@@ -9,6 +9,7 @@ struct AgentsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     header
+                    failureCard
                     let g = model.store.groups
                     section("Needs you", .orange, g.needsYou, highlight: true)
                     section("Working", .blue, g.working)
@@ -42,13 +43,33 @@ struct AgentsView: View {
         case .connecting, .none: "connecting…"
         case .reconnecting: "reconnecting…"
         case .idle: "offline"
-        case .failed(let e): e.message
+        case .failed: "not connected"   // the error and "Try again" are in the card below
         }
     }
 
     @ViewBuilder private var reconnectingBar: some View {
-        if case .reconnecting = model.connection?.state {
-            Text("Reconnecting…").font(.caption).padding(.vertical, 4).frame(maxWidth: .infinity).background(.orange.opacity(0.25))
+        if case .reconnecting(_, let lastError) = model.connection?.state {
+            VStack(spacing: 1) {
+                Text("Reconnecting…")
+                // The mapped copy ("Can't reach Mac. Is Tailscale on?", "Remote Login is off.", …), verbatim.
+                if let lastError { Text(lastError.message).foregroundStyle(.secondary) }
+            }
+            .font(.caption).padding(.vertical, 4).frame(maxWidth: .infinity).background(.orange.opacity(0.25))
+        }
+    }
+
+    /// A fatal error stops retrying; this is how the user retries.
+    @ViewBuilder private var failureCard: some View {
+        if case .failed(let error) = model.connection?.state {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(error.message).font(.subheadline.weight(.semibold)).foregroundStyle(.red)
+                if case .hostKeyChanged(let expected, let received) = error {
+                    HostKeyChangedView(expected: expected, received: received)
+                }
+                Button("Try again") { Task { await model.restartConnection() } }
+                    .buttonStyle(.glass)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading).card()
         }
     }
 

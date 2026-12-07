@@ -3,6 +3,7 @@ import HerdleCore
 import HerdleSSH
 import Observation
 import SwiftUI
+import UIKit
 
 @MainActor
 @Observable
@@ -11,7 +12,14 @@ final class AppModel {
     let store = HerdrStore()
     private(set) var connection: ConnectionController?
     private(set) var key: SSHKey?
-    @ObservationIgnored private var backgroundTask: Task<Void, Never>?
+    /// The delayed disconnect after going to background.
+    @ObservationIgnored private var pendingStop: Task<Void, Never>?
+    @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
+    /// Keeps iOS from suspending the app before `pendingStop` runs.
+    @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+
+    /// How long a backgrounded app keeps its connection (quick app switches keep the session).
+    nonisolated static let backgroundGrace: Duration = .seconds(5)
 
     /// Seams so tests can exercise `opener(for:)` without Keychain or a real SSH connection.
     typealias KeyProvider = @MainActor () throws -> SSHKey
@@ -64,7 +72,7 @@ final class AppModel {
         let configs = configs
         let connect = connect
         return {
-            guard let key else { throw ConnectionError.other("No SSH key") }
+            guard let key else { throw ConnectionError.keyUnavailable }
             // Read the pin at each connect: after first-connect TOFU pinning, reconnects must enforce it.
             let pinned = await MainActor.run {
                 configs.macs.first { $0.id == mac.id }?.pinnedHostKey
@@ -80,6 +88,12 @@ final class AppModel {
         let c = ConnectionController(store: store, makeOpener: opener(for: mac), mapError: SSHErrorMapping.map)
         connection = c
         c.connect()
+    }
+
+    /// "Try again" after a failure, and a stale connection on return: a fresh controller.
+    func restartConnection() async {
+        await stopConnection()
+        startConnection()
     }
 
     func stopConnection() async {
@@ -112,21 +126,58 @@ final class AppModel {
         UserDefaults.standard.set(store.lastSeenTurn.mapValues { Int($0) }, forKey: "herdle.lastSeenTurn")
     }
 
+    /// On return to the foreground, whether to replace the connection rather than keep it:
+    /// after `backgroundGrace` the stop has run or iOS froze the app mid-session (the link is likely dead),
+    /// and a connection that isn't `.connected` deserves a fresh attempt instead of its backoff.
+    /// No connection (`state` nil) needs only a plain start.
+    nonisolated static func shouldRestart(backgroundedAt: ContinuousClock.Instant?, now: ContinuousClock.Instant, state: ConnectionState?) -> Bool {
+        guard let backgroundedAt, let state else { return false }
+        return now - backgroundedAt >= backgroundGrace || state != .connected
+    }
+
     /// Foreground: connect. Background: disconnect after ~5 s so quick app switches keep the session.
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            backgroundTask?.cancel()
-            backgroundTask = nil
-            if isOnboarded { startConnection() }
-        case .background:
-            backgroundTask = Task {
-                try? await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled else { return }
-                await stopConnection()
+            let away = backgroundedAt
+            backgroundedAt = nil
+            pendingStop?.cancel()
+            pendingStop = nil
+            endBackgroundTask()
+            guard isOnboarded else { return }
+            if Self.shouldRestart(backgroundedAt: away, now: .now, state: connection?.state) {
+                Task { await restartConnection() }
+            } else {
+                startConnection()
             }
+        case .background:
+            backgroundedAt = .now
+            scheduleBackgroundStop()
         default:
             break
         }
+    }
+
+    private func scheduleBackgroundStop() {
+        pendingStop?.cancel()
+        endBackgroundTask()
+        // A plain sleep is suspended with the app; the background task keeps it running.
+        let id = UIApplication.shared.beginBackgroundTask(withName: "Disconnect from Mac") { [weak self] in
+            self?.endBackgroundTask()
+        }
+        backgroundTaskID = id
+        pendingStop = Task {
+            try? await Task.sleep(for: Self.backgroundGrace)
+            if !Task.isCancelled { await stopConnection() }
+            endBackgroundTask(id)
+        }
+    }
+
+    /// Ends `id` (default: the current one) if it is still the current background task.
+    private func endBackgroundTask(_ id: UIBackgroundTaskIdentifier? = nil) {
+        let id = id ?? backgroundTaskID
+        guard id != .invalid, id == backgroundTaskID else { return }
+        backgroundTaskID = .invalid
+        UIApplication.shared.endBackgroundTask(id)
     }
 }

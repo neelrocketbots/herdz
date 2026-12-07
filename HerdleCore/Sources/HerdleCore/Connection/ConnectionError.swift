@@ -5,6 +5,8 @@ public enum ConnectionError: Error, Equatable, Sendable {
     case hcNotFound
     case hcTooOld(String)
     case hostKeyChanged(expected: String, received: String)
+    /// The app couldn't load or create its SSH key (Keychain / Secure Enclave).
+    case keyUnavailable
     case other(String)
 
     public var message: String {
@@ -15,6 +17,7 @@ public enum ConnectionError: Error, Equatable, Sendable {
         case .hcNotFound: "Herdr not found on Mac."
         case .hcTooOld: "Update Herdr."
         case .hostKeyChanged: "This Mac's identity changed."
+        case .keyUnavailable: "Couldn't create a key on this iPhone."
         case .other(let detail): detail
         }
     }
@@ -22,7 +25,7 @@ public enum ConnectionError: Error, Equatable, Sendable {
     /// Fatal errors stop retrying until the user acts.
     public var isFatal: Bool {
         switch self {
-        case .authRefused, .hcNotFound, .hcTooOld, .hostKeyChanged: true
+        case .authRefused, .hcNotFound, .hcTooOld, .hostKeyChanged, .keyUnavailable: true
         case .unreachable, .remoteLoginOff, .other: false
         }
     }

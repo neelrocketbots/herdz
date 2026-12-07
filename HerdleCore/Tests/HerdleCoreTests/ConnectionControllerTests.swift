@@ -285,6 +285,7 @@ struct ConnectionControllerTests {
         #expect(ConnectionError.unreachable.message == "Can't reach Mac. Is Tailscale on?")
         #expect(ConnectionError.authRefused.isFatal)
         #expect(!ConnectionError.unreachable.isFatal)
+        #expect(ConnectionError.keyUnavailable.isFatal)
     }
 }
 

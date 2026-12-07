@@ -19,7 +19,7 @@ struct CheckingView: View {
                 Section {
                     Text(failure.message).foregroundStyle(.red)
                     if case .hostKeyChanged(let expected, let received) = failure {
-                        Text("Expected \(expected)\nGot \(received)").font(.caption.monospaced())
+                        HostKeyChangedView(expected: expected, received: received)
                     }
                     Button("Try again") { Task { await run() } }
                 }
