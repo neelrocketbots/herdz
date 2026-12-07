@@ -1,0 +1,43 @@
+name: Herdle
+options:
+  bundleIdPrefix: dev.herdle
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  HerdleCore:
+    path: ../HerdleCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: ""        # set in Xcode → Signing, or here, before running on the phone
+targets:
+  Herdle:
+    type: application
+    platform: iOS
+    sources: [Herdle]
+    dependencies:
+      - package: HerdleCore
+        product: HerdleCore
+      - package: HerdleCore
+        product: HerdleSSH
+    info:
+      path: Herdle/Info.plist
+      properties:
+        CFBundleDisplayName: Herdle
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Herdle connects to your Mac over SSH.
+        UIDeviceFamily: [1]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.herdle.Herdle
+        TARGETED_DEVICE_FAMILY: "1"
+  HerdleTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [HerdleTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Herdle
