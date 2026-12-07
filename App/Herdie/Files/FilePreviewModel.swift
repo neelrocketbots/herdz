@@ -14,7 +14,7 @@ final class FilePreviewModel {
     enum Content: Equatable {
         case loading
         case lines(TextWindow)
-        case image(Data)
+        case image(UIImage)
         case unsupported(size: Int?)
         case failed(String)
     }
@@ -39,6 +39,16 @@ final class FilePreviewModel {
     var showSource: Bool
 
     @ObservationIgnored private var blockStateAtEnd = false
+    /// The lines `highlighted` was computed from, to tell an append from a replaced window.
+    @ObservationIgnored private var highlightedSource: [String] = []
+    @ObservationIgnored private var highlightGeneration = 0
+    @ObservationIgnored private var pendingJump: Int?
+    @ObservationIgnored private var pagingTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPaging = Paging.more
+    private enum Paging { case more, earlier }
+    /// Longer lines are drawn plain: tokenizing them costs more than the colour is worth.
+    nonisolated static let maxHighlightedLine = 2_000
+    nonisolated static let maxImagePixels = 4_096
     @ObservationIgnored private let requestedLine: Int?
     @ObservationIgnored private let home: String
     @ObservationIgnored private let deps: FilePreviewDeps
@@ -75,25 +85,65 @@ final class FilePreviewModel {
 
     func loadMore() async {
         guard !isPaging, case .lines(let w) = content, w.hasMore else { return }
+        lastPaging = .more
         await page { try await $0.loadMore() }
+        await drainJump()
     }
 
     func loadEarlier() async {
         guard !isPaging, case .lines(let w) = content, w.hasEarlier else { return }
+        lastPaging = .earlier
         await page { try await $0.loadEarlier() }
+        await drainJump()
     }
 
+    /// Fire-and-forget paging from the view; cancelled by `stopPaging()` when the view goes away.
+    func startMore() { startPaging { await $0.loadMore() } }
+    func startEarlier() { startPaging { await $0.loadEarlier() } }
+    func retryPaging() {
+        switch lastPaging {
+        case .more: startMore()
+        case .earlier: startEarlier()
+        }
+    }
+
+    func stopPaging() {
+        pagingTask?.cancel()
+        pagingTask = nil
+        pendingJump = nil
+    }
+
+    private func startPaging(_ op: @escaping @MainActor (FilePreviewModel) async -> Void) {
+        guard pagingTask == nil else { return }
+        pagingTask = Task { [weak self] in
+            guard let self else { return }
+            await op(self)
+            pagingTask = nil
+        }
+    }
+
+    /// A jump asked for while a page is loading waits for it, then runs.
     func jump(to line: Int) async {
-        guard !isPaging, hasLines else { return }
+        guard hasLines else { return }
+        if isPaging { pendingJump = line; return }
         await page { try await $0.reveal(line: line) }
         if case .lines(let w) = content, w.contains(line: line) { mark(line) } else { markedLine = nil }
+        await drainJump()
+    }
+
+    private func drainJump() async {
+        guard let line = pendingJump, !isPaging else { return }
+        pendingJump = nil
+        await jump(to: line)
     }
 
     private func page(_ op: @Sendable (FileTextLoader) async throws -> TextWindow) async {
         isPaging = true
         defer { isPaging = false }
         do {
-            show(try await op(loader))
+            let w = try await op(loader)
+            if Task.isCancelled { return }
+            await show(w)
             pagingError = nil
         } catch is CancellationError {
         } catch {
@@ -102,24 +152,28 @@ final class FilePreviewModel {
     }
 
     private func loadText() async {
+        isPaging = true
+        defer { isPaging = false }
         do {
             let w = try await loader.open(at: requestedLine)
-            show(w)
+            await show(w)
             if let line = requestedLine, w.contains(line: line) { mark(line) }
         } catch is CancellationError {
         } catch {
             switch FileFetchError.from(error) {
             case FileFetchError.notText: content = .unsupported(size: try? await fetcher.size(of: path))
             case let e as FileFetchError: content = .failed(e.message)
-            default: break
+            default: content = .failed("Couldn't load this file.")
             }
         }
+        await drainJump()
     }
 
     private func loadImage() async {
         do {
             let data = try await fetcher.fetch(path)
-            content = UIImage(data: data) == nil ? .unsupported(size: data.count) : .image(data)
+            let image = await Task.detached(priority: .userInitiated) { Self.downsample(data) }.value
+            content = image.map { .image($0) } ?? .unsupported(size: data.count)
         } catch is CancellationError {
         } catch FileFetchError.tooLarge(let bytes) {
             content = .unsupported(size: bytes)
@@ -128,24 +182,53 @@ final class FilePreviewModel {
         }
     }
 
-    /// Colours the window. Pages appended below carry the block-comment state forward from the
-    /// previous page; any other change (prepend, new window) re-highlights from the window's top.
-    private func show(_ w: TextWindow) {
-        let language = SyntaxLanguage.forPath(path)
-        var from = 0
-        var inBlock = false
-        if case .lines(let old) = content, old.firstLine == w.firstLine, w.lines.count >= old.lines.count,
-           highlighted.count == old.lines.count, Array(w.lines.prefix(old.lines.count)) == old.lines {
-            from = old.lines.count
-            inBlock = blockStateAtEnd
-        } else {
-            highlighted = []
-        }
-        for line in w.lines[from...] {
-            highlighted.append(SyntaxStyle.attributed(SyntaxHighlighter.tokens(line, language, inBlockComment: &inBlock)))
-        }
-        blockStateAtEnd = inBlock
+    /// Decodes once at no more than 4096 px on the long side; nil when the data isn't an image.
+    nonisolated static func downsample(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxImagePixels,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// Shows the window at once, then colours it off the main actor. Pages appended below carry the
+    /// block-comment state forward; any other change re-highlights from the window's top.
+    private func show(_ w: TextWindow) async {
         content = .lines(w)
+        let language = SyntaxLanguage.forPath(path)
+        let appended = highlightedSource.count <= w.lines.count && highlighted.count == highlightedSource.count
+            && Array(w.lines.prefix(highlightedSource.count)) == highlightedSource
+        let from = appended ? highlightedSource.count : 0
+        let startBlock = appended ? blockStateAtEnd : false
+        let base = appended ? highlighted : []
+        let newLines = Array(w.lines[from...])
+        highlightGeneration += 1
+        let generation = highlightGeneration
+        let (coloured, endBlock) = await Task.detached(priority: .userInitiated) {
+            Self.colour(newLines, language, startingInBlock: startBlock)
+        }.value
+        guard generation == highlightGeneration else { return }    // a newer window superseded this one
+        highlighted = base + coloured
+        highlightedSource = w.lines
+        blockStateAtEnd = endBlock
+    }
+
+    nonisolated static func colour(_ lines: [String], _ language: SyntaxLanguage, startingInBlock: Bool) -> ([AttributedString], Bool) {
+        var inBlock = startingInBlock
+        var out: [AttributedString] = []
+        out.reserveCapacity(lines.count)
+        for line in lines {
+            if line.utf16.count > maxHighlightedLine {
+                out.append(AttributedString(line))
+            } else {
+                out.append(SyntaxStyle.attributed(SyntaxHighlighter.tokens(line, language, inBlockComment: &inBlock)))
+            }
+        }
+        return (out, inBlock)
     }
 
     private func mark(_ line: Int) {

@@ -63,7 +63,8 @@ private func numbered(_ n: Int) -> String { (1...n).map { "let v\($0) = \($0)\n"
 @MainActor @Test func imageLoadsThroughExec() async {
     let m = model(FileRef(path: "/r/shot.png"), binary: ["/r/shot.png": png])
     await m.load()
-    #expect(m.content == .image(png))
+    guard case .image(let image) = m.content else { Issue.record("not image: \(m.content)"); return }
+    #expect(image.cgImage != nil && image.size.width > 0)
 }
 
 @MainActor @Test func binaryTextFileFallsBackWithSize() async {
@@ -91,4 +92,27 @@ private func numbered(_ n: Int) -> String { (1...n).map { "let v\($0) = \($0)\n"
     let m = model(FileRef(path: "docs/guide.md"))
     #expect(m.model(for: FileRef(path: "../src/a.swift")).path == "/r/src/a.swift")
     #expect(m.model(for: FileRef(path: "/abs/b.md")).path == "/abs/b.md")
+}
+
+@MainActor @Test func blockCommentCarriesAcrossTwoAppendedPages() async {
+    var lines = (1...6_000).map { "let v\($0) = \($0)" }
+    lines[0] = "/* start"
+    lines[4_499] = "end */"
+    let m = model(FileRef(path: "a.swift"), text: ["/r/a.swift": lines.joined(separator: "\n") + "\n"])
+    await m.load()
+    await m.loadMore()
+    await m.loadMore()
+    #expect(m.highlighted.count == 6_000)
+    func isComment(_ i: Int) -> Bool { m.highlighted[i].runs.allSatisfy { $0.foregroundColor == SyntaxStyle.comment } }
+    #expect(isComment(2_500))     // page 2, inside the block
+    #expect(isComment(4_200))     // page 3, still inside
+    #expect(!isComment(4_600))    // after the close
+}
+
+@MainActor @Test func overlongLinesStayPlain() async {
+    let long = "let s = \"" + String(repeating: "x", count: 2_500) + "\""
+    let m = model(FileRef(path: "a.swift"), text: ["/r/a.swift": long + "\nlet a = 1\n"])
+    await m.load()
+    #expect(m.highlighted[0].runs.count == 1)
+    #expect(m.highlighted[1].runs.count > 1)
 }
