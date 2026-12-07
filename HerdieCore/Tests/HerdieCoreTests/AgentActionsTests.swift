@@ -1,0 +1,101 @@
+import Foundation
+import Testing
+@testable import HerdieCore
+
+private final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _calls: [String] = []
+    var calls: [String] { lock.withLock { _calls } }
+    func add(_ call: String) { lock.withLock { _calls.append(call) } }
+}
+
+private func client(status: String, sendError: String? = nil, record: Recorder) async -> HCClient {
+    let ch = FakeChannel { req in
+        let method = req["method"]?.stringValue ?? ""
+        let params = req["params"] ?? .object([:])
+        switch method {
+        case "terminal.keys":
+            record.add("terminal.keys \((try? (params["keys"] ?? .null).serialized()) ?? "")")
+            return reply(req, .object(["turn": .int(4)]))
+        default:
+            record.add("\(method) \((try? params.serialized()) ?? "")")
+        }
+        switch method {
+        case "terminal.get":
+            return reply(req, .object([
+                "address": .string("t1"),
+                "status": .object(["state": .string(status), "app": .string("claude-code")]),
+                "turn": .int(3),
+            ]))
+        case "terminal.send":
+            if let sendError { return replyError(req, kind: sendError) }
+            return reply(req, .object(["turn": .int(4)]))
+        case "terminal.interrupt":
+            return reply(req, .object(["key": .string("esc"), "outcome": .string("stopped")]))
+        default:
+            return replyError(req, kind: "unknown_method")
+        }
+    }
+    let client = HCClient(channel: ch)
+    await client.start()
+    return client
+}
+
+@Test func approveSendsKeysWhenStillBlockedOnSameRequest() async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "blocked", record: rec))
+    try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { "toolu_9" })
+    #expect(rec.calls.contains("terminal.keys [\"1\"]"))
+}
+
+@Test func approveRefusesWhenNoLongerBlocked() async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "working", record: rec))
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { "toolu_9" })
+    }
+    #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
+}
+
+@Test func approveRefusesWhenRequestChanged() async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "blocked", record: rec))
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: "toolu_9", currentPending: { "toolu_10" })
+    }
+    #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
+}
+
+@Test func unmatchedPromptAllowsOnlyNo() async throws {
+    let rec = Recorder()
+    let actions = AgentActions(client: await client(status: "blocked", record: rec))
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions.approve(terminal: "t1", decision: .yes, expectedToolUseID: nil, currentPending: { nil })
+    }
+    try await actions.approve(terminal: "t1", decision: .no, expectedToolUseID: nil, currentPending: { nil })
+    #expect(rec.calls.contains("terminal.keys [\"esc\"]"))
+}
+
+@Test func replyMapsBlockedAndFinished() async throws {
+    let blocked = AgentActions(client: await client(status: "blocked", sendError: "blocked", record: Recorder()))
+    await #expect(throws: ActionError.blocked) { try await blocked.reply(terminal: "t1", text: "hi") }
+    let finished = AgentActions(client: await client(status: "idle", sendError: "finished", record: Recorder()))
+    await #expect(throws: ActionError.finished) { try await finished.reply(terminal: "t1", text: "hi") }
+}
+
+@Test func replySendsTextUnforced() async throws {
+    let rec = Recorder()
+    try await AgentActions(client: await client(status: "idle", record: rec)).reply(terminal: "t1", text: "ship it")
+    #expect(rec.calls.contains { $0.hasPrefix("terminal.send") && $0.contains("ship it") && !$0.contains("force") })
+}
+
+@Test func stopReturnsOutcome() async throws {
+    let actions = AgentActions(client: await client(status: "working", record: Recorder()))
+    #expect(try await actions.stop(terminal: "t1") == "stopped")
+}
+
+@Test func errorCopy() {
+    #expect(ActionError.blocked.message == "Waiting for approval.")
+    #expect(ActionError.finished.message == "This agent has exited.")
+    #expect(ActionError.promptChanged.message == "This prompt changed. Showing the latest.")
+}
