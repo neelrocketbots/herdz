@@ -74,7 +74,7 @@ private final class Log: @unchecked Sendable {
 @MainActor @Test func keyBarSendsHcKeyNames() async {
     let log = Log()
     var d = TerminalDeps.noop
-    d.keys = { _, keys in log.add(keys.map(\.hcName).joined(separator: ",")) }
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
     let m = screenModel(d)
     await m.press(.ctrlC)
     await m.press(.down)
@@ -252,4 +252,28 @@ private final class Log: @unchecked Sendable {
     let m = TerminalScreenModel(terminalID: "t2", store: store, deps: d)
     await m.run(every: .milliseconds(5))   // returns by itself
     #expect(log.all.count == 1)
+}
+
+@MainActor @Test func terminalModifiersCombineWithTheNextKey() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    let m = screenModel(d)
+    await m.tap(.alt)
+    await m.tap(.key(.left))
+    await m.tap(.key(.left))
+    #expect(log.all == ["alt+left", "left"])
+}
+
+@MainActor @Test func terminalTypedCharacterWithCtrlIsAKey() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    let m = screenModel(d)
+    await m.tap(.ctrl)
+    m.draft = "r"
+    let combo = m.interceptTyped(from: "", to: "r")
+    #expect(m.draft == "")
+    if let combo { await m.press(combo) }
+    #expect(log.all == ["ctrl+r"])
 }

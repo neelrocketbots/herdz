@@ -68,7 +68,7 @@ extension LocalHCTests {
         // keys: ctrl+c stops a sleep, so the next command runs at once.
         try await actions.send(t, text: "sleep 60")
         try await Task.sleep(for: .seconds(1)) // let the shell start the sleep, or ^C lands on an empty prompt
-        try await actions.keys(t, [.ctrlC])
+        try await actions.keys(t, names: [TerminalKey.ctrlC.hcName])
         try await actions.send(t, text: "echo after-$((1+1))")
         try await Self.waitFor("ctrl+c to stop sleep") { try await screenHas("after-2", in: t) }
 

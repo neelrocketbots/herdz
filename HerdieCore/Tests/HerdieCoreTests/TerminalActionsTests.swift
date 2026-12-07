@@ -12,13 +12,6 @@ struct TerminalCallsTests {
         #expect(TerminalCalls.read("t9", history: -5).params["lines"] == .int(0))
     }
 
-    @Test func keysUseHcNames() {
-        #expect(TerminalCalls.keys("t9", TerminalKey.classic) == RPCCall("terminal.keys", [
-            "terminal": .string("t9"),
-            "keys": .array(["esc", "ctrl+c", "tab", "shift+tab", "left", "up", "down", "right", "enter"].map(JSONValue.string)),
-        ]))
-    }
-
     @Test func keysByNameAcceptAnyHcKey() {
         #expect(TerminalCalls.keys("t9", names: ["ctrl+u", "ctrl+enter"]) == RPCCall("terminal.keys", [
             "terminal": .string("t9"), "keys": .array([.string("ctrl+u"), .string("ctrl+enter")]),

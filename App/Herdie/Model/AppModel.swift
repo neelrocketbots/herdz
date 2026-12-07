@@ -211,7 +211,7 @@ final class AppModel {
         TerminalDeps(
             screen: { [weak self] t, history in try await Self.terminalActions(self).screen(t, history: history) },
             send: { [weak self] t, text in try await Self.terminalActions(self).send(t, text: text) },
-            keys: { [weak self] t, keys in try await Self.terminalActions(self).keys(t, keys) },
+            keys: { [weak self] t, keys in try await Self.terminalActions(self).keys(t, names: keys) },
             interrupt: { [weak self] t in try await Self.terminalActions(self).interrupt(t) },
             close: { [weak self] t in try await Self.terminalActions(self).close(t) },
             restart: { [weak self] t in

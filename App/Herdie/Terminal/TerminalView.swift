@@ -5,6 +5,7 @@ import HerdieCore
 /// a command field and a key bar.
 struct TerminalView: View {
     @State private var model: TerminalScreenModel
+    @Environment(Preferences.self) private var prefs
 
     init(model: TerminalScreenModel) { _model = State(initialValue: model) }
 
@@ -39,6 +40,9 @@ struct TerminalView: View {
         .navigationTitle(model.terminal?.programName ?? "Terminal")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: model.terminalID) { await model.run() }
+        .onChange(of: model.draft) { old, new in
+            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo) } }
+        }
         .onChange(of: model.error) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
         }
@@ -59,7 +63,7 @@ struct TerminalView: View {
 
     private var controls: some View {
         VStack(spacing: 8) {
-            KeyBar { key in Task { await model.press(key) } }
+            KeyBar(items: prefs.keyBar, latch: model.modifiers) { item in Task { await model.tap(item) } }
             HStack(spacing: 8) {
                 TextField("Run a command…", text: $model.draft)
                     .font(.system(.body, design: .monospaced))

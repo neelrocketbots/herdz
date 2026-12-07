@@ -64,10 +64,6 @@ public enum TerminalCalls {
         RPCCall("terminal.send", ["terminal": .string(terminal), "text": .string(text)])
     }
 
-    public static func keys(_ terminal: String, _ keys: [TerminalKey]) -> RPCCall {
-        RPCCall("terminal.keys", ["terminal": .string(terminal), "keys": .array(keys.map { .string($0.hcName) })])
-    }
-
     /// Any hc key names (`ctrl+u`, `ctrl+enter`, …), not just the key bar's.
     public static func keys(_ terminal: String, names: [String]) -> RPCCall {
         RPCCall("terminal.keys", ["terminal": .string(terminal), "keys": .array(names.map(JSONValue.string))])
@@ -150,10 +146,6 @@ public struct TerminalActions: Sendable {
 
     public func send(_ terminal: String, text: String) async throws {
         _ = try await perform(TerminalCalls.send(terminal, text: text))
-    }
-
-    public func keys(_ terminal: String, _ keys: [TerminalKey]) async throws {
-        _ = try await perform(TerminalCalls.keys(terminal, keys))
     }
 
     public func keys(_ terminal: String, names: [String]) async throws {
