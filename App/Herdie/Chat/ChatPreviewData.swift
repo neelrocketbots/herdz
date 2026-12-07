@@ -14,6 +14,7 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"assistant","uuid":"a3","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"server_tool_use","id":"x"}]}}
 {"type":"user","uuid":"h1","sessionId":"s1","message":{"role":"user","content":"<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>PR 108</command-args>"}}
 {"type":"user","uuid":"h2","sessionId":"s1","message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n<summary>Background command \"Run tests\" completed (exit code 0)</summary>\n<result>All 42 tests passed.</result>\n</task-notification>"}}
+{"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```"}]}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
     func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
@@ -27,14 +28,14 @@ struct PreviewTranscriptSource: TranscriptSource {
 
 @MainActor
 enum ChatPreviewData {
-    static func model() -> ChatModel {
+    static func model(blocked: Bool = true) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
                 "address": .string("t1"), "state": .string("live"), "turn": .int(3),
                 "status_ms": .int(Int64(Date().timeIntervalSince1970 * 1000)),
                 "labels": .object(["where": .string("acme-web / 1")]),
-                "status": .object(["app": .string("claude-code"), "state": .string("blocked"), "msg": .string("Wants to run rm -rf build")]),
+                "status": .object(["app": .string("claude-code"), "state": .string(blocked ? "blocked" : "idle"), "msg": .string("Wants to run rm -rf build")]),
                 "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
             ]),
         ])
@@ -52,7 +53,8 @@ enum ChatPreviewData {
 
 /// Holds one model across body re-evaluations (the app's body runs again on scene-phase changes).
 struct ChatPreviewScreen: View {
-    @State private var model = ChatPreviewData.model()
+    /// `-herdiePreviewIdle`: the agent is idle, so no approve sheet covers the chat.
+    @State private var model = ChatPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
     var body: some View { NavigationStack { ChatView(model: model) } }
 }
 

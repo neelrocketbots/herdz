@@ -1,0 +1,116 @@
+import SwiftUI
+import MarkdownUI
+import HerdieCore
+
+/// Opens a file reference in the preview. Set by the screen that can present it.
+struct OpenFileAction: Sendable {
+    let handler: @MainActor @Sendable (FileRef) -> Void
+    @MainActor func callAsFunction(_ ref: FileRef) { handler(ref) }
+}
+
+extension EnvironmentValues {
+    @Entry var openFile = OpenFileAction { _ in }
+}
+
+/// Where a tapped markdown link goes.
+enum ChatLinkRoute: Equatable {
+    case file(FileRef), browser, ignore
+
+    init(_ url: URL) {
+        if let ref = FileRef(url: url) { self = .file(ref) }
+        else if url.scheme == "http" || url.scheme == "https" { self = .browser }
+        else { self = .ignore }
+    }
+}
+
+/// Chat and file markdown: the Glass theme, code colouring, file links to the preview, web links to Safari.
+struct ChatMarkdown: View {
+    let text: String
+    @Environment(\.openFile) private var openFile
+
+    var body: some View {
+        Markdown(MarkdownLinks.rewrite(text))
+            .markdownTheme(.herdie)
+            .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter())
+            .markdownImageProvider(NoRemoteImages())
+            .markdownInlineImageProvider(NoRemoteInlineImages())
+            .environment(\.openURL, OpenURLAction { url in
+                switch ChatLinkRoute(url) {
+                case .file(let ref): openFile(ref); return .handled
+                case .browser: return .systemAction
+                case .ignore: return .discarded
+                }
+            })
+            .textSelection(.enabled)
+    }
+}
+
+/// Markdown images would fetch from the internet; Herdie talks only to the Mac. Show a placeholder.
+struct NoRemoteImages: ImageProvider {
+    func makeImage(url: URL?) -> some View {
+        Label(url?.lastPathComponent ?? "Image", systemImage: "photo")
+            .font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+struct NoRemoteInlineImages: InlineImageProvider {
+    struct Skipped: Error {}
+    func image(with url: URL, label: String) async throws -> Image { throw Skipped() }
+}
+
+struct HerdieCodeHighlighter: CodeSyntaxHighlighter {
+    func highlightCode(_ code: String, language: String?) -> Text {
+        let body = code.hasSuffix("\n") ? String(code.dropLast()) : code
+        let lines = SyntaxHighlighter.highlight(body.components(separatedBy: "\n"), SyntaxLanguage.named(language))
+        var out = AttributedString()
+        for (i, line) in lines.enumerated() {
+            if i > 0 { out += AttributedString("\n") }
+            out += SyntaxStyle.attributed(line)
+        }
+        return Text(out)
+    }
+}
+
+extension Theme {
+    /// Dark Glass look: light text on black, translucent code backgrounds, blue links.
+    @MainActor static var herdie: Theme {
+        Theme()
+            .text { ForegroundColor(Color(rgb: 0xF2F3F5)); FontSize(16) }
+            .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(.white.opacity(0.09)) }
+            .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
+            .strong { FontWeight(.semibold) }
+            .heading1 { c in c.label.markdownMargin(top: 16, bottom: 8).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
+            .heading2 { c in c.label.markdownMargin(top: 14, bottom: 8).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.25)) } }
+            .heading3 { c in c.label.markdownMargin(top: 12, bottom: 6).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.1)) } }
+            .paragraph { c in
+                c.label.fixedSize(horizontal: false, vertical: true).relativeLineSpacing(.em(0.2)).markdownMargin(top: 0, bottom: 10)
+            }
+            .codeBlock { c in
+                ScrollView(.horizontal) {
+                    c.label.fixedSize(horizontal: false, vertical: true)
+                        .markdownTextStyle { FontFamilyVariant(.monospaced); FontSize(.em(0.82)) }
+                        .padding(12)
+                }
+                .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 12))
+                .markdownMargin(top: 0, bottom: 10)
+            }
+            .blockquote { c in
+                HStack(spacing: 0) {
+                    RoundedRectangle(cornerRadius: 2).fill(Color.white.opacity(0.24)).frame(width: 3)
+                    c.label.markdownTextStyle { ForegroundColor(Color(rgb: 0xA9AEB6)) }.padding(.leading, 10)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .table { c in
+                c.label.fixedSize(horizontal: false, vertical: true)
+                    .markdownTableBorderStyle(.init(color: .white.opacity(0.16)))
+                    .markdownMargin(top: 0, bottom: 10)
+            }
+            .tableCell { c in
+                c.label.markdownTextStyle { if c.row == 0 { FontWeight(.semibold) } }
+                    .padding(.vertical, 4).padding(.horizontal, 8)
+            }
+            .listItem { c in c.label.markdownMargin(top: .em(0.2)) }
+            .thematicBreak { Divider().overlay(Color.white.opacity(0.16)).markdownMargin(top: 12, bottom: 12) }
+    }
+}
