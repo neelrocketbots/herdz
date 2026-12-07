@@ -1,0 +1,112 @@
+import Foundation
+
+/// A loaded run of a text file's lines.
+public struct TextWindow: Equatable, Sendable {
+    /// Line number of `lines[0]`, from 1.
+    public var firstLine: Int
+    /// Lines without their line ends.
+    public var lines: [String]
+    /// The file's line count when last read.
+    public var totalLines: Int
+
+    public init(firstLine: Int, lines: [String], totalLines: Int) {
+        self.firstLine = firstLine; self.lines = lines; self.totalLines = totalLines
+    }
+
+    public var lastLine: Int { firstLine + lines.count - 1 }
+    public var hasEarlier: Bool { firstLine > 1 }
+    public var hasMore: Bool { lastLine < totalLines }
+    public func contains(line: Int) -> Bool { line >= firstLine && line <= lastLine }
+}
+
+/// Pages a text file through `file.read` for the preview: 2,000 lines at a time, more on scroll,
+/// earlier pages above a jump, and jumps to a line. Callers run one operation at a time.
+public actor FileTextLoader {
+    public static let pageSize = 2_000
+    /// Lines shown above a jumped-to line.
+    public static let context = 100
+    /// Stands in for a line too big for one `file.read` (8 MB cap).
+    public static let oversizedLine = "… (line too long to show)"
+
+    let source: any TranscriptSource
+    public let path: String
+    public private(set) var window: TextWindow?
+
+    public init(source: any TranscriptSource, path: String) {
+        self.source = source; self.path = path
+    }
+
+    /// The first page, or the page around `line` when it is past the first page.
+    /// A line past the end (wrong number, file shrank) opens the first page instead.
+    public func open(at line: Int? = nil) async throws -> TextWindow {
+        let start = line.map { $0 > Self.pageSize ? $0 - Self.context : 1 } ?? 1
+        do {
+            return try await load(from: start)
+        } catch let error as HCError where error.kind == "invalid_params" && start > 1 {
+            return try await load(from: 1)
+        }
+    }
+
+    public func loadMore() async throws -> TextWindow {
+        guard var w = window else { return try await open() }
+        guard w.hasMore else { return w }
+        do {
+            let page = try await read(from: w.lastLine + 1, count: Self.pageSize)
+            w.lines += page.lines
+            w.totalLines = page.total
+        } catch let error as HCError where error.kind == "invalid_params" {
+            w.totalLines = w.lastLine       // the file shrank: nothing more to load
+        }
+        window = w
+        return w
+    }
+
+    public func loadEarlier() async throws -> TextWindow {
+        guard var w = window else { return try await open() }
+        guard w.hasEarlier else { return w }
+        let start = max(1, w.firstLine - Self.pageSize)
+        let page = try await read(from: start, count: w.firstLine - start)
+        // A short page (size cap) would leave a gap before the window: start over from `start`.
+        guard page.lines.count == w.firstLine - start else { return try await load(from: start) }
+        w.lines = page.lines + w.lines
+        w.firstLine = start
+        w.totalLines = page.total
+        window = w
+        return w
+    }
+
+    /// Makes sure `line` is loaded: no read when it already is, the next page when it is just past
+    /// the window, otherwise a fresh window around it.
+    public func reveal(line: Int) async throws -> TextWindow {
+        guard let w = window else { return try await open(at: line) }
+        if w.contains(line: line) { return w }
+        if line > w.lastLine, line <= w.lastLine + Self.pageSize, w.hasMore {
+            let more = try await loadMore()
+            if more.contains(line: line) { return more }
+        }
+        return try await open(at: line)
+    }
+
+    private func load(from start: Int) async throws -> TextWindow {
+        let page = try await read(from: start, count: Self.pageSize)
+        let w = TextWindow(firstLine: start, lines: page.lines, totalLines: page.total)
+        window = w
+        return w
+    }
+
+    private func read(from offset: Int, count: Int) async throws -> (lines: [String], total: Int) {
+        let r = try await source.read(path: path, offset: offset, limit: count)
+        let complete = max(0, r.last - r.first + 1)
+        var lines = Array(Self.split(r.text).prefix(complete))
+        if lines.isEmpty, offset <= r.lines { lines = [Self.oversizedLine] }
+        return (lines, r.lines)
+    }
+
+    /// Lines without their ends. Swift treats "\r\n" as one Character, so both ends are separators.
+    static func split(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        var lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }.map(String.init)
+        if text.last == "\n" || text.last == "\r\n" { lines.removeLast() }
+        return lines
+    }
+}
