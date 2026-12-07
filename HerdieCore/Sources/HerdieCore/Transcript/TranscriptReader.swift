@@ -27,6 +27,10 @@ public actor TranscriptReader {
     public static let initialWindow = 30
     /// A restored snapshot further behind the file than this (estimated) is dropped: opening afresh is faster.
     public static let catchUpBytes = 1024 * 1024
+    /// A tail read starts one line early (at the last line already read, which hc always accepts) when that
+    /// line is at most this big. Then a poll with nothing new costs one `file.read` instead of a rejected
+    /// read plus a line-count probe. A bigger last line is not worth re-reading on every poll.
+    public static let anchorBytes = 64 * 1024
 
     let source: any TranscriptSource
     public private(set) var session: SessionRef?
@@ -42,6 +46,8 @@ public actor TranscriptReader {
     private var cacheable = true
     /// Set by `restore` until the first refresh checks the file against the snapshot.
     private var restoredLines: Int?
+    /// Size of line `nextLine - 1` (with its "\n") when the last tail read ended on it; nil when unknown.
+    private var lastLineBytes: Int?
 
     // Operations suspend at `await source.read`; this FIFO lock keeps them from interleaving.
     private var busy = false
@@ -82,6 +88,7 @@ public actor TranscriptReader {
         sizer = snapshot.sizer
         hasEarlier = earliestLine > 1
         restoredLines = snapshot.fileLines
+        lastLineBytes = nil
         return transcript
     }
 
@@ -108,6 +115,7 @@ public actor TranscriptReader {
             itemLines = [:]
             cacheable = true
             restoredLines = nil
+            lastLineBytes = nil
         } else {
             session = newSession
         }
@@ -176,7 +184,18 @@ public actor TranscriptReader {
             }
             var result: FileReadResult
             do {
-                result = try await source.read(path: path, offset: nextLine, limit: nil)
+                if nextLine > 1, let bytes = lastLineBytes, bytes <= Self.anchorBytes {
+                    let anchored = try await source.read(path: path, offset: nextLine - 1, limit: nil)
+                    // Only the anchor came back although later lines exist: the next line is over the
+                    // host's size cap. Read from it directly so the cut-off rule below can skip it.
+                    if let rest = Self.droppingFirstLine(anchored) {
+                        result = rest
+                    } else {
+                        result = try await source.read(path: path, offset: nextLine, limit: nil)
+                    }
+                } else {
+                    result = try await source.read(path: path, offset: nextLine, limit: nil)
+                }
             } catch let error as HCError where error.kind == "invalid_params" {
                 // hc rejects an offset past the end ("offset N: the file has M lines"), including the
                 // caught-up offset lines + 1. Probe the line count (offset 1 is always valid) to tell apart.
@@ -194,10 +213,12 @@ public actor TranscriptReader {
             noteLines(parsed.lines, from: nextLine)
             transcript.append(parsed.lines.flatMap { $0 })
             nextLine += parsed.completeLines
+            if parsed.completeLines > 0 { lastLineBytes = Self.lastCompleteLineBytes(in: result.text) }
             // Cut-off line (host size cap) that is complete because a later line exists: skip it.
             // A short last line still being written has no later line, so it is read again.
             if parsed.completeLines == 0, !result.text.isEmpty, result.last >= nextLine, result.lines > nextLine {
                 nextLine += 1
+                lastLineBytes = nil      // the skipped line is huge: never anchor on it
             }
         } catch let error as HCError where error.kind == "not_found" {
             return
@@ -206,6 +227,7 @@ public actor TranscriptReader {
 
     /// The file shrank (rewritten): start again from its last window.
     private func restartAtLastWindow(path: String, lines: Int) async throws -> FileReadResult {
+        lastLineBytes = nil
         nextLine = max(1, lines - Self.initialWindow + 1)
         earliestLine = nextLine
         hasEarlier = nextLine > 1
@@ -221,6 +243,24 @@ public actor TranscriptReader {
                 if let id = record.itemID, itemLines[id] == nil { itemLines[id] = start + i }
             }
         }
+    }
+
+    /// A read that started one line early, without that line. Nil when the first line isn't complete in
+    /// `result`, or when nothing but that line came back although the file has more.
+    static func droppingFirstLine(_ result: FileReadResult) -> FileReadResult? {
+        let utf8 = result.text.utf8
+        guard result.last >= result.first, let newline = utf8.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+        if result.last == result.first, result.lines > result.first { return nil }
+        let rest = String(decoding: utf8[utf8.index(after: newline)...], as: UTF8.self)
+        return FileReadResult(first: result.first + 1, last: result.last, lines: result.lines, text: rest)
+    }
+
+    /// Byte size of the last line in `text` that ends in "\n" (including it); nil if none does.
+    static func lastCompleteLineBytes(in text: String) -> Int? {
+        let utf8 = text.utf8
+        guard let end = utf8.lastIndex(of: UInt8(ascii: "\n")) else { return nil }
+        let start = utf8[..<end].lastIndex(of: UInt8(ascii: "\n")).map { utf8.index(after: $0) } ?? utf8.startIndex
+        return utf8.distance(from: start, to: end) + 1
     }
 
     /// Parses complete lines, one record list per line. The last line counts only if it ends in "\n"

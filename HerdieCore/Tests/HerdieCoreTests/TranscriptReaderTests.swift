@@ -70,7 +70,7 @@ private func texts(_ t: Transcript) -> [String] {
     src.set("/c/projects/-r/s1.jsonl", (all + [line("a451", "m451")]).joined(separator: "\n") + "\n")
     let t2 = try await reader.refresh(session: ref("s1"))
     #expect(texts(t2).last == "m451")
-    #expect(src.reads.withLock { $0.last?.offset } == 451)
+    #expect(src.reads.withLock { $0.last?.offset } == 450)   // one line early: the anchor
 }
 
 @Test func halfWrittenLastLineIsReadAgainNextTime() async throws {
@@ -427,4 +427,69 @@ private func sized(_ range: ClosedRange<Int>, bytes: Int) -> [String] {
     let page = try await reader.loadEarlierPage()
     #expect(page.inserted == Set((1...70).map { "a\($0)#0" }))
     #expect(!page.inserted.contains("a101#0"))
+}
+
+@Test func caughtUpPollCostsOneRead() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let all = (1...10).map { line("a\($0)", "m\($0)") }
+    src.set(path, all.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.reads.withLock { $0.removeAll() }
+    _ = try await reader.refresh(session: ref("s1"))                     // nothing new
+    #expect(src.reads.withLock { $0.map(\.offset) } == [10])
+    src.set(path, (all + [line("a11", "m11")]).joined(separator: "\n") + "\n")
+    src.reads.withLock { $0.removeAll() }
+    let t = try await reader.refresh(session: ref("s1"))                 // one new line
+    #expect(texts(t) == (1...11).map { "m\($0)" })
+    #expect(src.reads.withLock { $0.map(\.offset) } == [10])
+}
+
+@Test func bigLastLineIsNotReadAgainEachPoll() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, line("a1", "m1") + "\n" + line("a2", String(repeating: "x", count: 100_000)) + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.reads.withLock { $0.removeAll() }
+    _ = try await reader.refresh(session: ref("s1"))
+    // No anchor on a 100 KB line: the old way (rejected offset, then a line-count probe).
+    #expect(src.reads.withLock { $0.map(\.offset) } == [3, 1])
+}
+
+@Test func anchoredPollStillSkipsAnOversizedNewLine() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let small = (1...3).map { line("a\($0)", "m\($0)") }
+    src.set(path, small.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    src.set(path, (small + [line("a4", String(repeating: "x", count: 10_000)), line("a5", "m5")]).joined(separator: "\n") + "\n")
+    src.maxBytes.withLock { $0 = 5_000 }
+    src.reads.withLock { $0.removeAll() }
+    _ = try await reader.refresh(session: ref("s1"))
+    #expect(src.reads.withLock { $0.map(\.offset) } == [3, 4])           // anchor came back alone: read on
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t) == ["m1", "m2", "m3", "m5"])                        // the oversized line is skipped
+}
+
+@Test func halfWrittenLineAfterTheAnchorIsReadAgain() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let partial = line("a2", "two")
+    src.set(path, line("a1", "one") + "\n" + String(partial.prefix(20)))
+    let reader = TranscriptReader(source: src)
+    _ = try await reader.refresh(session: ref("s1"))
+    _ = try await reader.refresh(session: ref("s1"))
+    src.set(path, line("a1", "one") + "\n" + partial + "\n")
+    let t = try await reader.refresh(session: ref("s1"))
+    #expect(texts(t) == ["one", "two"])
+}
+
+@Test func lastCompleteLineBytesCountsTheNewline() {
+    #expect(TranscriptReader.lastCompleteLineBytes(in: "ab\ncde\n") == 4)
+    #expect(TranscriptReader.lastCompleteLineBytes(in: "ab\ncde\npart") == 4)
+    #expect(TranscriptReader.lastCompleteLineBytes(in: "abc\n") == 4)
+    #expect(TranscriptReader.lastCompleteLineBytes(in: "abc") == nil)
 }
