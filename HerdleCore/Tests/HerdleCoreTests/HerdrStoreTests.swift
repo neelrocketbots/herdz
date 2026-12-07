@@ -81,4 +81,12 @@ struct HerdrStoreTests {
         s.applySnapshot(seq: 1, terminals: [agent("t1", 10), agent("t2", 30), agent("t3", 20)])
         #expect(s.groups.working.map(\.address) == ["t2", "t3", "t1"])
     }
+
+    @Test func undecodablePatchKeepsPreviousTerminal() throws {
+        let s = try snapshotStore()
+        s.apply(HerdrEvent(type: "turn", terminal: "t16", seq: 101, data: ["turn": .string("x")]))
+        #expect(s.terminal("t16")?.turn == 251)
+        #expect(s.terminal("t16")?.status?.phase == .done)
+        #expect(s.agents.map(\.address) == ["t16"])
+    }
 }

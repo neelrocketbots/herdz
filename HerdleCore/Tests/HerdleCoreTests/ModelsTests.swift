@@ -79,3 +79,13 @@ import Testing
     #expect(r.stdoutText == "hi\n")
     #expect(!r.timedOut)
 }
+
+@Test func foregroundDecodesLeniently() throws {
+    let f = try JSONValue(parsing: #"{"pid":7}"#).decode(Foreground.self)
+    #expect(f.pid == 7)
+    #expect(f.name == "" && f.argv.isEmpty && f.cwd == "")
+}
+
+@Test func negativeSeqEventIsNil() throws {
+    #expect(HerdrEvent(params: try JSONValue(parsing: #"{"type":"x","seq":-1}"#)) == nil)
+}

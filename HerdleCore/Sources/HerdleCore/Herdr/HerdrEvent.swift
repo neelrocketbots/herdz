@@ -10,7 +10,7 @@ public struct HerdrEvent: Sendable, Equatable {
 
     /// `params` of an `event` notification.
     public init?(params: JSONValue) {
-        guard let type = params["type"]?.stringValue, let seq = params["seq"]?.int64Value else { return nil }
-        self.init(type: type, terminal: params["terminal"]?.stringValue, seq: UInt64(seq), data: params["data"]?.objectValue ?? [:])
+        guard let type = params["type"]?.stringValue, let rawSeq = params["seq"]?.int64Value, let seq = UInt64(exactly: rawSeq) else { return nil }
+        self.init(type: type, terminal: params["terminal"]?.stringValue, seq: seq, data: params["data"]?.objectValue ?? [:])
     }
 }

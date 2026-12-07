@@ -30,6 +30,16 @@ public struct Foreground: Decodable, Sendable, Equatable {
     public var name: String
     public var argv: [String]
     public var cwd: String
+
+    enum CodingKeys: String, CodingKey { case pid, name, argv, cwd }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pid = try c.decode(Int32.self, forKey: .pid)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        argv = try c.decodeIfPresent([String].self, forKey: .argv) ?? []
+        cwd = try c.decodeIfPresent(String.self, forKey: .cwd) ?? ""
+    }
 }
 
 public struct Terminal: Decodable, Sendable, Equatable, Identifiable {

@@ -21,12 +21,14 @@ public final class HerdrStore {
     public var lastSeenTurn: [String: UInt64] = [:]
 
     @ObservationIgnored private var raw: [String: JSONValue] = [:]
+    @ObservationIgnored private var decoded: [String: Terminal] = [:]
     @ObservationIgnored private var order: [String] = []
 
     public init() {}
 
     public func applySnapshot(seq: UInt64, terminals: [JSONValue]) {
         raw = [:]
+        decoded = [:]
         order = []
         for t in terminals {
             guard let address = t["address"]?.stringValue else { continue }
@@ -46,6 +48,7 @@ public final class HerdrStore {
         case "removed":
             if let a = event.terminal {
                 raw[a] = nil
+                decoded[a] = nil
                 order.removeAll { $0 == a }
             }
         case "doc":
@@ -92,6 +95,10 @@ public final class HerdrStore {
     }
 
     private func rebuild() {
-        terminals = order.compactMap { raw[$0].flatMap { try? $0.decode(Terminal.self) } }
+        // A patch that makes a terminal undecodable keeps its last good value.
+        terminals = order.compactMap { a in
+            if let t = try? raw[a]?.decode(Terminal.self) { decoded[a] = t }
+            return decoded[a]
+        }
     }
 }
