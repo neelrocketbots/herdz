@@ -21,7 +21,7 @@ struct ChatMarkdown: View, Equatable {
     nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo }
 
     var body: some View {
-        Markdown(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo))
+        Markdown(BreakableLinks.rewrite(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo)))
             .markdownTheme(.herdie)
             .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter())
             .markdownImageProvider(NoRemoteImages())

@@ -30,6 +30,7 @@ public enum PlainLinks {
         for s in spans(in: text, repo: repo) {
             if let r = Range(s.range, in: a) { a[r].link = s.url }
         }
+        BreakableLinks.breakLinks(in: &a)
         return a
     }
 }
