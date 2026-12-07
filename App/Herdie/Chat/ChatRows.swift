@@ -29,7 +29,9 @@ struct ChatItemRow: View {
     let item: ChatItem
     @Environment(\.rowExpansion) private var expansion
     @Environment(\.githubRepo) private var repo
-    var body: some View {
+    var body: some View { content.messageActions(MessageCopy.text(for: item)) }
+
+    @ViewBuilder private var content: some View {
         switch item {
         case .user(let id, let text, let images):
             HStack { Spacer(minLength: 40)
@@ -42,7 +44,7 @@ struct ChatItemRow: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("You")
         case .assistant(_, let text):
-            ChatMarkdown(text: text, repo: repo).equatable().frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdown(text: text, repo: repo, selectable: false).equatable().frame(maxWidth: .infinity, alignment: .leading)
                 // A named container, so its headings, code and links stay separate elements.
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Claude")
@@ -61,7 +63,7 @@ struct ChatItemRow: View {
             HStack { VStack { Divider() }; Text("New session").font(.caption).foregroundStyle(.secondary); VStack { Divider() } }
         case .command(_, let text):
             HStack { Spacer(minLength: 40)
-                LinkedText(text: text).font(.callout.monospaced()).textSelection(.enabled)
+                LinkedText(text: text).font(.callout.monospaced())
                     .padding(10).background(.blue.opacity(0.25), in: .rect(cornerRadius: 16))
             }
             .accessibilityElement(children: .contain)

@@ -16,17 +16,19 @@ extension EnvironmentValues {
 struct ChatMarkdown: View, Equatable {
     let text: String
     var repo: GitHubRepo? = nil
+    var selectable = true
 
     /// Compared on text and repo, so `.equatable()` at the call site skips re-parsing when only other state changes.
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo && a.selectable == b.selectable }
 
-    var body: some View {
-        Markdown(BreakableLinks.rewrite(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo)))
+    @ViewBuilder var body: some View {
+        let md = Markdown(BreakableLinks.rewrite(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo)))
             .markdownTheme(.herdie)
             .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter())
             .markdownImageProvider(NoRemoteImages())
             .markdownInlineImageProvider(NoRemoteInlineImages())
-            .textSelection(.enabled)
+        // Chat rows keep long press for Copy / Share / Select; the file preview selects in place.
+        if selectable { md.textSelection(.enabled) } else { md }
     }
 }
 
@@ -71,14 +73,19 @@ extension Theme {
                 c.label.fixedSize(horizontal: false, vertical: true).relativeLineSpacing(.em(0.2)).markdownMargin(top: .zero, bottom: .em(0.625))
             }
             .codeBlock { c in
-                ScrollView(.horizontal) {
-                    c.label.fixedSize(horizontal: false, vertical: true)
-                        .markdownTextStyle { FontFamilyVariant(.monospaced); FontSize(.em(0.82)) }
-                        .padding(12)
+                ZStack(alignment: .topTrailing) {
+                    ScrollView(.horizontal) {
+                        c.label.fixedSize(horizontal: false, vertical: true)
+                            .markdownTextStyle { FontFamilyVariant(.monospaced); FontSize(.em(0.82)) }
+                            .padding(12)
+                    }
+                    // The scroll area stops short of the copy button, so code never runs under it.
+                    .padding(.trailing, 44)
+                    // One element that reads the code itself; a bare label here would replace the code for VoiceOver.
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Code block")
+                    CodeCopyButton(code: c.content)
                 }
-                // One element that reads the code itself; a bare label here would replace the code for VoiceOver.
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Code block")
                 .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 12))
                 .markdownMargin(top: .zero, bottom: .em(0.625))
             }

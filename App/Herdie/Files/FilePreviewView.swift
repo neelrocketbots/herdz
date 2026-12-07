@@ -56,6 +56,9 @@ struct FilePreviewView: View {
                             .accessibilityLabel("Go to line")
                     }
                 }
+                if let share = FileShare.make(content: model.content, path: model.path) {
+                    ToolbarItem(placement: .primaryAction) { shareButton(share) }
+                }
             }
             .alert("Go to line", isPresented: $askLine) {
                 TextField("Line number", text: $lineText).keyboardType(.numberPad)
@@ -67,6 +70,22 @@ struct FilePreviewView: View {
             .navigationDestination(item: $next) { ref in FilePreviewScreen(model: model.model(for: ref)) }
             .task { await model.load() }
             .onDisappear { model.stopPaging() }
+    }
+
+    @ViewBuilder private func shareButton(_ share: FileShare) -> some View {
+        switch share {
+        case .text(let text):
+            ShareLink(item: text, subject: Text(model.name)) { Image(systemName: "square.and.arrow.up") }
+                .accessibilityLabel("Share")
+        case .path(let path):
+            ShareLink(item: path) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Share path")
+        case .image:
+            if case .image(let image) = model.content {
+                let picture = Image(uiImage: image)
+                ShareLink(item: picture, preview: SharePreview(model.name, image: picture)) { Image(systemName: "square.and.arrow.up") }
+                    .accessibilityLabel("Share")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {

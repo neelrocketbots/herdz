@@ -379,6 +379,7 @@ struct PendingBubble: View {
             VStack(alignment: .trailing, spacing: 2) {
                 if !pending.text.isEmpty {
                     Text(pending.text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                        .messageActions(pending.text)
                 }
                 HStack(spacing: 4) {
                     if pending.queued && showsActions { QueuedActions(model: model) }
