@@ -35,6 +35,7 @@ public struct PromptRun: Equatable, Sendable {
 public enum PromptDriveError: Error, Equatable, Sendable {
     /// The screen didn't show what step `sent` needs (or the prompt moved on mid-run). `sent` steps already went:
     /// 0 means nothing was typed.
+    /// A key whose call failed (or was cancelled) counts as sent: it may have landed.
     case mismatch(sent: Int)
 
     /// One line on how far `run` got before it stopped.
@@ -44,6 +45,9 @@ public enum PromptDriveError: Error, Equatable, Sendable {
             if sent == 0 { return "Nothing was sent." }
             let total = run.questionIndices.count
             if total == 0 { return "Stopped partway." }
+            let answered = run.answered(sent: sent)
+            // Only the review's Submit is left.
+            if answered == total, sent < run.steps.count { return "Answers entered, not submitted." }
             return "Stopped after answering \(run.answered(sent: sent)) of \(total)."
         }
     }
@@ -67,7 +71,8 @@ extension AgentActions {
     ///    `status_ms` means the same prompt, so the same call.
     ///
     /// Before the first key, failures throw as `approve` does (`.promptChanged`, or `.mismatch(sent: 0)` for the
-    /// screen). After it, any failure, cancellation included, throws `.mismatch(sent:)`: the prompt is half answered
+    /// screen). A key whose call fails or is cancelled counts as sent. After a key, any failure, cancellation
+    /// included, throws `.mismatch(sent:)`: the prompt is half answered
     /// and the user must finish in the terminal. A race remains, as for `approve`: hc has no atomic guard between
     /// get and keys.
     public func answer(terminal: String, run: PromptRun,
@@ -86,11 +91,12 @@ extension AgentActions {
             do {
                 if step.check != .noRead { try await waitForScreen(terminal, step.check, pause: pause) }
                 _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp)
-                try await press(terminal, step.input)
             } catch {
                 if sent > 0 { throw PromptDriveError.mismatch(sent: sent) }
                 throw error
             }
+            // A failed or cancelled call may still have pressed the key.
+            do { try await press(terminal, step.input) } catch { throw PromptDriveError.mismatch(sent: sent + 1) }
         }
     }
 

@@ -19,12 +19,15 @@ private final class Mac: @unchecked Sendable {
     func newPrompt() { lock.withLock { statusMs += 1 } }
 }
 
-private func actions(_ mac: Mac, _ log: CallLog, onInput: (@Sendable () -> Void)? = nil) async -> AgentActions {
+private func actions(_ mac: Mac, _ log: CallLog, onInput: (@Sendable () -> Void)? = nil,
+                     onRead: (@Sendable () -> Void)? = nil, inputFails: String? = nil) async -> AgentActions {
     AgentActions(client: await recordingClient(log) { method, _ in
         switch method {
         case "terminal.get": return .ok(mac.terminal())
-        case "terminal.read": return .ok(.object(["text": .string(mac.screen())]))
-        case "terminal.keys", "terminal.send": onInput?(); return .ok(.object(["turn": .int(4)]))
+        case "terminal.read": defer { onRead?() }; return .ok(.object(["text": .string(mac.screen())]))
+        case "terminal.keys", "terminal.send":
+            if let inputFails { return .fail(inputFails) }
+            onInput?(); return .ok(.object(["turn": .int(4)]))
         default: return .fail("unknown_method")
         }
     })
@@ -174,7 +177,8 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     #expect(PromptDriveError.mismatch(sent: 0).message(for: questions) == "Nothing was sent.")
     #expect(PromptDriveError.mismatch(sent: 1).message(for: questions) == "Stopped after answering 1 of 2.")
     #expect(PromptDriveError.mismatch(sent: 2).message(for: questions) == "Stopped after answering 1 of 2.")
-    #expect(PromptDriveError.mismatch(sent: 3).message(for: questions) == "Stopped after answering 2 of 2.")
+    // Only the review step is left: the answers are typed but not submitted.
+    #expect(PromptDriveError.mismatch(sent: 3).message(for: questions) == "Answers entered, not submitted.")
     #expect(PromptDriveError.mismatch(sent: 1).message(for: run(revise)) == "Stopped partway.")
 }
 
@@ -183,4 +187,39 @@ private final class Pauses: @unchecked Sendable {
     private var items: [Duration] = []
     func add(_ d: Duration) { lock.withLock { items.append(d) } }
     var all: [Duration] { lock.withLock { items } }
+}
+
+@Test func aKeyThatFailsMayHaveGone() async throws {
+    // hc errors on the first key: it may still have landed, so the run can't report "nothing sent".
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
+        try await actions(mac, log, inputFails: "unavailable")
+            .answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    #expect(log.params("terminal.keys").count == 1)
+}
+
+@Test func cancellingAfterTheFirstKeySaysHowFarItGot() async throws {
+    // Row 3 never shows focused, so step 2 polls; the pause is cancelled there.
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
+        try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" },
+                                           pause: { _ in throw CancellationError() })
+    }
+    #expect(log.params("terminal.keys").count == 1)
+    #expect(log.params("terminal.send").isEmpty)
+}
+
+@Test func aNewPromptWhilePollingSendsNothing() async throws {
+    // The screen matches only on the second read, after the status_ms moved on.
+    let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt"), try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log, onRead: { mac.newPrompt() })
+            .answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    }
+    #expect(log.methods.filter { $0 == "terminal.read" }.count == 2)
+    #expect(!log.methods.contains("terminal.keys") && !log.methods.contains("terminal.send"))
 }
