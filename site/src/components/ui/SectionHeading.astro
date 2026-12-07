@@ -1,0 +1,109 @@
+---
+interface Props {
+  id?: string;
+  eyebrow?: string;
+  title: string;
+  /** Second line of the heading, shown dimmed. */
+  titleMuted?: string;
+  lede?: string;
+  level?: 1 | 2;
+  align?: 'start' | 'center';
+  accent?: 'amber' | 'blue' | 'green' | 'violet' | 'none';
+  size?: 'md' | 'lg' | 'xl';
+}
+
+const {
+  id,
+  eyebrow,
+  title,
+  titleMuted,
+  lede,
+  level = 2,
+  align = 'start',
+  accent = 'none',
+  size = 'lg',
+} = Astro.props;
+const Heading = `h${level}` as 'h1' | 'h2';
+---
+
+<header class:list={['sh', align, size]}>
+  {
+    eyebrow && (
+      <p class="eyebrow">
+        {accent !== 'none' && <span class:list={['dot', accent]} aria-hidden="true" />}
+        {eyebrow}
+      </p>
+    )
+  }
+  <Heading id={id} class="title">{title}{titleMuted && <span class="muted"> {titleMuted}</span>}</Heading>
+  {lede && <p class="lede">{lede}</p>}
+  <slot />
+</header>
+
+<style>
+  .sh {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  .center {
+    align-items: center;
+    text-align: center;
+    margin-inline: auto;
+    max-width: 46rem;
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--c-ink-3);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .dot.amber {
+    background: var(--c-amber);
+    box-shadow: 0 0 12px rgba(245, 165, 36, 0.7);
+  }
+  .dot.blue {
+    background: var(--c-blue);
+    box-shadow: 0 0 12px rgba(90, 162, 255, 0.7);
+  }
+  .dot.green {
+    background: var(--c-green);
+    box-shadow: 0 0 12px rgba(75, 224, 164, 0.6);
+  }
+  .dot.violet {
+    background: var(--c-violet);
+    box-shadow: 0 0 12px rgba(167, 139, 250, 0.7);
+  }
+  .md .title {
+    font-size: var(--step-3);
+  }
+  .lg .title {
+    font-size: var(--step-4);
+  }
+  .xl .title {
+    font-size: var(--step-5);
+    letter-spacing: -0.035em;
+    line-height: 1;
+  }
+  .muted {
+    display: block;
+    color: var(--c-ink-4);
+  }
+  .lede {
+    font-size: var(--step-1);
+    color: var(--c-ink-2);
+    max-width: 34em;
+  }
+  .sh :global(.title + .lede) {
+    margin-top: var(--space-1);
+  }
+</style>

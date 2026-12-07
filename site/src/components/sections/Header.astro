@@ -1,0 +1,67 @@
+---
+import { NAV, SITE } from '../../config';
+import BrandMark from '../ui/BrandMark.astro';
+import Button from '../ui/Button.astro';
+import Container from '../ui/Container.astro';
+---
+
+<header class="site-header">
+  <Container class="inner">
+    <a class="home" href={SITE.links.home} aria-label={`${SITE.name} home`}><BrandMark /></a>
+    <nav aria-label="Sections">
+      <ul>
+        {NAV.map((item) => <li><a href={item.href}>{item.label}</a></li>)}
+      </ul>
+    </nav>
+    <Button href={SITE.links.testflight} size="sm" class="cta">Join the TestFlight</Button>
+  </Container>
+</header>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(0, 0, 0, 0.62);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .site-header :global(.inner) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    height: 64px;
+  }
+  .home {
+    display: inline-flex;
+    text-decoration: none;
+    border-radius: var(--r-sm);
+  }
+  nav {
+    margin-left: auto;
+  }
+  ul {
+    display: flex;
+    gap: 28px;
+    list-style: none;
+    padding: 0;
+  }
+  nav a {
+    font-size: 15px;
+    color: var(--c-ink-2);
+    text-decoration: none;
+    transition: color 0.2s;
+  }
+  nav a:hover {
+    color: var(--c-ink);
+  }
+  @media (max-width: 860px) {
+    nav {
+      display: none;
+    }
+    .site-header :global(.cta) {
+      margin-left: auto;
+    }
+  }
+</style>

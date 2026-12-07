@@ -1,0 +1,70 @@
+---
+import { SITE } from '../../config';
+import BrandMark from '../ui/BrandMark.astro';
+import Container from '../ui/Container.astro';
+---
+
+<footer class="site-footer">
+  <Container class="inner">
+    <div class="top">
+      <BrandMark size={22} />
+      <ul class="links">
+        <li><a href={SITE.links.privacy}>Privacy</a></li>
+        <li><a href={SITE.links.herdr}>Herdr</a></li>
+        <li><a href={SITE.links.testflight}>TestFlight</a></li>
+      </ul>
+    </div>
+    <p class="disclaimer">
+      {SITE.name} is an unofficial companion app for <a href={SITE.links.herdr}>Herdr</a>, a separate terminal
+      workspace app. It is not made by, affiliated with, or endorsed by the Herdr project. Claude Code is a product
+      of Anthropic. {SITE.name} is in development and not available on the App Store.
+    </p>
+    <p class="fine">© {SITE.copyrightYear} {SITE.name} · This site sets no cookies and loads no trackers.</p>
+  </Container>
+</footer>
+
+<style>
+  .site-footer {
+    border-top: 1px solid var(--c-line);
+    padding: var(--space-7) 0 var(--space-8);
+  }
+  .site-footer :global(.inner) {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .links {
+    display: flex;
+    gap: var(--space-5);
+    list-style: none;
+    padding: 0;
+    font-size: 15px;
+  }
+  .links a {
+    color: var(--c-ink-2);
+    text-decoration: none;
+  }
+  .links a:hover {
+    color: var(--c-ink);
+  }
+  .disclaimer {
+    font-size: 14.5px;
+    color: var(--c-ink-3);
+    max-width: 52em;
+  }
+  .disclaimer a {
+    color: var(--c-ink);
+    text-underline-offset: 3px;
+    text-decoration-color: rgba(255, 255, 255, 0.35);
+  }
+  .fine {
+    font-size: 14px;
+    color: var(--c-ink-4);
+  }
+</style>

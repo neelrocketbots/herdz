@@ -1,0 +1,124 @@
+---
+/**
+ * iPhone frame. Screens are authored at the mockups' native 390×844 and scaled
+ * to fit, so screen components can use the mockup's real pixel sizes.
+ * The whole phone is one image to assistive tech; `label` describes it.
+ */
+interface Props {
+  label: string;
+  size?: 'md' | 'lg';
+  class?: string;
+}
+
+const { label, size = 'md', class: className } = Astro.props;
+---
+
+<figure class:list={['phone', size, className]} role="img" aria-label={label}>
+  <div class="screen" aria-hidden="true">
+    <div class="status-bar">
+      <span>9:41</span>
+      <span class="sb-icons">
+        <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1" /><rect x="5" y="5.5" width="3" height="6.5" rx="1" /><rect x="10" y="3" width="3" height="9" rx="1" /><rect x="15" y="0" width="3" height="12" rx="1" /></svg>
+        <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5 10.4 9a3.4 3.4 0 0 0-4.8 0L8 11.5Zm-4.2-4.3 1.3 1.3a4.1 4.1 0 0 1 5.8 0l1.3-1.3a6 6 0 0 0-8.4 0ZM1 4.4l1.3 1.3a8 8 0 0 1 11.4 0L15 4.4a9.9 9.9 0 0 0-14 0Z" /></svg>
+        <span class="battery"><i></i></span>
+      </span>
+    </div>
+    <slot />
+  </div>
+</figure>
+
+<style>
+  .phone {
+    --sw: 320;
+    --bezel: 11px;
+    position: relative;
+    flex-shrink: 0;
+    width: calc(var(--sw) * 1px + 2 * var(--bezel));
+    height: calc(var(--sw) * 844 / 390 * 1px + 2 * var(--bezel));
+    padding: var(--bezel);
+    border-radius: calc(var(--sw) * 0.142px + var(--bezel));
+    background: linear-gradient(145deg, #45484f, #141518 38%, #2a2c32 70%, #18191c);
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.14),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      inset 0 0 0 3px #0a0a0b,
+      0 50px 100px -20px rgba(0, 0, 0, 0.8),
+      0 30px 60px -30px rgba(0, 0, 0, 0.9);
+  }
+  .lg {
+    --sw: 340;
+  }
+  /* Dynamic Island */
+  .phone::after {
+    content: '';
+    position: absolute;
+    z-index: 10;
+    left: 50%;
+    top: calc(var(--bezel) + var(--sw) * 0.029px);
+    width: calc(var(--sw) * 0.31px);
+    height: calc(var(--sw) * 0.09px);
+    transform: translateX(-50%);
+    border-radius: var(--r-pill);
+    background: #000;
+  }
+  .screen {
+    position: relative;
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    transform: scale(calc(var(--sw) / 390));
+    transform-origin: top left;
+    border-radius: 55px;
+    background: #000;
+    color: var(--c-ink);
+    text-align: left;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
+  }
+  .status-bar {
+    position: absolute;
+    z-index: 9;
+    inset: 0 0 auto;
+    height: 54px;
+    padding: 19px 32px 0 46px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .sb-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    fill: #fff;
+  }
+  .battery {
+    position: relative;
+    width: 25px;
+    height: 12px;
+    border-radius: 4px;
+    border: 1.5px solid rgba(255, 255, 255, 0.5);
+  }
+  .battery i {
+    position: absolute;
+    inset: 1.5px 5px 1.5px 1.5px;
+    border-radius: 2px;
+    background: #fff;
+  }
+  @media (max-width: 560px) {
+    .phone {
+      --sw: 272;
+    }
+    .lg {
+      --sw: 284;
+    }
+  }
+  @media (max-width: 340px) {
+    .phone,
+    .lg {
+      --sw: 250;
+    }
+  }
+</style>

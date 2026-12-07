@@ -1,0 +1,83 @@
+/* Design tokens. Mirrors the app's Glass mockups: Liquid Glass on pitch black. */
+:root {
+  color-scheme: dark;
+
+  /* Colour */
+  --c-bg: #000;
+  --c-surface: #0b0c0f;
+  --c-ink: #f2f3f5;
+  --c-ink-2: #c3c7cd;
+  --c-ink-3: #a1a6ae;
+  --c-ink-4: #7d828b;
+  --c-line: rgba(255, 255, 255, 0.08);
+  --c-line-2: rgba(255, 255, 255, 0.14);
+
+  --c-amber: #f5a524;
+  --c-amber-hover: #ffb43f;
+  --c-amber-ink: #ffc266;
+  --c-amber-soft: #d9c6a2;
+  --c-on-amber: #1a1204;
+  --c-blue: #5aa2ff;
+  --c-blue-deep: #2f6bd8;
+  --c-blue-ink: #9cc8ff;
+  --c-green: #4be0a4;
+  --c-green-deep: #16a06a;
+  --c-green-ink: #7be3b6;
+  --c-red-ink: #fda4a4;
+  --c-violet: #a78bfa;
+  --c-violet-ink: #c4b0ff;
+  --c-grey: #6b7280;
+
+  --grad-needs: linear-gradient(160deg, #3a2a10, #1f1609);
+  --grad-blue: linear-gradient(140deg, #5aa2ff, #2f6bd8);
+  --grad-green: linear-gradient(140deg, #4be0a4, #16a06a);
+  --grad-violet: linear-gradient(140deg, #a78bfa, #6d4ad6);
+  --grad-amber: linear-gradient(140deg, #ffc266, #e08a0b);
+
+  /* Glass material */
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-bg-strong: rgba(255, 255, 255, 0.14);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.15);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --glass-shadow: var(--glass-highlight), 0 12px 32px rgba(0, 0, 0, 0.5);
+  --glass-blur: blur(22px) saturate(180%);
+  --mat-bg: rgba(24, 27, 34, 0.85);
+  --card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --step--1: 0.875rem;
+  --step-0: 1.0625rem;
+  --step-1: clamp(1.125rem, 1.05rem + 0.3vw, 1.3125rem);
+  --step-2: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+  --step-3: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem);
+  --step-4: clamp(2.125rem, 1.4rem + 2.9vw, 3.375rem);
+  --step-5: clamp(2.75rem, 1.6rem + 4.8vw, 5rem);
+  --tracking-tight: -0.03em;
+  --leading-tight: 1.04;
+  --leading-body: 1.55;
+
+  /* Space */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+  --space-section: clamp(4.5rem, 3rem + 7vw, 8.5rem);
+  --wrap: 1160px;
+  --gutter: clamp(1rem, 0.5rem + 2.5vw, 1.25rem);
+
+  /* Radius */
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-xl: 28px;
+  --r-pill: 999px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}

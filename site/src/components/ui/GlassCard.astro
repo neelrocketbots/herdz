@@ -1,0 +1,41 @@
+---
+interface Props {
+  as?: 'div' | 'article' | 'section' | 'li';
+  /** `card` = quiet site card; `glass` = Liquid Glass; `accent` = amber "needs you" panel. */
+  variant?: 'card' | 'glass' | 'accent';
+  padding?: 'md' | 'lg';
+  class?: string;
+}
+
+const { as: Tag = 'div', variant = 'card', padding = 'md', class: className } = Astro.props;
+---
+
+<Tag class:list={['gc', variant, padding, className]}><slot /></Tag>
+
+<style>
+  .gc {
+    position: relative;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--c-line);
+    background: var(--card-bg);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
+  .md {
+    padding: var(--space-5);
+  }
+  .lg {
+    padding: clamp(1.5rem, 1rem + 2vw, 2.5rem);
+    border-radius: var(--r-xl);
+  }
+  .glass {
+    background: rgba(255, 255, 255, 0.055);
+    border: var(--glass-border);
+    box-shadow: var(--glass-highlight);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+  .accent {
+    background: linear-gradient(160deg, rgba(58, 42, 16, 0.75), rgba(24, 17, 8, 0.75));
+    border-color: rgba(245, 165, 36, 0.24);
+  }
+</style>

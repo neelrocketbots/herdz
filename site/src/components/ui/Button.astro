@@ -1,0 +1,74 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+interface Props extends HTMLAttributes<'a'> {
+  href: string;
+  variant?: 'primary' | 'ghost';
+  size?: 'sm' | 'md' | 'lg';
+}
+
+const { href, variant = 'primary', size = 'md', class: className, ...rest } = Astro.props;
+---
+
+<a href={href} class:list={['btn', variant, size, className]} {...rest}><slot /></a>
+
+<style>
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    border-radius: var(--r-pill);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      transform 0.2s var(--ease-out),
+      background-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+  .sm {
+    min-height: 40px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+  .md {
+    min-height: 50px;
+    padding: 0 24px;
+    font-size: 16px;
+  }
+  .lg {
+    min-height: 56px;
+    padding: 0 30px;
+    font-size: 17px;
+  }
+  .primary {
+    background: var(--c-amber);
+    color: var(--c-on-amber);
+    box-shadow:
+      0 8px 30px rgba(245, 165, 36, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .primary:hover {
+    background: var(--c-amber-hover);
+    transform: translateY(-1px);
+    box-shadow:
+      0 12px 36px rgba(245, 165, 36, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .ghost {
+    color: var(--c-ink);
+    background: var(--glass-bg);
+    border: var(--glass-border);
+    box-shadow: var(--glass-highlight);
+  }
+  .ghost:hover {
+    background: var(--glass-bg-strong);
+  }
+  @media (max-width: 400px) {
+    .sm {
+      padding: 0 14px;
+      font-size: 14px;
+    }
+  }
+</style>
