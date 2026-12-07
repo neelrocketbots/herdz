@@ -6,14 +6,24 @@ struct Composer: View {
     var focused: FocusState<Bool>.Binding
     /// False while the link to the Mac is down: Send waits (the draft stays).
     var isOnline = true
+    static let bashPink = Color(red: 1, green: 0.42, blue: 0.71)
+    private var isBashMode: Bool { model.draft.hasPrefix("!") }
     var body: some View {
         VStack(spacing: 6) {
             if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange) }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
                     .lineLimit(1...6).padding(10).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+                    // `!` runs the rest as a shell command on the Mac (Claude Code's bash mode): pink, as in the terminal.
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18)
+                            .strokeBorder(Self.bashPink, lineWidth: 1.5)
+                            .opacity(isBashMode ? 1 : 0)
+                            .allowsHitTesting(false)
+                    }
+                    .animation(.easeOut(duration: 0.15), value: isBashMode)
                     .focused(focused)
-                    .accessibilityLabel("Message")
+                    .accessibilityLabel(isBashMode ? "Shell command" : "Message")
                     .accessibilityAction(named: "Hide keyboard") { focused.wrappedValue = false }
                     .disabled(model.isBlocked)
                 SendStopButton(model: model, isOnline: isOnline)
