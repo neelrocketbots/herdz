@@ -56,35 +56,31 @@ public struct AgentActions: Sendable {
         } catch { throw ActionError.from(error) }
     }
 
-    /// Re-checks that `currentPending()` is still `expectedToolUseID` and that the terminal is still
-    /// blocked on a permission prompt; otherwise throws `.promptChanged`. A nil `expectedToolUseID`
-    /// allows only `.no`, and only the blocked re-check applies.
+    /// Answers a permission prompt, but only the one the user saw.
     ///
-    /// The pending check runs first and `terminal.get` immediately before `terminal.keys` to keep the
-    /// window small. A race remains: hc has no atomic guard for keys, so the prompt can still change
-    /// between the get and the keys.
+    /// 1. `terminal.get`: the terminal must be blocked on a permission prompt. With an expected call, its
+    ///    `status_ms` and message must be exactly `expected.prompt` (the prompt the sheet showed).
+    /// 2. `currentPending(live)`: the caller re-reads its transcripts and names the call for that live
+    ///    prompt; it must be `expected.toolUseID`.
+    /// 3. `terminal.get` again, immediately before `terminal.keys`, with the same checks as 1.
+    ///
+    /// Anything else throws `.promptChanged` and types nothing. A nil `expected.toolUseID` allows only
+    /// `.no`, with only the blocked check. A race remains: hc has no atomic guard for keys, so the prompt
+    /// can still change between the last get and the keys.
     public func approve(
         terminal: String,
         decision: ApprovalDecision,
-        expectedToolUseID: String?,
-        currentPending: @Sendable () async throws -> String?
+        expected: ApprovalExpectation,
+        currentPending: @Sendable (PromptStamp) async throws -> String?
     ) async throws {
-        if expectedToolUseID == nil, decision != .no { throw ActionError.promptChanged }
-        if let expectedToolUseID {
+        if expected.toolUseID == nil, decision != .no { throw ActionError.promptChanged }
+        let live = try await blockedPrompt(terminal: terminal, expected: expected)
+        if let id = expected.toolUseID {
             let pending: String?
-            do { pending = try await currentPending() } catch { throw ActionError.from(error) }
-            guard pending == expectedToolUseID else { throw ActionError.promptChanged }
+            do { pending = try await currentPending(live) } catch { throw ActionError.from(error) }
+            guard pending == id else { throw ActionError.promptChanged }
+            _ = try await blockedPrompt(terminal: terminal, expected: expected)
         }
-        let state: String?
-        let kind: String?
-        do {
-            let t = try await client.call("terminal.get", ["terminal": .string(terminal)])
-            state = t["status"]?["state"]?.stringValue
-            kind = t["status"]?["kind"]?.stringValue
-        } catch { throw ActionError.from(error) }
-        guard state == "blocked" else { throw ActionError.promptChanged }
-        // Older hc may not send `kind`; when present it must be a permission prompt.
-        if let kind, kind != "permission" { throw ActionError.promptChanged }
         do {
             _ = try await client.call("terminal.keys", [
                 "terminal": .string(terminal),
@@ -92,4 +88,44 @@ public struct AgentActions: Sendable {
             ])
         } catch { throw ActionError.from(error) }
     }
+
+    /// The live prompt from `terminal.get`; throws `.promptChanged` unless it is a permission prompt and,
+    /// with an expected call, exactly the expected one.
+    private func blockedPrompt(terminal: String, expected: ApprovalExpectation) async throws -> PromptStamp {
+        let t: JSONValue
+        do { t = try await client.call("terminal.get", ["terminal": .string(terminal)]) } catch { throw ActionError.from(error) }
+        guard t["status"]?["state"]?.stringValue == "blocked" else { throw ActionError.promptChanged }
+        // Older hc may not send `kind`; when present it must be a permission prompt.
+        if let kind = t["status"]?["kind"]?.stringValue, kind != "permission" { throw ActionError.promptChanged }
+        let live = PromptStamp(terminal: t)
+        if expected.toolUseID != nil, live != expected.prompt { throw ActionError.promptChanged }
+        return live
+    }
+}
+
+/// Which blocked prompt this is: the terminal's `status_ms` and status message. A new prompt changes
+/// `status_ms` (and usually the message), so an answer can be bound to the prompt the user saw.
+public struct PromptStamp: Equatable, Sendable {
+    public var statusMs: UInt64?
+    public var msg: String?
+    public init(statusMs: UInt64?, msg: String?) { self.statusMs = statusMs; self.msg = msg }
+
+    /// From a `terminal.get` result.
+    public init(terminal t: JSONValue) {
+        statusMs = t["status_ms"]?.int64Value.flatMap { $0 >= 0 ? UInt64($0) : nil }
+        msg = t["status"]?["msg"]?.stringValue
+    }
+
+    /// The prompt of a blocked terminal; nil while it isn't blocked.
+    public init?(blocked terminal: Terminal?) {
+        guard let terminal, terminal.status?.phase == .blocked else { return nil }
+        self.init(statusMs: terminal.statusMs, msg: terminal.status?.msg)
+    }
+}
+
+/// What an answer is for: the call the sheet named, and the prompt it was shown for.
+public struct ApprovalExpectation: Equatable, Sendable {
+    public var toolUseID: String?
+    public var prompt: PromptStamp?
+    public init(toolUseID: String?, prompt: PromptStamp?) { self.toolUseID = toolUseID; self.prompt = prompt }
 }

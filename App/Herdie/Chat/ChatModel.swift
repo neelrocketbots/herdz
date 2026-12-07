@@ -7,13 +7,19 @@ struct ChatDeps: Sendable {
     var source: any TranscriptSource
     var send: @Sendable (String, String) async throws -> Void
     var stop: @Sendable (String) async throws -> String
-    var approve: @Sendable (String, ApprovalDecision, String?, @Sendable () async throws -> String?) async throws -> Void
+    /// Terminal, decision, what the sheet showed, and the re-check: given the live prompt from `terminal.get`,
+    /// the call it is for now (see `AgentActions.approve`).
+    var approve: @Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void
     /// Sets Herdr's shared `herdr.seen` to the terminal's turn (best effort).
     var markSeen: @Sendable (Terminal) async throws -> Void = { _ in }
     /// Saved transcripts, so a reopened chat shows at once. Nil: no cache.
     var cache: TranscriptCache? = nil
     /// File preview access; nil where previews aren't available.
     var files: FilePreviewDeps? = nil
+    /// `machine.exec` for the status strip (branch, PR) and the subagent listing; nil: neither is shown.
+    var runner: (any CommandRunner)? = nil
+    /// The terminal's visible screen (`terminal.read`), for the Terminal footer sheet; nil: no footer.
+    var screen: (@Sendable (String) async throws -> String)? = nil
 }
 
 @MainActor @Observable
@@ -63,7 +69,16 @@ final class ChatModel {
     /// The terminal as this screen sees it. Stored and replaced only when it changes, so views reading
     /// `isBlocked`, `isWorking`, `title` or `previewCwd` don't re-render on every Herdr event (they never read the store).
     private(set) var agent: ChatAgentState
+    /// The blocked terminal's `status_ms` and message, for `pendingApproval`. Kept like `agent` (replaced only
+    /// when it changes), so views asking for the pending call don't re-render on every Herdr event.
+    /// It can lag the Mac: an answer is bound to it, and `AgentActions` refuses if the live prompt differs.
+    private(set) var blockedPrompt: PromptStamp?
     var draft = ""
+    /// Model and context use from the newest assistant record.
+    private(set) var usage: ModelUsage?
+    /// Branch and PR of the session's folder; nil until known, or when it isn't a git repository.
+    private(set) var repo: RepoStatus?
+    private(set) var subagents = SubagentSnapshot.empty
 
     @ObservationIgnored private let store: HerdrStore
     @ObservationIgnored private let deps: ChatDeps
@@ -81,14 +96,26 @@ final class ChatModel {
     /// Overlapping `run` calls (a quick pop and re-push) each count: one ending must not stop the other.
     /// Internal (read-only) for tests.
     @ObservationIgnored private(set) var activeRuns = 0
+    @ObservationIgnored private lazy var tracker: SubagentTracker? = deps.runner.map { SubagentTracker(source: deps.source, runner: $0) }
+    /// The status read in flight; `statusAgain` asks for one more when it ends.
+    @ObservationIgnored private var statusTask: Task<Void, Never>?
+    @ObservationIgnored private var statusAgain = false
+    /// The turn the branch and PR were read at: they are read again once per turn.
+    @ObservationIgnored private var repoTurn: UInt64?
+    @ObservationIgnored private var repoCwd: String?
+    @ObservationIgnored private var subagentsRefreshedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var subagentChats: [String: SubagentChatModel] = [:]
 
     /// A poll re-locates the session at least this often (the file moves on /clear).
     static let relocateInterval: Duration = .seconds(10)
+    /// Subagents are listed at most this often while something runs (and at once on a turn or status change).
+    static let subagentInterval: Duration = .seconds(5)
 
     init(terminalID: String, store: HerdrStore, deps: ChatDeps) {
         self.terminalID = terminalID; self.store = store; self.deps = deps
         reader = TranscriptReader(source: deps.source)
         agent = ChatAgentState(store.terminal(terminalID))
+        blockedPrompt = PromptStamp(blocked: store.terminal(terminalID))
         if let runner = deps.files?.runner {
             pastedImages = PastedImageLoader { [weak self] uuid in
                 // The current session's file: messages of an earlier session (before /clear) aren't in it, and show as unreadable.
@@ -108,13 +135,117 @@ final class ChatModel {
     /// The space this agent sits in, for the chat header's link.
     var spaceID: String? { terminal.flatMap { store.layout.location(of: $0)?.spaceID } }
     /// The tool call the blocked agent is asking about, if it is in the transcript.
-    var awaitingToolID: String? { isBlocked ? transcript.pendingToolUse?.id : nil }
+    /// Only a call the approval target names as the main agent's. With no target, the main agent's single open
+    /// call counts only when no unfinished subagent could be the one asking.
+    var awaitingToolID: String? {
+        guard isBlocked else { return nil }
+        if let target = pendingApproval { return target.source == .main ? target.call.id : nil }
+        return subagents.agents.contains { $0.phase != .done } ? nil : transcript.pendingToolUse?.id
+    }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
+
+    var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
+
+    /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
+    var pendingApproval: ApprovalTarget? { approvalTarget(for: isBlocked ? blockedPrompt : nil) }
+
+    /// The call `prompt` is for. Named only when it is the one open call across the main transcript and every
+    /// unfinished subagent, all read at or after the block began (`.unfinished` refreshes while blocked, and
+    /// the re-check, which passes the live prompt from `terminal.get`).
+    private func approvalTarget(for prompt: PromptStamp?) -> ApprovalTarget? {
+        ApprovalTarget.resolve(main: transcript, subagents: subagents.agents,
+                               blockedSinceMs: prompt?.statusMs,
+                               listedAtSec: subagents.now > 0 ? Int(subagents.now) : nil,
+                               statusMsg: prompt?.msg)
+    }
+
+    /// The subagent's own chat, read-only; one per subagent while this session lasts. Nil before the session is known.
+    func subagentChatModel(for id: String) -> SubagentChatModel? {
+        if let existing = subagentChats[id] { return existing }
+        guard let session else { return nil }
+        let path = SubagentPaths.transcript(directory: SubagentPaths.directory(transcriptPath: session.transcriptPath), id: id)
+        let ref = SessionRef(configDir: session.configDir, sessionID: id, cwd: session.cwd, transcriptPath: path, updatedAt: nil)
+        let chat = SubagentChatModel(agentID: id, session: ref, source: deps.source, state: { [weak self] in
+            self?.subagents.agent(id: id)
+        }, awaiting: { [weak self] in
+            guard let target = self?.pendingApproval, case .subagent(let asker, _) = target.source, asker == id else { return nil }
+            return target.call.id
+        })
+        subagentChats[id] = chat
+        return chat
+    }
+
+    /// Lists the session's subagents and reads the unfinished ones (`tails`). Quiet on failure: the cards just stay as they were.
+    func refreshSubagents(tails: SubagentTracker.Tails = .running) async {
+        _ = try? await readSubagents(tails: tails)
+    }
+
+    /// `refreshSubagents`, but a failed read throws (the approval re-check must not trust an old snapshot).
+    private func readSubagents(tails: SubagentTracker.Tails) async throws {
+        guard let tracker, let session else { throw ActionError.promptChanged }
+        let linked = Set(transcript.items.compactMap { item -> String? in
+            guard case .tool(let call) = item, Transcript.subagentTools.contains(call.name), let text = call.result?.text else { return nil }
+            return SubagentPaths.agentID(inResult: text)
+        })
+        subagentsRefreshedAt = .now
+        let snapshot = try await tracker.refresh(session: session, linkedIDs: linked, tails: tails)
+        guard session == self.session else { throw ActionError.promptChanged }
+        if snapshot != subagents { subagents = snapshot }
+        // A subagent's call may be the prompt the sheet is waiting for.
+        updatePromptRead()
+    }
+
+    /// Branch and PR, read once per turn (and when the session's folder changes). Quiet on failure.
+    func refreshRepo() async {
+        guard let runner = deps.runner, let cwd = session?.cwd else { return }
+        let turn = terminal?.turn
+        guard turn != repoTurn || cwd != repoCwd else { return }
+        repoTurn = turn
+        repoCwd = cwd
+        let status: RepoStatus?
+        do {
+            status = try await RepoStatusProbe.fetch(cwd: cwd, runner: runner)
+        } catch {
+            // A failed read says nothing about the branch: keep what is shown and retry on the next refresh.
+            if cwd == repoCwd { repoTurn = nil }
+            return
+        }
+        // The folder changed during the read: that read's answer is for the old one.
+        guard cwd == repoCwd else { return }
+        if status != repo { repo = status }
+    }
+
+    /// Subagents and repo after a transcript refresh, at the pace `run` allows.
+    private func refreshStatus(force: Bool) async {
+        // While the sheet waits for the request, as often as the transcript: the prompt may be a subagent's,
+        // and only a listing taken after the block began can name any call.
+        let interval = isReadingPrompt ? PromptRead.retryInterval : Self.subagentInterval
+        let due = subagentsRefreshedAt.map { ContinuousClock.now - $0 >= interval } ?? true
+        if force || (due && (isWorking || isReadingPrompt || subagents.runningCount > 0)) {
+            await refreshSubagents(tails: isBlocked ? .unfinished : .running)
+        }
+        await refreshRepo()
+    }
+
+    var canReadFooter: Bool { deps.screen != nil }
+
+    /// The Terminal footer's lines; nil when the screen can't be read here.
+    func readFooter() async -> [String]? {
+        guard let screen = deps.screen else { return nil }
+        guard let text = try? await screen(terminalID) else { return nil }
+        return TerminalFooter.lines(text)
+    }
 
     /// Takes the store's current view of the terminal, if it changed.
     func syncAgent() {
         let now = ChatAgentState(store.terminal(terminalID))
         if now != agent { agent = now }
+        syncBlockedPrompt()
+    }
+
+    private func syncBlockedPrompt() {
+        let prompt = PromptStamp(blocked: terminal)
+        if prompt != blockedPrompt { blockedPrompt = prompt }
     }
 
     /// A preview for a file mentioned in this chat: relative paths start at the session's cwd (or, with no
@@ -160,15 +291,17 @@ final class ChatModel {
     /// Whether the approve sheet is still waiting for the request. `now` is for tests.
     func updatePromptRead(now: ContinuousClock.Instant = .now) {
         if isBlocked { blockedSince = blockedSince ?? now } else { blockedSince = nil }
-        let reading = PromptRead.isReading(blockedFor: blockedSince.map { now - $0 }, hasPending: transcript.pendingToolUse != nil)
+        let reading = PromptRead.isReading(blockedFor: blockedSince.map { now - $0 }, hasPending: pendingApproval != nil)
         if reading != isReadingPrompt { isReadingPrompt = reading }
     }
 
     func clearAnswerNote() { answerNote = nil }
 
-    private func reload() async {
+    /// True when the session's transcript was read and published.
+    @discardableResult
+    private func reload() async -> Bool {
         // No terminal or foreground process yet (still connecting): stay in the current phase, loading on a first open.
-        guard let pid = terminal?.foreground?.pid else { return }
+        guard let pid = terminal?.foreground?.pid else { return false }
         do {
             // Re-locate when the process or turn changed, or every `relocateInterval`: the session file can move (/clear).
             let turn = terminal?.turn
@@ -186,12 +319,15 @@ final class ChatModel {
                     reader = TranscriptReader(source: deps.source)
                     transcript = Transcript()
                     hasEarlier = false
+                    usage = nil
+                    subagents = .empty
+                    subagentChats = [:]
                 }
             }
             lastPid = pid
             guard let session else {
                 if transcript.items.isEmpty { phase = .noSession }
-                return
+                return false
             }
             let reader = reader
             // First open of this session: show the cached copy while the network catches up.
@@ -199,29 +335,36 @@ final class ChatModel {
                let snapshot = await cache.load(sessionID: session.sessionID, transcriptPath: session.transcriptPath),
                let restored = await reader.restore(snapshot, session: session) {
                 let earlier = await reader.hasEarlier
+                let restoredUsage = await reader.usage
                 if reader === self.reader {
                     // Published together (no await between): a view update must not see the items with the old phase.
                     transcript = restored
                     hasEarlier = earlier
+                    usage = restoredUsage
                     phase = .loaded
                 }
             }
             let refreshed = try await reader.refresh(session: session)
             let earlier = await reader.hasEarlier
+            let newUsage = await reader.usage
             // A pid change may have replaced the reader during the await: drop the stale result.
-            guard reader === self.reader else { return }
+            guard reader === self.reader else { return false }
             // Published together, with no await in between: a frame must not show the new user record
             // next to its still-pending "Sending…" bubble, or the items with the loading phase.
             transcript = refreshed
             hasEarlier = earlier
+            if newUsage != usage { usage = newUsage }
             phase = .loaded
             resolvePending()
             error = nil
             await startBackfillIfNeeded()
+            return true
         } catch is CancellationError {
+            return false
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't read this conversation."
             if phase == .loading { phase = .loaded }
+            return false
         }
     }
 
@@ -366,11 +509,12 @@ final class ChatModel {
         isAnswering = true
         approveError = nil
         defer { isAnswering = false }
-        let expected = transcript.pendingToolUse?.id
+        // Bound to the prompt the sheet showed: the keys go only if the Mac still shows exactly it.
+        let expected = ApprovalExpectation(toolUseID: pendingApproval?.call.id, prompt: isBlocked ? blockedPrompt : nil)
         do {
-            try await deps.approve(terminalID, decision, expected) { [weak self] in
-                await self?.refresh()
-                return await self?.transcript.pendingToolUse?.id
+            try await deps.approve(terminalID, decision, expected) { [weak self] live in
+                guard let self else { throw CancellationError() }
+                return try await self.recheckPending(live: live)
             }
             blockedSince = nil
             answerNote = (UUID(), decision == .yes ? "Allowed · waiting for Claude" : "Denied")
@@ -385,6 +529,19 @@ final class ChatModel {
             approveError = (error as? ActionError)?.message ?? "Couldn't answer the prompt."
             return false
         }
+    }
+
+    /// The approval's re-check, just before keys are typed: both transcripts again (the main one, and every
+    /// unfinished subagent's), then the call that `live` (the prompt `terminal.get` just returned, not the
+    /// store's possibly lagging copy) is for. A read that fails throws instead of answering from what was
+    /// read before, so no keys are typed on a stale view.
+    private func recheckPending(live: PromptStamp) async throws -> String? {
+        syncAgent()
+        let read = await reload()
+        updatePromptRead()
+        guard read else { throw ActionError.promptChanged }
+        try await readSubagents(tails: .unfinished)
+        return approvalTarget(for: live)?.call.id
     }
 
     /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.
@@ -404,12 +561,16 @@ final class ChatModel {
         await refresh()
         onFirstRefresh()
         await markSeen()
+        await refreshStatus(force: true)
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.followChanges() }
             group.addTask { await self.poll() }
         }
         // Leave before waiting, so the cancelled backfill can't see this run as active and start another.
         activeRuns -= 1
+        statusTask?.cancel()
+        statusTask = nil
+        statusAgain = false
         let filling = backfillTask
         filling?.cancel()
         await filling?.value
@@ -439,13 +600,39 @@ final class ChatModel {
     /// While working (or reading a prompt) the transcript grows without Herdr events: poll for it.
     static let pollInterval: Duration = .milliseconds(1500)
 
+    private struct Watched: Equatable, Sendable {
+        var agent: ChatAgentState
+        var prompt: PromptStamp?
+    }
+
     /// Herdr's events drive refreshes: a new turn, status or process reads the transcript at once.
     private func followChanges() async {
-        for await state in store.watch(terminalID, { ChatAgentState($0) }) {
+        // The blocked prompt too: a new prompt can replace the last without a state change.
+        for await watched in store.watch(terminalID, { Watched(agent: ChatAgentState($0), prompt: PromptStamp(blocked: $0)) }) {
+            let state = watched.agent
             let old = agent
             if state != agent { agent = state }
-            if state.needsRefresh(since: old) { await refresh() }
+            let newPrompt = watched.prompt != blockedPrompt
+            if newPrompt { blockedPrompt = watched.prompt }
+            if state.needsRefresh(since: old) || (newPrompt && watched.prompt != nil) {
+                await refresh()
+                requestStatusRefresh()
+            }
             if state != old { await markSeen() }
+        }
+    }
+
+    /// The forced status read (repo with `gh`, subagent tails) runs on its own task so event handling isn't
+    /// held up by it. One in flight; requests that arrive meanwhile coalesce into one more read after it.
+    private func requestStatusRefresh() {
+        guard statusTask == nil else { statusAgain = true; return }
+        statusTask = Task { [weak self] in
+            repeat {
+                guard let self else { return }
+                statusAgain = false
+                await refreshStatus(force: true)
+            } while self?.statusAgain == true && !Task.isCancelled
+            if !Task.isCancelled { self?.statusTask = nil }
         }
     }
 
@@ -458,6 +645,8 @@ final class ChatModel {
             let due = isWorking || isReadingPrompt || wasWorking
             wasWorking = isWorking
             if due { await refresh() }
+            // Subagents can run on while the main agent is idle; the repo is re-read once per turn.
+            await refreshStatus(force: false)
             // Ten seconds on, a prompt still unread is given up even without a refresh.
             updatePromptRead()
         }

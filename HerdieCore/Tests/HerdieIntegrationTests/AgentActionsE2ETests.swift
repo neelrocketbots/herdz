@@ -90,7 +90,10 @@ extension LocalHCTests {
         #expect(call.name == "Write")
 
         // Approve with the re-check, then the transcript shows its result.
-        try await actions.approve(terminal: terminal, decision: .yes, expectedToolUseID: call.id) {
+        // Bound to the prompt as it is now (what a sheet would have shown).
+        let shown = PromptStamp(terminal: try await client.call("terminal.get", ["terminal": .string(terminal)]))
+        try await actions.approve(terminal: terminal, decision: .yes,
+                                  expected: ApprovalExpectation(toolUseID: call.id, prompt: shown)) { _ in
             try await transcript().pendingToolUse?.id
         }
         var result: ToolResult?
