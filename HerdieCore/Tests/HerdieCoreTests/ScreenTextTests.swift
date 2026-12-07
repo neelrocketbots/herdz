@@ -30,6 +30,30 @@ struct ScreenTextTests {
         #expect(ScreenText.stripANSI("abc\u{1B}]0;never ends") == "abc")
     }
 
+    @Test func escapesWithIntermediatesAreSkippedWhole() {
+        #expect(ScreenText.stripANSI("a\u{1B} Fb") == "ab")          // S7C1T
+        #expect(ScreenText.stripANSI("a\u{1B}#8b") == "ab")          // DECALN
+        #expect(ScreenText.stripANSI("a\u{1B}%Gb") == "ab")          // UTF-8 select
+        #expect(ScreenText.stripANSI("a\u{1B}$)Bb") == "ab")         // two intermediates
+    }
+
+    @Test func eightBitStringsAreSkipped() {
+        #expect(ScreenText.stripANSI("\u{9D}0;title\u{07}x") == "x")     // 8-bit OSC
+        #expect(ScreenText.stripANSI("\u{90}1$r0m\u{9C}x") == "x")       // 8-bit DCS
+        #expect(ScreenText.stripANSI("\u{9F}app\u{1B}\\x") == "x")       // 8-bit APC
+    }
+
+    @Test func brokenSequencesDoNotSwallowLaterText() {
+        // A CSI ends at a byte that can't be in one; that byte is kept.
+        #expect(ScreenText.stripANSI("a\u{1B}[3\nnext line") == "a\nnext line")
+        #expect(ScreenText.stripANSI("a\u{1B}[3\u{1B}[0mb") == "ab")
+        // A string never spans a line, and a new ESC (other than ST) starts a new sequence.
+        #expect(ScreenText.stripANSI("\u{1B}]0;title\nprompt %") == "\nprompt %")
+        #expect(ScreenText.stripANSI("\u{1B}]0;title\u{1B}[1mbold") == "bold")
+        // CAN and SUB cancel a sequence.
+        #expect(ScreenText.stripANSI("a\u{1B}[3\u{18}b") == "ab")
+    }
+
     @Test func unicodeIsUntouched() {
         let s = "❯ héllo 🐑 ──── ⏵⏵ auto mode"
         #expect(ScreenText.stripANSI(s) == s)

@@ -5,8 +5,10 @@ public enum ScreenText {
     /// Lines shown on a pane card.
     public static let previewLineCount = 8
 
-    /// Removes CSI, OSC, DCS/SOS/PM/APC strings, two- and three-byte escapes, and C0/C1 controls.
+    /// Removes CSI, OSC, DCS/SOS/PM/APC strings (7- and 8-bit), escapes with intermediates, and C0/C1 controls.
     /// Keeps `\n` and `\t`; `\r\n` and a lone `\r` become `\n`. An unterminated sequence at the end is dropped.
+    /// A broken sequence never eats later text: a CSI ends at the first byte that can't be in one (kept, unless
+    /// CAN/SUB), and a string ends at a line break or at an ESC that starts something other than ST.
     public static func stripANSI(_ text: String) -> String {
         let s = Array(text.unicodeScalars)
         var out = String.UnicodeScalarView()
@@ -18,6 +20,8 @@ public enum ScreenText {
                 i = skipEscape(s, from: i + 1)
             case 0x9B:
                 i = skipCSI(s, from: i + 1)
+            case 0x90, 0x98, 0x9D, 0x9E, 0x9F:
+                i = skipString(s, from: i + 1)
             case 0x0D:
                 out.append("\n")
                 i += (i + 1 < s.count && s[i + 1].value == 0x0A) ? 2 : 1
@@ -62,18 +66,24 @@ public enum ScreenText {
         switch s[i] {
         case "[": return skipCSI(s, from: i + 1)
         case "]", "P", "X", "^", "_": return skipString(s, from: i + 1)
-        case "(", ")", "*", "+", "-", ".", "/", "#", "%": return min(i + 2, s.count)
-        default: return i + 1
+        default:
+            // Intermediates (0x20–0x2F), then one final byte.
+            var j = i
+            while j < s.count, (0x20...0x2F).contains(s[j].value) { j += 1 }
+            return min(j + 1, s.count)
         }
     }
 
-    /// Parameters and intermediates up to and including the final byte (0x40–0x7E).
+    /// Parameters and intermediates (0x20–0x3F) up to and including the final byte (0x40–0x7E).
+    /// Any other byte ends it unfinished: CAN/SUB are dropped with it, anything else is handled as normal text.
     private static func skipCSI(_ s: [Unicode.Scalar], from start: Int) -> Int {
         var i = start
         while i < s.count {
             let v = s[i].value
+            if (0x40...0x7E).contains(v) { return i + 1 }
+            if v == 0x18 || v == 0x1A { return i + 1 }
+            if !(0x20...0x3F).contains(v) { return i }
             i += 1
-            if (0x40...0x7E).contains(v) { return i }
         }
         return i
     }
@@ -84,7 +94,12 @@ public enum ScreenText {
         while i < s.count {
             let v = s[i].value
             if v == 0x07 || v == 0x9C { return i + 1 }
-            if v == 0x1B, i + 1 < s.count, s[i + 1] == "\\" { return i + 2 }
+            if v == 0x1B {
+                // ST ends it; any other ESC starts a new sequence.
+                return (i + 1 < s.count && s[i + 1] == "\\") ? i + 2 : i
+            }
+            if v == 0x0A || v == 0x0D { return i }
+            if v == 0x18 || v == 0x1A { return i + 1 }
             i += 1
         }
         return i
