@@ -4,7 +4,8 @@ import Testing
 @testable import HerdleSSH
 @testable import HerdleCore
 
-/// HERDLE_SSH_SPIKE=1 runs against localhost:22 (Remote Login on).
+/// HERDLE_SSH_SPIKE=1 runs against HERDLE_SSH_HOST:22 (default 127.0.0.1; Remote Login on).
+/// The installed line is Tailscale-only (from=…), so use the Mac's Tailscale address.
 /// First run writes a key to HERDLE_SSH_KEY_FILE and fails with the line to add to ~/.ssh/authorized_keys.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["HERDLE_SSH_SPIKE"] == "1"))
 struct SSHSpikeTests {
@@ -17,11 +18,11 @@ struct SSHSpikeTests {
         } else {
             key = SecureEnclave.isAvailable ? .secureEnclave(try SecureEnclave.P256.Signing.PrivateKey()) : .p256(P256.Signing.PrivateKey())
             FileManager.default.createFile(atPath: keyFile, contents: key.storageData, attributes: [.posixPermissions: 0o600])
-            Issue.record("Add to ~/.ssh/authorized_keys, then rerun:\n\(key.openSSHPublicKey)")
+            Issue.record("Add to ~/.ssh/authorized_keys, then rerun:\n\(KeyInstaller.authorizedKeysLine(for: key.openSSHPublicKey))")
             return
         }
         let opener = try await SSHHCOpener.connect(
-            target: SSHTarget(host: "127.0.0.1", username: NSUserName()),
+            target: SSHTarget(host: env["HERDLE_SSH_HOST"] ?? "127.0.0.1", username: NSUserName()),
             auth: key.authenticationMethod(username: NSUserName()),
             pinnedHostKey: nil,
             onHostKey: { print("host key:", HostKeyFingerprint.sha256(openSSH: $0)) }

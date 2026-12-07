@@ -3,11 +3,21 @@ import Foundation
 import HerdleCore
 
 public enum KeyInstaller {
-    /// Idempotent: creates ~/.ssh and authorized_keys if needed, appends the key once.
+    /// Tailscale's address ranges (CGNAT IPv4 and the tailnet IPv6 prefix).
+    public static let tailscaleSources = "100.64.0.0/10,fd7a:115c:a1e0::/48"
+
+    /// The authorized_keys line: the key only works from Tailscale addresses.
+    public static func authorizedKeysLine(for publicKey: String) -> String {
+        #"from="\#(tailscaleSources)" \#(publicKey)"#
+    }
+
+    /// Idempotent: creates ~/.ssh and authorized_keys if needed, appends the line once.
     /// Also shown to the user as the copy-and-run alternative.
+    /// The line sits in single quotes, so its double quotes reach the file as-is.
     public static func command(for publicKey: String) -> String {
-        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
-            + " && (grep -qxF '\(publicKey)' ~/.ssh/authorized_keys || echo '\(publicKey)' >> ~/.ssh/authorized_keys)"
+        let line = authorizedKeysLine(for: publicKey)
+        return "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+            + " && (grep -qxF '\(line)' ~/.ssh/authorized_keys || echo '\(line)' >> ~/.ssh/authorized_keys)"
     }
 
     /// Logs in once with the Mac password (never stored) and installs the key.
