@@ -108,6 +108,11 @@ final class ChatModel {
     /// It can lag the Mac: an answer is bound to it, and `AgentActions` refuses if the live prompt differs.
     private(set) var blockedPrompt: PromptStamp?
     var draft = ""
+    /// Claude Code's ghost-text suggestion for the next prompt. Shown as the placeholder; only an explicit
+    /// send with an empty draft (or the insert button) uses it.
+    private(set) var suggestion: String?
+    var visibleSuggestion: String? { draft.isEmpty && attachments.isEmpty && !isBlocked && !isWorking && dialog == nil ? suggestion : nil }
+    @ObservationIgnored private var suggestionTask: Task<Void, Never>?
     /// Pictures waiting to go with the next send (at most `ImageUploadPolicy.maxImages`).
     private(set) var attachments: [ComposerAttachment] = []
     /// Built-ins at once; the Mac's own commands once `loadCommands` has read them.
@@ -317,7 +322,16 @@ final class ChatModel {
 
     private func setAgent(_ new: ChatAgentState) {
         guard new != agent else { return }
+        let old = agent
         agent = new
+        if new.isWorking || new.isBlocked {
+            suggestionTask?.cancel()
+            suggestion = nil
+        } else if old.isWorking {
+            // The turn ended: Claude Code may show a suggestion a moment later.
+            suggestionTask?.cancel()
+            suggestionTask = Task { [weak self] in await self?.lookForSuggestion() }
+        }
         // Idle: Claude Code sent the queue at the turn's end, so nothing of ours is queued any more.
         if !new.isWorking, !new.isBlocked, pending.contains(where: \.queued) {
             for i in pending.indices { pending[i].queued = false }
@@ -325,6 +339,31 @@ final class ChatModel {
         // A prompt is up, or a turn started: no dialog is open. Not a turn right after a `/` from here:
         // the dialog may be up whatever the status says, so only a read clears it then.
         if new.isBlocked || (new.isWorking && !recentSlash), dialog != nil { dialog = nil }
+    }
+
+    // MARK: Prompt suggestion
+
+    /// Reads the Mac's input box at `PromptSuggestion.reads` (three reads, then nothing) and keeps what looks like
+    /// Claude Code's suggestion. Skips when something else is going on or in the composer.
+    func lookForSuggestion() async {
+        guard let c = deps.composer, deps.screen != nil, draft.isEmpty, attachments.isEmpty, dialog == nil,
+              !isWorking, !isBlocked, !isQueueActionBusy, !pending.contains(where: \.queued) else { return }
+        var inputs: [String?] = []
+        for delay in PromptSuggestion.reads {
+            do { try await c.pause(delay) } catch { return }
+            if Task.isCancelled || isWorking || isBlocked || !draft.isEmpty { return }
+            guard let text = await readScreen() else { inputs.append(nil); continue }
+            inputs.append(ClaudeScreen.parse(text).input)
+        }
+        guard !Task.isCancelled, !isWorking, !isBlocked, draft.isEmpty, attachments.isEmpty else { return }
+        suggestion = PromptSuggestion.pick(inputs)
+    }
+
+    /// Puts the suggestion in the draft to edit.
+    func useSuggestion() {
+        draft = suggestion ?? draft
+        suggestion = nil
+        focusTick += 1
     }
 
     // MARK: Dialogs
@@ -667,8 +706,11 @@ final class ChatModel {
     func send() async {
         // Not while Edit or Send now works the Mac's input: hc would wait on (or merge into) what is there.
         guard !isGating, !isQueueActionBusy else { return }
-        // 1. Text: the trimmed draft. (Task 8: an empty draft sends the visible suggestion here.)
-        func resolve() -> String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+        // 1. Text: the trimmed draft; an empty one sends the visible suggestion.
+        func resolve() -> String {
+            let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            return typed.isEmpty && attachments.isEmpty ? (visibleSuggestion ?? "") : typed
+        }
         // 2. Something to send.
         guard !resolve().isEmpty || !attachments.isEmpty else { return }
         // 3. Gate.
@@ -680,6 +722,8 @@ final class ChatModel {
         let files = attachments
         draft = ""
         attachments = []
+        suggestion = nil
+        suggestionTask?.cancel()
         await deliver(text: text, files: files, mayQueue: true)
     }
 

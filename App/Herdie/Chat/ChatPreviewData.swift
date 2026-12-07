@@ -120,7 +120,7 @@ enum PreviewQueuedScreen {
 @MainActor
 enum ChatPreviewData {
     static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
-                      dialog: Bool = false, queued: Bool = false) -> ChatModel {
+                      dialog: Bool = false, queued: Bool = false, suggestion: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
@@ -150,7 +150,18 @@ enum ChatPreviewData {
             deps.screen = { _ in PreviewQueuedScreen.screen }
             deps.composer = ComposerDeps(keys: { _, _ in }, status: { _ in LiveStatus(state: "working", statusMs: 1) })
         }
+        if suggestion {
+            // Empty first, then the ghost text, as the Mac shows it after a turn.
+            let reads = Mutex(0)
+            deps.screen = { _ in
+                let n = reads.withLock { $0 += 1; return $0 }
+                return n == 1 ? PreviewDialogScreen.input : PreviewDialogScreen.input.replacingOccurrences(of: "❯\u{a0}", with: "❯\u{a0}run the tests again")
+            }
+            deps.composer = ComposerDeps(keys: { _, _ in }, pause: { _ in })
+        }
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
+        // Seeded through the real read (ruling 19), once the rows are up.
+        if suggestion { Task { try? await Task.sleep(for: .seconds(1)); await model.lookForSuggestion() } }
         // Sent while working, so it waits in the queue (seeded through the real send, ruling 19), once the rows are up, like a real send.
         if queued { Task { try? await Task.sleep(for: .seconds(1.5)); model.draft = "after that, say bye"; await model.send() } }
         if slash { model.draft = "/co" }
@@ -183,6 +194,7 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewAttachments`: two pictures wait in the composer.
     /// `-herdiePreviewDialog`: `/cost`'s dialog is open on the Mac (with `-herdiePreviewDialogSheet`, its sheet too).
     /// `-herdiePreviewQueued`: Claude works and one message waits in its queue (`-herdiePreviewQueuedConfirm`: Send now asks).
+    /// `-herdiePreviewSuggestion`: the Mac shows a prompt suggestion, so the placeholder carries it.
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
     @State private var model = ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
@@ -193,7 +205,8 @@ struct ChatPreviewScreen: View {
             slash: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSlash"),
             attachments: ProcessInfo.processInfo.arguments.contains("-herdiePreviewAttachments"),
             dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"),
-            queued: ProcessInfo.processInfo.arguments.contains("-herdiePreviewQueued"))
+            queued: ProcessInfo.processInfo.arguments.contains("-herdiePreviewQueued"),
+            suggestion: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSuggestion"))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.

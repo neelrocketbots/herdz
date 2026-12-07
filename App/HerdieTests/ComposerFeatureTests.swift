@@ -805,3 +805,83 @@ private func userLine(_ uuid: String, _ text: String) -> String {
     #expect(mac.keys.withLock { $0 }.isEmpty)
     #expect(model.error == "Mac input in use.")
 }
+
+// MARK: Prompt suggestion
+
+@MainActor @Test func suggestionAppearsAfterTurnEndsWithEmptyDraft() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("run it again"), claudeScreen("run it again")])
+    let model = try composerModel(mac: mac)
+    await model.lookForSuggestion()
+    #expect(model.suggestion == "run it again")
+}
+
+@MainActor @Test func typingHidesAndSendWithEmptyDraftSendsIt() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("run it again"), claudeScreen("run it again"), claudeScreen("run it again")])
+    let sent = Mutex<[String]>([])
+    let model = try composerModel(mac: mac, send: { _, t in sent.withLock { $0.append(t) } })
+    await model.lookForSuggestion()
+    model.draft = "x"
+    #expect(model.visibleSuggestion == nil)
+    model.draft = ""
+    await model.send()
+    #expect(sent.withLock { $0 } == ["run it again"])
+    #expect(model.suggestion == nil)
+}
+
+@MainActor @Test func useSuggestionFillsTheDraft() async throws {
+    let model = try composerModel(mac: FakeMac([claudeScreen(""), claudeScreen("a"), claudeScreen("a")]))
+    await model.lookForSuggestion()
+    model.useSuggestion()
+    #expect(model.draft == "a")
+    #expect(model.suggestion == nil)
+}
+
+@MainActor @Test func noSuggestionLookWhileAttached() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("a"), claudeScreen("a")])
+    let model = try composerModel(mac: mac)
+    model.attach(.init(id: UUID(), data: Data([1]), format: .png, thumbnail: Data()))
+    await model.lookForSuggestion()
+    #expect(model.suggestion == nil)
+}
+
+@MainActor @Test func noSuggestionLookWhileAQueuedBubbleIsPending() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("a"), claudeScreen("a")])
+    let model = try composerModel(mac: mac, working: true)
+    model.draft = "later"
+    await model.send()
+    #expect(model.pendingItems.first?.queued == true)
+    await model.lookForSuggestion()
+    #expect(model.suggestion == nil)
+}
+
+@MainActor @Test func suggestionLooksAfterTheTurnEndsAndClearsWhenWorkingOrBlocked() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on")])
+    let (model, store) = try composerModelWithStore(mac: mac, working: true)
+    let running = Task { await model.run() }
+    defer { running.cancel() }
+    func wait(_ ok: @MainActor () -> Bool) async throws {
+        for _ in 0..<400 { if ok() { return }; try await Task.sleep(for: .milliseconds(25)) }
+        Issue.record("timed out")
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    setStatus(store, "idle", seq: 10)
+    try await wait { model.suggestion == "go on" }
+    setStatus(store, "blocked", seq: 11)
+    try await wait { model.suggestion == nil }
+    #expect(model.visibleSuggestion == nil)
+}
+
+@MainActor @Test func suggestionClearsWhenAgentStartsWorking() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("go on"), claudeScreen("go on")])
+    let (model, store) = try composerModelWithStore(mac: mac, working: false)
+    await model.lookForSuggestion()
+    #expect(model.suggestion == "go on")
+    setStatus(store, "working", seq: 12)
+    model.syncAgent()
+    #expect(model.suggestion == nil)
+}
+
+@MainActor @Test func sendButtonModeForASuggestion() {
+    #expect(SendStopButton.mode(sending: false, draft: "", working: false, hasSuggestion: true) == .send)
+    #expect(SendStopButton.mode(sending: false, draft: "", working: false) == .idle)
+}

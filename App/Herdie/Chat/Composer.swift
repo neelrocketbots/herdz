@@ -30,8 +30,11 @@ struct Composer: View {
                 }
                 .disabled(model.isBlocked || room == 0)
                 .accessibilityLabel("Add photo")
-                TextField(model.isBlocked ? "Waiting for approval" : "Reply", text: $model.draft, axis: .vertical)
-                    .lineLimit(1...6).padding(10).background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+                TextField(model.isBlocked ? "Waiting for approval" : (model.visibleSuggestion ?? "Reply"), text: $model.draft, axis: .vertical)
+                    .lineLimit(1...6).padding(10)
+                    // Room for the insert button, so the suggestion doesn't run under it.
+                    .padding(.trailing, model.visibleSuggestion != nil ? 34 : 0)
+                    .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
                     // `!` runs the rest as a shell command on the Mac (Claude Code's bash mode): pink, as in the terminal.
                     .overlay {
                         RoundedRectangle(cornerRadius: 18)
@@ -40,8 +43,17 @@ struct Composer: View {
                             .allowsHitTesting(false)
                     }
                     .animation(.easeOut(duration: 0.15), value: isBashMode)
+                    .overlay(alignment: .trailing) {
+                        if model.visibleSuggestion != nil {
+                            Button { model.useSuggestion() } label: {
+                                Image(systemName: "text.insert").frame(width: 44, height: 44).contentShape(.rect)
+                            }
+                            .accessibilityLabel("Use suggestion")
+                        }
+                    }
                     .focused(focused)
                     .accessibilityLabel(isBashMode ? "Shell command" : "Message")
+                    .accessibilityHint(model.visibleSuggestion.map { "Suggestion: \($0)" } ?? "")
                     .accessibilityAction(named: "Hide keyboard") { focused.wrappedValue = false }
                     .disabled(model.isBlocked)
                 SendStopButton(model: model, isOnline: isOnline)
@@ -90,12 +102,13 @@ struct SendStopButton: View {
     enum Mode: Equatable { case send, sending, stop, idle }
 
     private var mode: Mode {
-        Self.mode(sending: model.isSending, draft: model.draft, working: model.isWorking, hasAttachments: !model.attachments.isEmpty)
+        Self.mode(sending: model.isSending, draft: model.draft, working: model.isWorking, hasAttachments: !model.attachments.isEmpty,
+                  hasSuggestion: model.visibleSuggestion != nil)
     }
 
-    static func mode(sending: Bool, draft: String, working: Bool, hasAttachments: Bool = false) -> Mode {
+    static func mode(sending: Bool, draft: String, working: Bool, hasAttachments: Bool = false, hasSuggestion: Bool = false) -> Mode {
         if sending { return .sending }
-        if hasAttachments || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
+        if hasAttachments || hasSuggestion || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
         if working { return .stop }
         return .idle
     }
@@ -134,7 +147,7 @@ struct SendStopButton: View {
         }
         .buttonStyle(.plain)
         .disabled(!isOnline || model.isBlocked || mode == .sending || mode == .idle || (mode == .stop && model.isStopping))
-        .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : "Send")
+        .accessibilityLabel(mode == .stop ? "Stop Claude" : mode == .sending ? "Sending" : model.visibleSuggestion != nil ? "Send suggestion" : "Send")
         .sensoryFeedback(.impact(weight: .medium), trigger: stops)
         .onChange(of: mode) { old, new in if Self.armsTapGuard(from: old, to: new) { changedAt = .now } }
     }
