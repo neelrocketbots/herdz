@@ -207,6 +207,7 @@ public actor TranscriptReader {
                     // Rewritten, or so far ahead that catching up is slower than opening afresh: drop the snapshot.
                     transcript = Transcript()
                     itemLines = [:]
+                    usage = nil
                     nextLine = 0
                 } else if behind == 0 {
                     fileLines = count
@@ -273,6 +274,7 @@ public actor TranscriptReader {
         earliestLine = nextLine
         hasEarlier = nextLine > 1
         itemLines = [:]
+        usage = nil
         cacheable = false     // items from before the rewrite have no lines in the new file
         return try await source.read(path: path, offset: nextLine, limit: nil)
     }

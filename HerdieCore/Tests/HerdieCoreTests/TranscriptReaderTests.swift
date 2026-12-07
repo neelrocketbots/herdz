@@ -597,6 +597,32 @@ private final class ScriptedSource: TranscriptSource, Sendable {
     #expect(await reader.usage == nil)
 }
 
+@Test func snapshotRoundTripKeepsUsage() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, try Fixture.text("status-usage.jsonl"))
+    let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil)
+    let first = TranscriptReader(source: src)
+    try await first.refresh(session: session)
+    let snap = try #require(await first.snapshot())
+    let reader = TranscriptReader(source: src)
+    _ = await reader.restore(snap, session: session)
+    #expect(await reader.usage == ModelUsage(model: "claude-opus-5-5", contextTokens: 152_000))
+}
+
+@Test func rewriteRestartClearsOldUsage() async throws {
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    src.set(path, try Fixture.text("status-usage.jsonl"))
+    let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil)
+    let reader = TranscriptReader(source: src)
+    try await reader.refresh(session: session)
+    #expect(await reader.usage != nil)
+    src.set(path, #"{"type":"user","uuid":"n1","message":{"content":"hi"}}"# + "\n")
+    try await reader.refresh(session: session)
+    #expect(await reader.usage == nil)
+}
+
 @Test func usageFoundOnAnEarlierPageWhenTheTailHasNone() async throws {
     let src = MemorySource()
     let path = "/c/projects/-r/s1.jsonl"
