@@ -100,16 +100,19 @@ struct DialogChip: View {
     let open: () -> Void
     let escape: () -> Void
     var busy = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Short visible labels: two bare icons read as unrelated (the escape glyph looked like refresh).
+        // At accessibility sizes the words would crowd the composer: icons only, the labels stay for VoiceOver.
+        let style = typeSize.isAccessibilitySize ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon)
         HStack(spacing: 8) {
-            // Short visible labels: two bare icons read as unrelated (the escape glyph looked like refresh).
             Button(action: open) {
-                Label("Dialog", systemImage: "macwindow").frame(minHeight: 44)
+                Label("Dialog", systemImage: "macwindow").labelStyle(style).frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel("Show dialog on your Mac")
             Button(action: escape) {
-                Label("Dismiss", systemImage: "xmark.circle").frame(minHeight: 44)
+                Label("Dismiss", systemImage: "xmark.circle").labelStyle(style).frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel("Dismiss dialog")
             .disabled(busy)
@@ -117,4 +120,11 @@ struct DialogChip: View {
         .buttonStyle(.glass)
         .padding(.top, 4)
     }
+}
+
+/// A label style picked at run time.
+private struct AnyLabelStyle: LabelStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: LabelStyle>(_ style: S) { make = { AnyView(Label($0).labelStyle(style)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
