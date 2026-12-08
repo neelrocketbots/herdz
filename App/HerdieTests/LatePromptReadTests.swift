@@ -23,8 +23,8 @@ private func toolLine(_ id: String, _ name: String, _ input: String) -> String {
     #"{"type":"assistant","uuid":"a1","message":{"content":[{"type":"tool_use","id":""# + id + #"","name":""# + name + #"","input":"# + input + "}]}}\n"
 }
 
-@MainActor private func makeModel(_ json: String, line: String, runner: StatusRunner) throws -> (ChatModel, HerdrStore) {
-    let src = MemorySource()
+@MainActor private func makeModel(_ json: String, line: String, runner: StatusRunner,
+                                  src: MemorySource = MemorySource()) throws -> (ChatModel, HerdrStore) {
     src.set(path, line)
     let store = HerdrStore()
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: json)])
@@ -127,6 +127,27 @@ private extension StatusRunner {
     #expect(m.pendingApproval == nil)
     runner.listing.withLock { $0 = "2001\n" }
     runner.failListing.withLock { $0 = false }
+    try await waitUntil { m.pendingApproval != nil }
+    #expect(m.pendingApproval?.call.id == "toolu_q")
+    guard case .question = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+}
+
+/// After the window, the transcript is re-read at the same pace as the listing: a call that lands late in the
+/// transcript (and a listing from after the block) still name it.
+@MainActor @Test(.timeLimit(.minutes(1))) func aCallWrittenAfterTheWindowIsStillRead() async throws {
+    let runner = StatusRunner()
+    runner.listing.withLock { $0 = "1999\n" }
+    let src = MemorySource()
+    let user = #"{"type":"user","uuid":"u1","message":{"role":"user","content":"Ask me"}}"# + "\n"
+    let (m, _) = try makeModel(blockedJSON(kind: "question", msg: questionMsg), line: user, runner: runner, src: src)
+    m.updatePromptRead(now: .now - PromptRead.giveUpAfter - .seconds(1))
+    let run = Task { await m.run() }
+    defer { run.cancel() }
+    try await waitUntil { runner.listings >= 1 }
+    try await Task.sleep(for: .milliseconds(1500))
+    #expect(m.pendingApproval == nil)
+    src.set(path, user + toolLine("toolu_q", "AskUserQuestion", colourInput))
+    runner.listing.withLock { $0 = "2001\n" }
     try await waitUntil { m.pendingApproval != nil }
     #expect(m.pendingApproval?.call.id == "toolu_q")
     guard case .question = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }

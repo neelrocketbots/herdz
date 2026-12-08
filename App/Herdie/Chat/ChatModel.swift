@@ -1491,7 +1491,8 @@ final class ChatModel {
         while !Task.isCancelled {
             let fast = isReadingPrompt || needsListingSinceBlock
             do { try await Task.sleep(for: fast ? PromptRead.retryInterval : Self.pollInterval) } catch { return }
-            let due = isWorking || isReadingPrompt || wasWorking
+            // Until a call is named, the transcript too: it may land after the reading window.
+            let due = isWorking || fast || wasWorking
             wasWorking = isWorking
             updateSpaceID()
             if due { await refresh() }

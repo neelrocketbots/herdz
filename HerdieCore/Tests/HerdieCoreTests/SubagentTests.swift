@@ -321,3 +321,85 @@ private final class InFlightSource: TranscriptSource, Sendable {
     #expect(peak > 1)
     #expect(peak <= SubagentTracker.readWidth)
 }
+
+/// Reads of `agent-h1.*` never return while `hang` is on (only a cancel ends them, as `HCClient.call`'s does);
+/// the rest go to `inner`.
+private final class HangingSource: TranscriptSource, Sendable {
+    let inner: MemorySource
+    let hang = Mutex(true)
+    let started = Mutex(0)
+    let cancelled = Mutex(0)
+    init(_ inner: MemorySource) { self.inner = inner }
+    func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        if path.contains("agent-h1."), hang.withLock({ $0 }) {
+            started.withLock { $0 += 1 }
+            do { try await Task.sleep(for: .seconds(3600)) } catch { cancelled.withLock { $0 += 1 }; throw error }
+        }
+        return try await inner.read(path: path, offset: offset, limit: limit)
+    }
+}
+
+/// `op`'s result, or nil when it takes longer than `limit` (the op is left running).
+private func within<T: Sendable>(_ limit: Duration, _ op: @escaping @Sendable () async throws -> T) async -> Result<T, Error>? {
+    let box = Mutex<Result<T, Error>?>(nil)
+    let task = Task { let r = await Result { try await op() }; box.withLock { $0 = r } }
+    let end = ContinuousClock.now + limit
+    while ContinuousClock.now < end {
+        if let r = box.withLock({ $0 }) { return r }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    _ = task
+    return box.withLock { $0 }
+}
+
+private extension Result where Failure == Error {
+    init(catching body: () async throws -> Success) async {
+        do { self = .success(try await body()) } catch { self = .failure(error) }
+    }
+}
+
+private func until(_ limit: Duration = .seconds(3), _ condition: () -> Bool) async {
+    let end = ContinuousClock.now + limit
+    while !condition(), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+}
+
+/// A read that never returns can't hold up the session's later refreshes: past the deadline the stuck refresh
+/// is cancelled (its read sees the cancel) and fails, and the next one runs.
+@Test func aStuckReadIsCancelledAtTheDeadlineAndTheNextRefreshRuns() async throws {
+    let mem = MemorySource()
+    mem.set(dir + "/agent-h1.jsonl", "")
+    mem.set(dir + "/agent-h1.meta.json", #"{"description":"d","finished":false}"#)
+    let runner = ListingRunner()
+    runner.listing.withLock { $0 = "2000\n1999 agent-h1.jsonl\n" }
+    let src = HangingSource(mem)
+    let tracker = SubagentTracker(source: src, runner: runner, deadline: .milliseconds(300))
+    let stuck = Task { try await tracker.refresh(session: session, tails: .unfinished) }
+    await until { src.started.withLock { $0 } > 0 }
+    src.hang.withLock { $0 = false }                             // later reads answer
+    let next = await within(.seconds(3)) { try await tracker.refresh(session: session, tails: .unfinished) }
+    let snap = try #require(try next?.get())
+    #expect(snap.now == 2000)
+    #expect(src.cancelled.withLock { $0 } == 1)
+    let first = await within(.seconds(1)) { try await stuck.value }
+    #expect(first != nil)
+    if case .success = first { Issue.record("the stuck refresh should fail") }
+}
+
+/// A caller that goes away (the chat closed) cancels its own refresh's reads.
+@Test func cancellingTheCallerCancelsItsRefresh() async throws {
+    let mem = MemorySource()
+    mem.set(dir + "/agent-h1.jsonl", "")
+    mem.set(dir + "/agent-h1.meta.json", #"{"description":"d","finished":false}"#)
+    let runner = ListingRunner()
+    runner.listing.withLock { $0 = "2000\n1999 agent-h1.jsonl\n" }
+    let src = HangingSource(mem)
+    let tracker = SubagentTracker(source: src, runner: runner, deadline: .seconds(60))
+    let caller = Task { try await tracker.refresh(session: session, tails: .unfinished) }
+    await until { src.started.withLock { $0 } > 0 }
+    caller.cancel()
+    await until { src.cancelled.withLock { $0 } > 0 }
+    #expect(src.cancelled.withLock { $0 } == 1)
+    let result = await within(.seconds(1)) { try await caller.value }
+    #expect(result != nil)
+    if case .success = result { Issue.record("the cancelled refresh should fail") }
+}
