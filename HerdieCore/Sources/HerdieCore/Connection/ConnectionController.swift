@@ -21,10 +21,17 @@ public enum ConnectionState: Equatable, Sendable {
 }
 
 extension ConnectionState {
-    public enum PullAction: Equatable, Sendable { case resync, restart }
+    public enum PullAction: Equatable, Sendable { case resync, restart, wait }
 
-    /// What a pull to reload does: resync while connected, otherwise do what the banner's retry does.
-    public var pullAction: PullAction { self == .connected ? .resync : .restart }
+    /// What a pull to reload does: resync while connected; wait while a first connection is being set up
+    /// (restarting would tear it down); otherwise do what the banner's retry does.
+    public var pullAction: PullAction {
+        switch self {
+        case .connected: .resync
+        case .idle, .connecting: .wait
+        case .reconnecting, .failed: .restart
+        }
+    }
 }
 
 @MainActor
@@ -90,22 +97,25 @@ public final class ConnectionController {
     }
 
     /// Pull to reload: a fresh terminal listing and layout from the live session, applied to the store.
-    /// The event streams keep running. `terminal.list` carries no seq, so if events landed while it was
-    /// in flight the listing may predate them: it is fetched again (a few times) before it is applied.
-    /// Returns false when there is no live session or a call failed (the session's own checks handle a dead link).
+    /// The event streams keep running. `terminal.list` carries no seq, so a listing is applied only if no
+    /// event landed while it was in flight (it may predate that event, and would resurrect a removed
+    /// terminal or revert a status). A raced listing is fetched again, a few times; if every attempt
+    /// raced, it is not applied and the live stream stays authoritative (returns false).
+    /// The layout is independent of the seq and is applied whenever it was fetched.
+    /// Returns false when there is no live session, a call failed, or no listing was applied.
     @discardableResult
     public func resync() async -> Bool {
         guard state == .connected, let req = requests else { return false }
         let gen = generation
-        for attempt in 0..<Self.resyncAttempts {
+        for _ in 0..<Self.resyncAttempts {
             let before = store.seq
             do {
                 let list = try await req.call("terminal.list", ["all": .bool(true)])
                 let layout = try await Self.fetchLayout(req)
                 guard isCurrent(gen), requests === req else { return false }
-                if store.seq != before, attempt < Self.resyncAttempts - 1 { continue }
-                store.applyListing(terminals: list["terminals"]?.arrayValue ?? [])
                 store.setLayout(layout)
+                if store.seq != before { continue }
+                store.applyListing(terminals: list["terminals"]?.arrayValue ?? [])
                 return true
             } catch {
                 return false

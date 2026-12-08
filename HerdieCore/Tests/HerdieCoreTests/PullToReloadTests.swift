@@ -6,11 +6,64 @@ import Testing
 struct PullToReloadTests {
     let slowHeartbeat = ConnectionController.Timing(heartbeatTimeout: .seconds(30), backoff: [.milliseconds(10)])
 
-    @Test func connectedResyncsOtherwiseRestarts() {
+    @Test func pullActionByState() {
         #expect(ConnectionState.connected.pullAction == .resync)
-        for state: ConnectionState in [.idle, .connecting, .reconnecting(attempt: 1, lastError: nil), .failed(.hcTooOld("0.1.1"))] {
+        for state: ConnectionState in [.idle, .connecting] { #expect(state.pullAction == .wait) }
+        for state: ConnectionState in [.reconnecting(attempt: 1, lastError: nil), .failed(.hcTooOld("0.1.1"))] {
             #expect(state.pullAction == .restart)
         }
+    }
+
+    nonisolated private static func removed(_ seq: Int) -> String {
+        #"{"jsonrpc":"2.0","method":"event","params":{"type":"removed","terminal":"t16","seq":\#(seq),"data":{}}}"#
+    }
+
+    /// An event lands while the first listing is in flight: that listing is dropped and fetched again.
+    @Test func racedListingIsRefetched() async throws {
+        let t = try Fixture.json("terminal-claude.json")
+        let opener = FakeOpener(terminals: [t])
+        let store = HerdrStore()
+        let c = ConnectionController(store: store, timing: slowHeartbeat, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.listed = [t]
+        opener.listHook = { call, reply in
+            Task {
+                if call == 1 {
+                    opener.listed = []   // the next listing is current
+                    opener.channel(1).receive(Self.removed(11))
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                reply()
+            }
+        }
+        #expect(await c.resync())
+        #expect(opener.listCalls == 2)
+        #expect(store.agents.isEmpty)
+        await c.disconnect()
+    }
+
+    /// Events landed during every attempt: nothing is applied, so the removed terminal stays removed.
+    @Test func listingThatRacedEveryAttemptIsNotApplied() async throws {
+        let t = try Fixture.json("terminal-claude.json")
+        let opener = FakeOpener(terminals: [t])
+        let store = HerdrStore()
+        let c = ConnectionController(store: store, timing: slowHeartbeat, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        opener.listed = [t]   // stale: still holds the terminal
+        opener.listHook = { call, reply in
+            Task {
+                opener.channel(1).receive(Self.removed(10 + call))
+                try? await Task.sleep(for: .milliseconds(100))
+                reply()
+            }
+        }
+        #expect(await c.resync() == false)
+        #expect(opener.listCalls == 3)
+        #expect(store.agents.isEmpty)
+        #expect(!store.terminals.contains { $0.address == "t16" })
+        await c.disconnect()
     }
 
     @Test func resyncAppliesListingAndLayout() async throws {

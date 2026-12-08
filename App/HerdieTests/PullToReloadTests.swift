@@ -41,6 +41,11 @@ private func makeApp(connect: @escaping AppModel.Connect) throws -> AppModel {
     app.refreshCap = .milliseconds(300)
     app.startConnection()
     let old = try #require(app.connection)
+    for _ in 0..<300 {
+        if case .reconnecting = app.connectionState { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(app.connectionState?.pullAction == .restart)
     await app.refresh()
     #expect(app.connection !== old)
     await app.stopConnection()
@@ -66,5 +71,18 @@ private func makeApp(connect: @escaping AppModel.Connect) throws -> AppModel {
     let start = ContinuousClock.now
     await app.refresh()
     #expect(ContinuousClock.now - start < .seconds(3))
+    await app.stopConnection()
+}
+
+@MainActor
+@Test func pullWhileConnectingWaitsWithoutRestarting() async throws {
+    let mac = RecordingOpener()
+    let app = try makeApp { _, _, _, _ in try await Task.sleep(for: .milliseconds(300)); return mac }
+    app.startConnection()
+    let first = try #require(app.connection)
+    #expect(app.connectionState?.pullAction == .wait)
+    await app.refresh()
+    #expect(app.connection === first)
+    #expect(app.connectionState == .connected)
     await app.stopConnection()
 }

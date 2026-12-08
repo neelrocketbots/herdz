@@ -165,11 +165,15 @@ final class AppModel {
 
     func refresh() async {
         let work = Task { @MainActor in
-            if let c = connection, c.state.pullAction == .resync {
-                await c.resync()
+            switch connection?.state.pullAction {
+            case .resync:
+                await connection?.resync()
                 return
+            case .wait:
+                break
+            case .restart, nil:
+                await restartConnection()
             }
-            await restartConnection()
             while !Task.isCancelled {
                 switch connection?.state {
                 case .connected, .failed, nil: return
