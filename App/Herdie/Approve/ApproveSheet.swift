@@ -53,9 +53,14 @@ struct ApproveSheet: View {
                         permission(prompt, notes: notes, target: key.target, shown: key.prompt)
                     case .plan(let plan):
                         PlanCard(plan: plan, enabled: canTap, target: key.target) { act($0, shown: key.prompt) }
-                    case .question:
-                        // Task 9 replaces this line with QuestionCard.
-                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
+                    case .question(let set):
+                        // A lone multiSelect needs the screen to say how it lays out: no steps, no card.
+                        if canBuildSteps(set, card: card) {
+                            QuestionCard(set: set, enabled: canTap, target: key.target) { act($0, shown: key.prompt) }
+                                .id(promptID(key))
+                        } else {
+                            fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
+                        }
                     case .fallback(let lines, let canCancel):
                         fallback(lines: lines, canCancel: canCancel, target: key.target, shown: key.prompt)
                     }
@@ -111,6 +116,17 @@ struct ApproveSheet: View {
         if case .subagent(_, let description) = target?.source {
             SubagentAskLabel(description: description)
         }
+    }
+
+    /// Whether the core can build the keys for a valid answer to this set on the screen as read now.
+    private func canBuildSteps(_ set: QuestionSet, card: PromptCard) -> Bool {
+        guard set.questions.count == 1, set.questions[0].multiSelect else { return true }
+        return PromptSteps.make(.answer([.multi([1], other: nil)]), card: card, screen: model.prompts.screen) != nil
+    }
+
+    /// A new prompt (or another agent's call) starts the card afresh: no draft carries over.
+    private func promptID(_ key: GuardKey) -> String {
+        "\(key.prompt?.statusMs.map(String.init) ?? "-")|\(key.prompt?.msg ?? "-")|\(key.target?.call.id ?? "-")"
     }
 
     @ViewBuilder private func fallback(lines: [String], canCancel: Bool, target: ApprovalTarget?, shown: PromptStamp?) -> some View {

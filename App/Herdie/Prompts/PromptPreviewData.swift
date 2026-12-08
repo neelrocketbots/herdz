@@ -84,14 +84,18 @@ Enter to select · Tab/Arrow keys to navigate · Esc to cancel
         "multiselect": Fake(kind: "question", msg: "answer: Which toppings? (Cheese · Ham · Olives · Onion)", transcript: user + "\n" + #"""
 {"type":"assistant","uuid":"a1","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_m","name":"AskUserQuestion","input":{"questions":[{"question":"Which toppings?","header":"Toppings","multiSelect":true,"options":[{"label":"Cheese","description":"Melted and stretchy."},{"label":"Ham","description":"Savoury sliced meat."},{"label":"Olives","description":"Salty and briny."},{"label":"Onion","description":"Sharp and sweet when cooked."}]}]}}]}}
 """#, screen: """
+─────────────────────────────────────────────────────────────────────
 ←  ☐ Toppings  ✔ Submit  →
+
 Which toppings?
+
 ❯ 1. [ ] Cheese
   2. [ ] Ham
   3. [ ] Olives
   4. [ ] Onion
   5. [ ] Type something
      Submit
+─────────────────────────────────────────────────────────────────────
   6. Chat about this
 Enter to select · ↑/↓ to navigate · Esc to cancel
 """),
