@@ -7,15 +7,18 @@ struct QuestionCard: View {
     let set: QuestionSet
     let enabled: Bool
     var target: ApprovalTarget? = nil
+    /// Whether the core can press "Chat about this" here; the sheet asks it.
+    var canChat = true
     let act: (PromptAction) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var drafts: [QuestionDraft]
     @State private var page: Int
 
-    init(set: QuestionSet, enabled: Bool, target: ApprovalTarget? = nil, act: @escaping (PromptAction) -> Void) {
+    init(set: QuestionSet, enabled: Bool, target: ApprovalTarget? = nil, canChat: Bool = true, act: @escaping (PromptAction) -> Void) {
         self.set = set
         self.enabled = enabled
         self.target = target
+        self.canChat = canChat
         self.act = act
         let start = Preview.start(set)
         _drafts = State(initialValue: start.drafts)
@@ -33,8 +36,10 @@ struct QuestionCard: View {
             if set.hasReview, page == reviewPage { review } else { question(page) }
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                PromptButton(title: "Chat", symbol: "bubble.left.and.bubble.right", spoken: "Chat about this") { act(.chatAboutQuestion) }
-                    .disabled(!enabled)
+                if canChat {
+                    PromptButton(title: "Chat", symbol: "bubble.left.and.bubble.right", spoken: "Chat about this") { act(.chatAboutQuestion) }
+                        .disabled(!enabled)
+                }
                 PromptButton(title: "Skip", symbol: "xmark", role: .deny, spoken: "Decline to answer") { act(.cancel) }
                     .disabled(!enabled)
             }
@@ -124,7 +129,7 @@ struct QuestionCard: View {
             }
         }
         if q.multiSelect, !text.isEmpty, TypedKeys.names(for: text) == nil {
-            Label("Start with a lowercase letter", systemImage: "exclamationmark.triangle")
+            Label("Lowercase letters, digits and spaces", systemImage: "exclamationmark.triangle")
                 .font(.footnote).foregroundStyle(.orange)
         }
     }

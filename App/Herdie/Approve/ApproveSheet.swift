@@ -56,10 +56,10 @@ struct ApproveSheet: View {
                     case .question(let set):
                         // A lone multiSelect needs the screen to say how it lays out: no steps, no card.
                         if canBuildSteps(set, card: card) {
-                            QuestionCard(set: set, enabled: canTap, target: key.target) { act($0, shown: key.prompt) }
+                            QuestionCard(set: set, enabled: canTap, target: key.target, canChat: canChat(card: card)) { act($0, shown: key.prompt) }
                                 .id(promptID(key))
                         } else {
-                            fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
+                            fallback(lines: model.prompts.currentScreen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
                         }
                     case .fallback(let lines, let canCancel):
                         fallback(lines: lines, canCancel: canCancel, target: key.target, shown: key.prompt)
@@ -121,7 +121,11 @@ struct ApproveSheet: View {
     /// Whether the core can build the keys for a valid answer to this set on the screen as read now.
     private func canBuildSteps(_ set: QuestionSet, card: PromptCard) -> Bool {
         guard set.questions.count == 1, set.questions[0].multiSelect else { return true }
-        return PromptSteps.make(.answer([.multi([1], other: nil)]), card: card, screen: model.prompts.screen) != nil
+        return PromptSteps.make(.answer([.multi([1], other: nil)]), card: card, screen: model.prompts.currentScreen) != nil
+    }
+
+    private func canChat(card: PromptCard) -> Bool {
+        PromptSteps.make(.chatAboutQuestion, card: card, screen: model.prompts.currentScreen) != nil
     }
 
     /// A new prompt (or another agent's call) starts the card afresh: no draft carries over.

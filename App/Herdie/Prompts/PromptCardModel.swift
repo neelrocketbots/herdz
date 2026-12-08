@@ -24,7 +24,8 @@ final class PromptCardModel {
 
     init(chat: ChatModel) { self.chat = chat }
 
-    private var currentScreen: PromptScreen? {
+    /// The screen read for the prompt shown now (nil for an older read).
+    var currentScreen: PromptScreen? {
         guard let chat, screenFor == chat.shownPrompt else { return nil }
         return screen
     }
