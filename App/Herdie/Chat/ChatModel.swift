@@ -271,6 +271,43 @@ final class ChatModel {
                                statusMsg: prompt?.msg)
     }
 
+#if DEBUG
+    /// Compact key=value facts for the prompt fallback card: the phone's own inputs to `approvalTarget`.
+    var debugPromptFacts: String {
+        let stamp = blockedPrompt
+        let ms = stamp?.statusMs
+        let blockStart = ms.map { Int(($0 + 999) / 1000) }
+        let live = subagents.agents.filter { $0.phase != .done }
+        let liveFacts = live.map { "\($0.id.prefix(6)):t\($0.transcript != nil ? 1 : 0)@\($0.transcriptReadAtSec.map(String.init) ?? "nil")" }
+        let listedAt = subagents.now > 0 ? Int(subagents.now) : nil
+        let trace = ApprovalTarget.resolveTrace(main: transcript, subagents: subagents.agents, blockedSinceMs: ms,
+                                                listedAtSec: listedAt, statusMsg: stamp?.msg)
+        let resolved = ApprovalTarget.resolve(main: transcript, subagents: subagents.agents, blockedSinceMs: ms,
+                                              listedAtSec: listedAt, statusMsg: stamp?.msg)
+        let age = blockedSince.map { (ContinuousClock.now - $0).components.seconds }
+        let card = prompts.card
+        let cardName: String = switch card {
+        case .reading: "reading"
+        case .permission: "permission"
+        case .plan: "plan"
+        case .question: "question"
+        case .fallback: "fallback"
+        }
+        return [
+            "kind=\(blockedKind ?? "nil"):\(String((stamp?.msg ?? "nil").prefix(30)))",
+            "stamp=\(ms.map(String.init) ?? "nil") blockStart=\(blockStart.map(String.init) ?? "nil")",
+            "session=\(session == nil ? "nil" : "set"):\(session?.transcriptPath.split(separator: "/").last.map(String.init) ?? "-")",
+            "items=\(transcript.items.count) open=[\(transcript.openToolCalls.map(\.name).joined(separator: ","))]",
+            "subs=\(subagents.agents.count) live=\(live.count) now=\(subagents.now) [\(liveFacts.joined(separator: " "))]",
+            "pending=\(pendingApproval == nil ? "nil" : "set") reading=\(isReadingPrompt)",
+            "blockedSince=\(age.map { "\($0)s" } ?? "nil")",
+            "needsListing=\(needsListingSinceBlock)",
+            "card=\(cardName) currentScreen=\(prompts.currentScreen == nil ? "nil" : "set") screenForMatches=\(prompts.debugScreenForMatches)",
+            "resolve=\(resolved?.call.name ?? "nil")" + (resolved == nil ? " why=\(trace)" : ""),
+        ].joined(separator: "\n")
+    }
+#endif
+
     /// No call is open in the transcripts as read (`UnwrittenCall.noOpenCall`): a call-less permission prompt may get
     /// a screen-bound card.
     var noOpenCall: Bool { UnwrittenCall.noOpenCall(main: transcript, subagents: subagents.agents) }

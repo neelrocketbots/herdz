@@ -59,6 +59,30 @@ public struct ApprovalTarget: Equatable, Sendable {
         return candidates.count == 1 ? candidates[0] : nil
     }
 
+#if DEBUG
+    /// `resolve`, but says why it is nil: `ok` exactly when `resolve` names a call. Mirrors `resolve` guard for guard.
+    public static func resolveTrace(main: Transcript, subagents: [SubagentState], blockedSinceMs: UInt64?,
+                                    listedAtSec: Int?, statusMsg: String?) -> String {
+        guard let blockedSinceMs, blockedSinceMs > 0 else { return "noStamp" }
+        guard let listedAtSec else { return "noListedAt" }
+        let blockStart = Int((blockedSinceMs + 999) / 1000)
+        guard listedAtSec >= blockStart else { return "listedBeforeBlock(\(listedAtSec),\(blockStart))" }
+        let live = subagents.filter { $0.phase != .done }
+        guard live.count <= SubagentTracker.metaBudget else { return "tooManyLive" }
+        if let stale = live.first(where: { !(($0.transcriptReadAtSec ?? .min) >= blockStart && $0.transcript != nil) }) {
+            return "staleSubagent(\(stale.id))"
+        }
+        if live.contains(where: { $0.transcript?.openToolCalls.contains { Transcript.subagentTools.contains($0.name) } ?? false }) {
+            return "nestedAgent"
+        }
+        var calls = main.openToolCalls
+        for agent in live { calls += agent.transcript?.openToolCalls ?? [] }
+        calls.removeAll { Transcript.subagentTools.contains($0.name) }
+        if let prompt = Prompt(statusMsg) { calls.removeAll { !prompt.matches($0) } }
+        return calls.count == 1 ? "ok" : "candidates(\(calls.count))"
+    }
+#endif
+
     /// A parsed `approve <Tool>: <detail>` status message.
     struct Prompt: Equatable {
         var tool: String

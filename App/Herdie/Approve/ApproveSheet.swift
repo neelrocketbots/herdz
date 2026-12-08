@@ -138,6 +138,11 @@ struct ApproveSheet: View {
         FallbackCard(lines: lines, canCancel: canCancel, enabled: canTap, openTerminal: openTerminal, target: target) {
             act(.cancel, shown: shown)
         }
+        #if DEBUG
+        Text(model.debugPromptFacts)
+            .font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+            .textSelection(.enabled)
+        #endif
     }
 
     @ViewBuilder private func permission(_ prompt: ApprovalPrompt, notes: PermissionNotes, target: ApprovalTarget?,

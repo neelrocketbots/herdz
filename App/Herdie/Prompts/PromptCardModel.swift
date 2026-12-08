@@ -30,6 +30,11 @@ final class PromptCardModel {
         return screen
     }
 
+#if DEBUG
+    /// Whether `screenFor` equals the prompt shown now.
+    var debugScreenForMatches: Bool { screenFor == chat?.shownPrompt }
+#endif
+
     var card: PromptCard {
         guard let chat else { return .fallback(lines: [], canCancel: false) }
         let prompt = chat.shownPrompt

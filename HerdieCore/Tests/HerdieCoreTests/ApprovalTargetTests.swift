@@ -233,3 +233,24 @@ private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: 
     #expect(target?.call.id == "s1")
     #expect(target?.source == .subagent(id: "a1", description: "Desc a1"))
 }
+
+#if DEBUG
+@Test func resolveTraceIsOkExactlyWhenResolveNamesACall() {
+    let cases: [(subs: [SubagentState], main: Transcript, msg: String?, blocked: UInt64?, listed: Int?, reason: String)] = [
+        ([agent("a1", open: [bash("s1")], readAt: 1_000)], idleMain, nil, blocked, listed, "ok"),
+        ([], idleMain, nil, nil, listed, "noStamp"),
+        ([], idleMain, nil, blocked, nil, "noListedAt"),
+        ([], idleMain, nil, blocked, 999, "listedBeforeBlock(999,1000)"),
+        ([agent("a1", open: [bash("s1")], readAt: 999)], idleMain, nil, blocked, listed, "staleSubagent(a1)"),
+        ([], idleMain, nil, blocked, listed, "candidates(0)"),
+        ([agent("a1", open: [bash("s1"), bash("s2")], readAt: 1_000)], idleMain, nil, blocked, listed, "candidates(2)"),
+        ([agent("a1", open: [bash("s1")], readAt: 1_000)], idleMain, "approve Bash: nope", blocked, listed, "candidates(0)"),
+    ]
+    for c in cases {
+        let target = ApprovalTarget.resolve(main: c.main, subagents: c.subs, blockedSinceMs: c.blocked, listedAtSec: c.listed, statusMsg: c.msg)
+        let trace = ApprovalTarget.resolveTrace(main: c.main, subagents: c.subs, blockedSinceMs: c.blocked, listedAtSec: c.listed, statusMsg: c.msg)
+        #expect(trace == c.reason)
+        #expect((trace == "ok") == (target != nil))
+    }
+}
+#endif
