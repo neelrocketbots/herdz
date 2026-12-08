@@ -28,7 +28,7 @@ struct ChatMarkdown: View, Equatable {
     @ViewBuilder var body: some View {
         let linked = BreakableLinks.rewrite(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo))
         let md = Markdown(copyCode ? InlineCodeCopy.rewrite(linked) : linked)
-            .markdownTheme(.herdie(code: codeTheme))
+            .markdownTheme(.herdie(code: codeTheme, copyCode: copyCode))
             .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter(theme: codeTheme))
             .markdownImageProvider(NoRemoteImages())
             .markdownInlineImageProvider(NoRemoteInlineImages())
@@ -43,7 +43,7 @@ private struct CopyCodeLinks: ViewModifier {
     let enabled: Bool
     @Environment(\.openURL) private var outer
     @State private var copies = 0
-    @State private var shown = false
+    @Environment(\.copiedFlash) private var flash
 
     @ViewBuilder func body(content: Content) -> some View {
         if enabled { copying(content) } else { content }
@@ -55,27 +55,11 @@ private struct CopyCodeLinks: ViewModifier {
                 guard let code = InlineCodeCopy.code(from: url) else { outer(url); return .handled }
                 UIPasteboard.general.string = code
                 copies += 1
+                flash?.show()
                 return .handled
             })
-            .overlay(alignment: .topTrailing) {
-                if shown {
-                    Label("Copied", systemImage: "checkmark")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.regularMaterial, in: .capsule)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
             .haptic(.success, trigger: copies)
-            .task(id: copies) {
-                guard copies > 0 else { return }
-                AccessibilityNotification.Announcement("Copied").post()
-                withAnimation(.easeOut(duration: 0.15)) { shown = true }
-                try? await Task.sleep(for: .seconds(1))
-                if !Task.isCancelled { withAnimation(.easeIn(duration: 0.2)) { shown = false } }
-            }
+            .onChange(of: copies) { AccessibilityNotification.Announcement("Copied").post() }
     }
 }
 
@@ -111,17 +95,23 @@ extension Theme {
     @MainActor private static var built: [String: Theme] = [:]
 
     /// One built theme per terminal theme (building a MarkdownUI theme per row would add up).
-    @MainActor static func herdie(code: TerminalTheme) -> Theme {
-        if let t = built[code.id] { return t }
-        let t = make(code: code)
-        built[code.id] = t
+    /// With `copyCode`, inline code is primary, not link blue: a copy span is a link underneath. Real links
+    /// then hold no code spans (`InlineCodeCopy` unwraps them), so they keep their tint.
+    @MainActor static func herdie(code: TerminalTheme, copyCode: Bool = false) -> Theme {
+        let key = copyCode ? code.id + "#copy" : code.id
+        if let t = built[key] { return t }
+        let t = make(code: code, copyCode: copyCode)
+        built[key] = t
         return t
     }
 
-    @MainActor private static func make(code: TerminalTheme) -> Theme {
+    @MainActor private static func make(code: TerminalTheme, copyCode: Bool) -> Theme {
         Theme()
             .text { ForegroundColor(.primary) }
-            .code { FontFamilyVariant(.monospaced); FontSize(.em(0.88)); ForegroundColor(.primary); BackgroundColor(Color.primary.opacity(0.09)) }
+            .code {
+                FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(Color.primary.opacity(0.09))
+                if copyCode { ForegroundColor(.primary) }
+            }
             .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
             .strong { FontWeight(.semibold) }
             .heading1 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }

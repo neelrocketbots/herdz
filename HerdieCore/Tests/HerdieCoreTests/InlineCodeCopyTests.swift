@@ -40,9 +40,14 @@ private func link(_ code: String, shown: String? = nil) -> String {
     #expect(InlineCodeCopy.rewrite(#"`a\`"#) == "\(link(#"a\"#, shown: #"`a\`"#))")
 }
 
-@Test func codeInsideLinkTextStaysALink() {
-    let s = "see [`x`](https://example.com/a) and [a `y` b](https://example.com)"
-    #expect(InlineCodeCopy.rewrite(s) == s)
+@Test func codeInsideLinkTextIsUnwrappedSoTheLinkKeepsItsTint() {
+    #expect(InlineCodeCopy.rewrite("see [`x`](https://example.com/a)") == "see [x](https://example.com/a)")
+    #expect(InlineCodeCopy.rewrite("[a `y` b](https://e.com)") == "[a y b](https://e.com)")
+    // Text that would read as markdown is escaped, so the shown text is the same.
+    #expect(InlineCodeCopy.rewrite("[`a*b_c`](https://e.com)") == "[a\\*b\\_c](https://e.com)")
+}
+
+@Test func imageAltCodeIsLeftAlone() {
     let img = "![`alt`](a.png)"
     #expect(InlineCodeCopy.rewrite(img) == img)
 }
@@ -50,7 +55,7 @@ private func link(_ code: String, shown: String? = nil) -> String {
 @Test func fileLinksFromMarkdownLinksStayLinks() {
     let s = MarkdownLinks.rewrite("open `App/Chat.swift:42` and `ls`")
     let out = InlineCodeCopy.rewrite(s)
-    #expect(out.contains("[`App/Chat.swift:42`](herdie-file:"))
+    #expect(out.contains("[App/Chat.swift:42](herdie-file:"))
     #expect(out.contains(link("ls")))
 }
 
@@ -97,4 +102,20 @@ private func link(_ code: String, shown: String? = nil) -> String {
 
 @Test func severalSpansOnOneLine() {
     #expect(InlineCodeCopy.rewrite("`a` and `b`") == "\(link("a")) and \(link("b"))")
+}
+
+@Test func fencesInsideListItemsAreUnchanged() {
+    let s = "- step\n\n    ```sh\n    echo `x`\n    ```\n\n    after `y`"
+    #expect(InlineCodeCopy.rewrite(s) == "- step\n\n    ```sh\n    echo `x`\n    ```\n\n    after \(link("y"))")
+    let marker = "1. run:\n   ```\n   `x`\n   ```\n   `y`"
+    #expect(InlineCodeCopy.rewrite(marker) == "1. run:\n   ```\n   `x`\n   ```\n   \(link("y"))")
+    let same = "- ```sh\n  `x`\n  ```"
+    #expect(InlineCodeCopy.rewrite(same) == same)
+}
+
+@Test func fencesInsideBlockquotesAreUnchanged() {
+    let s = "> ```sh\n> echo `x`\n> ```\n> then `y`"
+    #expect(InlineCodeCopy.rewrite(s) == "> ```sh\n> echo `x`\n> ```\n> then \(link("y"))")
+    let nested = "> - a\n>\n>     ```\n>     `x`\n>     ```"
+    #expect(InlineCodeCopy.rewrite(nested) == nested)
 }

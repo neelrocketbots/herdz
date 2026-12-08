@@ -2,6 +2,7 @@ import SwiftUI
 import HerdieCore
 
 struct ChatView: View {
+    @State private var copied = CopiedFlash()
     @Bindable var model: ChatModel
     /// The screen just below this chat in the stack. When it is this chat's own space, the link is hidden:
     /// it would only deepen the stack.
@@ -179,6 +180,7 @@ struct ChatView: View {
                 if new > old { withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
         }
+        .environment(\.copiedFlash, copied)
         .environment(\.openFile, OpenFileAction { openFile = $0 })
         .environment(\.subagents, model.subagents)
         .environment(\.openSubagent, OpenSubagentAction { openSubagentID = $0 })
@@ -239,6 +241,8 @@ struct ChatView: View {
                 }
                 Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
+            // Just above the inset, so it shows over the replies whichever part of a tall one was tapped.
+            .overlay(alignment: .top) { CopiedCapsule(flash: copied).alignmentGuide(.top) { $0[.bottom] + 8 } }
         }
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)

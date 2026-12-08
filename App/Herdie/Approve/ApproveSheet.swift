@@ -91,6 +91,7 @@ struct ApproveSheet: View {
                 }
             }
         }
+        .copiedFlashHost()
         .presentationDetents(detents(card))
         .task(id: key) {
             tapGuard = TapGuard()

@@ -2,7 +2,8 @@ import Foundation
 
 /// Tap an inline code span to copy it. Markdown renders a span as a text run, which can't be tapped, but a link can.
 /// So each span becomes a link to a private `herdie-copy:` URL that carries the code, and the app copies instead of
-/// opening. Spans inside link text, link destinations, fenced and indented code blocks are left as they are.
+/// opening. Spans inside link destinations, fenced and indented code blocks are left as they are. Code in the text
+/// of a real link is unwrapped to plain text: a code span in a link can't keep the link's tint, and the link must.
 /// A span that crosses a line break is left alone, like the other chat rewrites here.
 public enum InlineCodeCopy {
     public static let scheme = "herdie-copy"
@@ -27,9 +28,12 @@ public enum InlineCodeCopy {
         var prevBlank = true, prevIndentedCode = false, inList = false
         for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
             let trimmed = line.drop(while: { $0 == " " })
+            // The line without its container: block quote markers, list markers, any indent.
+            let inner = unwrapped(line)
+            let quoted = trimmed.hasPrefix(">")
             let blank = trimmed.allSatisfy { $0 == "\t" || $0 == "\r" }
             if let open = fence {
-                if MarkdownLinks.closesFence(trimmed, open) { fence = nil }
+                if MarkdownLinks.closesFence(inner, open) { fence = nil }
                 out.append(String(line))
                 continue
             }
@@ -44,8 +48,8 @@ public enum InlineCodeCopy {
             if blank { out.append(String(line)); continue }
             if !indented { inList = isListMarker(trimmed) }
             // A backtick fence's info string can't hold a backtick: ```x``` is inline code.
-            if let opening = MarkdownLinks.fenceRun(trimmed), !indented,
-               !(opening.char == "`" && trimmed.dropFirst(opening.count).contains("`")) {
+            if let opening = MarkdownLinks.fenceRun(inner), !indented || inList || quoted,
+               !(opening.char == "`" && inner.dropFirst(opening.count).contains("`")) {
                 fence = opening
                 out.append(String(line))
             } else {
@@ -53,6 +57,21 @@ public enum InlineCodeCopy {
             }
         }
         return out.joined(separator: "\n")
+    }
+
+    /// `line` without leading blanks, `>` markers and list markers, so a fence is found wherever it is nested.
+    private static func unwrapped(_ line: Substring) -> Substring {
+        var s = line.drop(while: { $0 == " " || $0 == "\t" })
+        while true {
+            if s.first == ">" {
+                s = s.dropFirst().drop(while: { $0 == " " || $0 == "\t" })
+            } else if isListMarker(s) {
+                let marker = s.prefix { $0 != " " }
+                s = s.dropFirst(marker.count).drop(while: { $0 == " " || $0 == "\t" })
+            } else {
+                return s
+            }
+        }
     }
 
     private static func isListMarker(_ s: Substring) -> Bool {
@@ -65,8 +84,8 @@ public enum InlineCodeCopy {
     }
 
     static func rewriteLine(_ line: String) -> String {
-        var edits: [(Range<String.Index>, String)] = []
-        var opens: [(at: String.Index, edits: Int)] = []   // open `[`, and how many edits existed then
+        var edits: [(range: Range<String.Index>, copy: String, plain: String)] = []
+        var opens: [(edits: Int, image: Bool)] = []   // open `[`: how many edits existed then, and whether it opens image alt text
         var i = line.startIndex
         while i < line.endIndex {
             let c = line[i]
@@ -87,18 +106,24 @@ public enum InlineCodeCopy {
                 }
                 if !content.allSatisfy({ $0 == " " || $0 == "\t" }) {
                     let span = line[i..<close.upperBound]
-                    edits.append((i..<close.upperBound, "[\(span)](\(url(for: content).absoluteString))"))
+                    edits.append((i..<close.upperBound, "[\(span)](\(url(for: content).absoluteString))", escape(content)))
                 }
                 i = close.upperBound
             } else if c == "[" {
-                opens.append((i, edits.count))
+                opens.append((edits.count, i > line.startIndex && line[line.index(before: i)] == "!"))
                 i = line.index(after: i)
             } else if c == "]" {
                 let open = opens.popLast()
                 let next = line.index(after: i)
                 if line[next...].hasPrefix("("), let end = destinationEnd(in: line, from: line.index(after: next)) {
-                    // Link text (or image alt): spans in it are not copy targets.
-                    if let open { edits.removeSubrange(open.edits...) }
+                    // Spans in link text are not copy targets. In a link they become plain text; in image alt they stay.
+                    if let open {
+                        if open.image {
+                            edits.removeSubrange(open.edits...)
+                        } else {
+                            for k in open.edits..<edits.count { edits[k].copy = edits[k].plain }
+                        }
+                    }
                     i = end
                 } else {
                     i = next
@@ -109,8 +134,18 @@ public enum InlineCodeCopy {
         }
         guard !edits.isEmpty else { return line }
         var s = line
-        for (r, text) in edits.reversed() { s.replaceSubrange(r, with: text) }
+        for e in edits.reversed() { s.replaceSubrange(e.range, with: e.copy) }
         return s
+    }
+
+    /// Code as link text: markdown punctuation escaped, so it reads the same.
+    private static func escape(_ s: String) -> String {
+        var out = ""
+        for c in s {
+            if "\\`*_[]<>!~&|#".contains(c) { out.append("\\") }
+            out.append(c)
+        }
+        return out
     }
 
     /// The index after the `)` that ends a link destination starting at `from`, or nil.
