@@ -10,7 +10,10 @@ import Foundation
 ///   usual rules, under which an ambiguous prompt stays unanswerable;
 /// - the screen is the untouched standard prompt (`isStandardPrompt`): the cursor on row 1, row 1 exactly `Yes`,
 ///   a row exactly `No`, and the detail in the prompt block (`isShown(on:)`).
-/// Every key re-checks all three (`AgentActions.approve`, `answer`). Once the batch is answered, Claude Code writes the
+/// The card binds the call to the prompt block it shows (`bound(to:)`, `block`): every later screen must show that
+/// same block, whitespace aside. The stamp alone can't tell two prompts apart while hc lags (`approve Bash: ls` with the
+/// old `status_ms` over a block that reads `ls && rm -rf build`), nor can a detail that is only a prefix.
+/// Every key re-checks all of it (`AgentActions.approve`, `answer`). Once the batch is answered, Claude Code writes the
 /// message and the transcript catches up by itself.
 public struct UnwrittenCall: Equatable, Sendable {
     /// As the msg names it (`Write`, `Bash`, `Update`).
@@ -19,6 +22,9 @@ public struct UnwrittenCall: Equatable, Sendable {
     public var detail: String
     /// The msg cut the detail short (it ended in `…`): only the start of what the screen shows is known.
     public var isTruncated: Bool
+    /// The prompt block the card showed (`PromptScreen.promptBlock`), each line whitespace-collapsed, blank lines
+    /// dropped. Empty until `bound(to:)`: an unbound call is shown on no screen.
+    public var block: [String] = []
 
     public init?(statusKind: String?, msg: String?) {
         guard statusKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "permission",
@@ -28,6 +34,24 @@ public struct UnwrittenCall: Equatable, Sendable {
         detail = prompt.detail
         let trimmed = msg?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         isTruncated = trimmed.hasSuffix("…") || trimmed.hasSuffix("...")
+    }
+
+    /// This call bound to `screen`'s prompt block, as the card shows it.
+    public func bound(to screen: PromptScreen) -> UnwrittenCall {
+        var call = self
+        call.block = Self.normalised(screen.promptBlock)
+        return call
+    }
+
+    /// Whether `msg` is the message this call came from (its tool, detail and truncation; the block aside).
+    public func isFor(msg: String?) -> Bool {
+        guard var fresh = UnwrittenCall(statusKind: "permission", msg: msg) else { return false }
+        fresh.block = block
+        return fresh == self
+    }
+
+    static func normalised(_ lines: [String]) -> [String] {
+        lines.map(ScreenText.collapseWhitespace).filter { !$0.isEmpty }
     }
 
     /// True when no call is open where Herdie could read one: the main transcript and every unfinished subagent's.
@@ -44,12 +68,18 @@ public struct UnwrittenCall: Equatable, Sendable {
         return isShown(on: screen)
     }
 
+    /// The screen shows the block the card showed (`block`, non-empty, whitespace aside), and the detail is in it.
+    public func isShown(on screen: PromptScreen) -> Bool {
+        !block.isEmpty && Self.normalised(screen.promptBlock) == block && detailShown(on: screen)
+    }
+
     /// The detail is in the prompt block (`PromptScreen.promptBlock`), whitespace collapsed, either:
     /// - starting a line: the text from that line on begins with the detail, and unless the msg cut it short, ends
     ///   there or at a space (`rm a` is not `rm ab`);
     /// - for a path, as a whole line that is the path's tail from a `/` (`p2.txt`, `src/p2.txt`): the screen shows
     ///   files relative to the working folder.
-    public func isShown(on screen: PromptScreen) -> Bool {
+    /// Loose on its own (a prefix, a one-letter tail): `isShown` adds the block binding.
+    func detailShown(on screen: PromptScreen) -> Bool {
         let block = screen.promptBlock.map(ScreenText.collapseWhitespace)
         for i in block.indices where !block[i].isEmpty {
             let text = ScreenText.collapseWhitespace(block[i...].joined(separator: " "))

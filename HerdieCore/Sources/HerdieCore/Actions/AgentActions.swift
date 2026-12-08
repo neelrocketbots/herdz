@@ -113,16 +113,17 @@ public struct AgentActions: Sendable {
     }
 
     /// Answers a permission prompt whose call isn't written yet (`UnwrittenCall`), bound to the status and the screen:
-    /// 1. `expected.prompt` is set and its msg is `call`'s; `terminal.get` says blocked on exactly that prompt, with hc's
+    /// 1. `expected.prompt` is set and its msg is `call`'s (and `call` carries the block the card showed); `terminal.get` says blocked on exactly that prompt, with hc's
     ///    `kind` present and `permission`;
     /// 2. `currentPending(live)` re-reads the transcripts and still finds no open call (`.noneOpen`);
-    /// 3. a fresh screen is the standard prompt for `call` (`isStandardPrompt`; the cursor on row 1 for Allow);
+    /// 3. a fresh screen is the standard prompt for `call` and shows the very block the card showed (`isStandardPrompt`;
+    ///    the cursor on row 1 for Allow);
     /// 4. `terminal.get` again, as in 1, then the key: Allow's digit from that screen (`allowOnceKey`), Deny's Esc.
     /// Anything else throws `.promptChanged` and types nothing.
     func approveUnwritten(terminal: String, decision: ApprovalDecision, call: UnwrittenCall, expected: ApprovalExpectation,
                           currentPending: @Sendable (PromptStamp) async throws -> LiveCall) async throws {
-        guard expected.toolUseID == nil, let stamp = expected.prompt,
-              UnwrittenCall(statusKind: "permission", msg: stamp.msg) == call else { throw ActionError.promptChanged }
+        guard expected.toolUseID == nil, let stamp = expected.prompt, !call.block.isEmpty, call.isFor(msg: stamp.msg)
+        else { throw ActionError.promptChanged }
         let live = try await blockedPrompt(terminal: terminal, kind: "permission", stamp: stamp, kindRequired: true)
         try await requireNoneOpen(live, currentPending)
         let text: String

@@ -35,7 +35,7 @@ public enum PromptCard: Equatable, Sendable {
         guard kind != .unknown else { return fallback }
         guard let call = target?.call else {
             if isReading { return .reading }
-            if noOpenCall, let screen, let unwritten = UnwrittenCall(statusKind: statusKind, msg: msg),
+            if noOpenCall, let screen, let unwritten = UnwrittenCall(statusKind: statusKind, msg: msg)?.bound(to: screen),
                unwritten.isStandardPrompt(screen, cursorOnYes: true) {
                 return .permission(ApprovalPrompt(unwritten: unwritten, screen: screen), notes: PermissionNotes(screen: screen))
             }

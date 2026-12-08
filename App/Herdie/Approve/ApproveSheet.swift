@@ -154,7 +154,7 @@ struct ApproveSheet: View {
                              symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "xmark.message" : "xmark"),
                              role: d == .yes ? .allow : .deny,
                              spoken: withNote ? "\(ApprovalPrompt.label(d)) with note" : nil) {
-                    Task { await answer(d, shown: shown) }
+                    Task { await answer(d, shown: shown, unwritten: prompt.unwritten) }
                 }
                 .disabled(!canTap || !rule.offers(d))
                 .accessibilityHint(rule.offers(d) ? "" : "Clear the note to deny")
@@ -177,18 +177,19 @@ struct ApproveSheet: View {
         }
     }
 
-    private func answer(_ d: ApprovalDecision, shown: PromptStamp?) async {
+    /// `unwritten`: the screen-bound call as drawn, its block included; answered only while the card is still it.
+    private func answer(_ d: ApprovalDecision, shown: PromptStamp?, unwritten: UnwrittenCall?) async {
         // The same rule as the disabled look, checked at the tap: the look can lag a frame behind.
         guard guarded == currentKey, tapGuard.allows() else { return }
         // Only a note whose field is on show counts (the same rule as the buttons).
         let notes: PermissionNotes = if case .permission(_, let n) = model.prompts.card { n } else { PermissionNotes(allow: false, deny: false) }
         let text = PermissionNoteRule(typed: note, notes: notes).note
         if !text.isEmpty {
-            if await model.prompts.perform(d == .yes ? .allowWithNote(text) : .denyWithNote(text), shown: shown) { dismiss() }
+            if await model.prompts.perform(d == .yes ? .allowWithNote(text) : .denyWithNote(text), shown: shown, unwritten: unwritten) { dismiss() }
             return
         }
         // false: the prompt changed; stay open to show the refreshed request and model.approveError.
-        if await model.approve(d) { dismiss() }
+        if await model.approve(d, unwritten: unwritten) { dismiss() }
     }
 
     /// Runs a card action on the prompt as drawn (`shown`): refused if another prompt has replaced it.

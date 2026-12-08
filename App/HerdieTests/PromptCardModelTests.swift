@@ -47,6 +47,8 @@ private final class Runs: @unchecked Sendable {
     var approveRechecks: [LiveCall] = []
     /// While true, screen reads wait (a read in flight while the prompt changes).
     var holdScreen = false
+    /// Replaces the model's screen from now on (a prompt block that changed between card and tap).
+    var screen: String?
     var store: HerdrStore?
 }
 
@@ -76,7 +78,7 @@ private final class Runs: @unchecked Sendable {
     d.runner = StatusRunner()
     d.screen = { _ in
         while runs.lock.withLock({ runs.holdScreen }) { try await Task.sleep(for: .milliseconds(5)) }
-        return screen
+        return runs.lock.withLock { runs.screen } ?? screen
     }
     d.answer = { _, run, pending in
         let id = try await pending(run.expected.prompt ?? PromptStamp(statusMs: nil, msg: nil))
@@ -357,8 +359,9 @@ private let userOnly = #"{"type":"user","uuid":"u1","message":{"role":"user","co
     #expect(notes == PermissionNotes(allow: true, deny: true))
     #expect(m.prompts.bar.title == "Needs your approval")
 
-    // Allow is bound to the prompt and its screen, and re-checks that no call is open.
-    #expect(await m.approve(.yes))
+    // Allow is bound to the prompt and the block the card showed, and re-checks that no call is open.
+    #expect(call.block.contains("1 hi"))
+    #expect(await m.approve(.yes, unwritten: call))
     let stamp = PromptStamp(statusMs: 2_000_000, msg: parallelMsg)
     #expect(runs.lock.withLock { runs.approved } == [ApprovalExpectation(toolUseID: nil, prompt: stamp, unwritten: call)])
     #expect(runs.lock.withLock { runs.approveRechecks } == [.noneOpen])
@@ -369,7 +372,7 @@ private let userOnly = #"{"type":"user","uuid":"u1","message":{"role":"user","co
     let m = try await model(kind: "permission", msg: parallelMsg, line: userOnly + "\n", screen: parallelScreen, runs: runs)
     m.updatePromptRead(now: .now + PromptRead.giveUpAfter + .seconds(1))
     let call = try #require(m.prompts.card.unwritten)
-    #expect(await m.prompts.perform(.denyWithNote("not now")))
+    #expect(await m.prompts.perform(.denyWithNote("not now"), unwritten: call))
     let run = try #require(runs.runs.first)
     #expect(run.expected == ApprovalExpectation(toolUseID: nil, prompt: PromptStamp(statusMs: 2_000_000, msg: parallelMsg), unwritten: call))
     #expect(run.steps.allSatisfy { if case .all(let checks) = $0.check { checks.contains(.detail(call)) } else { false } })
@@ -383,4 +386,26 @@ private let userOnly = #"{"type":"user","uuid":"u1","message":{"role":"user","co
     m.updatePromptRead(now: .now + PromptRead.giveUpAfter + .seconds(1))
     #expect(!m.noOpenCall)
     guard case .fallback = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+}
+
+@MainActor @Test func aBlockThatChangedBetweenCardAndTapSendsNothing() async throws {
+    let runs = Runs()
+    let m = try await model(kind: "permission", msg: parallelMsg, line: userOnly + "\n", screen: parallelScreen, runs: runs)
+    m.updatePromptRead(now: .now + PromptRead.giveUpAfter + .seconds(1))
+    let shown = try #require(m.prompts.card.unwritten)
+    // Same stamp, same msg; the Mac's block now reads otherwise.
+    runs.lock.withLock { runs.screen = parallelScreen.replacingOccurrences(of: "  1 hi", with: "  1 bye") }
+    await m.prompts.readScreen()
+    #expect(m.prompts.card.unwritten != shown)
+    #expect(!(await m.approve(.yes, unwritten: shown)))
+    #expect(!(await m.approve(.no, unwritten: shown)))
+    #expect(m.approveError == ActionError.promptChanged.message)
+    #expect(!(await m.prompts.perform(.allowWithNote("x"), unwritten: shown)))
+    #expect(m.prompts.error == ActionError.promptChanged.message)
+    #expect(!(await m.prompts.perform(.cancel, unwritten: shown)))
+    #expect(m.prompts.error == ActionError.promptChanged.message)
+    #expect(runs.lock.withLock { runs.approves } == 0)
+    #expect(runs.runs.isEmpty)
+    // A screen-bound card shown, a named call now: refused too.
+    #expect(!(await m.approve(.yes, unwritten: m.prompts.card.unwritten.map { var c = $0; c.block = ["other"]; return c })))
 }

@@ -86,7 +86,7 @@ private let bashResult = #"{"type":"user","uuid":"r1","message":{"content":[{"ty
     #expect(card(screen: screen) == .fallback(lines: screen.lines, canCancel: true))
     // Nor does a bare suffix count: the path's tail must be a whole component.
     let tail = PromptScreen.parse(try edited { $0.replacingOccurrences(of: " p2.txt\n", with: " xp2.txt\n") })
-    #expect(UnwrittenCall(statusKind: "permission", msg: msg)?.isShown(on: tail) == false)
+    #expect(UnwrittenCall(statusKind: "permission", msg: msg)?.bound(to: tail).isShown(on: tail) == false)
     #expect(UnwrittenCall(statusKind: "permission", msg: "approve Write: ") == nil)
 }
 
@@ -125,11 +125,11 @@ private let bashResult = #"{"type":"user","uuid":"r1","message":{"content":[{"ty
 
      Esc to cancel · Tab to amend
     """)
-    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: python3 -c 'print(1)' && echo done")?.isShown(on: bash) == true)
-    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: python3 -c 'print(1)' &…")?.isShown(on: bash) == true)
+    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: python3 -c 'print(1)' && echo done")?.bound(to: bash).isShown(on: bash) == true)
+    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: python3 -c 'print(1)' &…")?.bound(to: bash).isShown(on: bash) == true)
     // Untruncated, a longer command on screen is another command.
-    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: python3 -c 'print(1)' &")?.isShown(on: bash) == false)
-    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: echo done")?.isShown(on: bash) == false)
+    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: python3 -c 'print(1)' &")?.bound(to: bash).isShown(on: bash) == false)
+    #expect(UnwrittenCall(statusKind: "permission", msg: "approve Bash: echo done")?.bound(to: bash).isShown(on: bash) == false)
 }
 
 // MARK: Pressing keys
@@ -164,8 +164,10 @@ private func actions(_ mac: Mac, _ log: CallLog, onInput: (@Sendable () -> Void)
 }
 
 private func expectation() throws -> ApprovalExpectation {
-    ApprovalExpectation(toolUseID: nil, prompt: shownStamp, unwritten: try #require(UnwrittenCall(statusKind: "permission", msg: msg)))
+    ApprovalExpectation(toolUseID: nil, prompt: shownStamp, unwritten: try shownCall())
 }
+/// The call as the card showed it: bound to the fixture's prompt block.
+private func shownCall() throws -> UnwrittenCall { try #require(card(screen: try parallel()).unwritten) }
 private let noPause: @Sendable (Duration) async throws -> Void = { _ in }
 private func sentNothing(_ log: CallLog) -> Bool { !log.methods.contains("terminal.keys") && !log.methods.contains("terminal.send") }
 
@@ -231,7 +233,7 @@ private func sentNothing(_ log: CallLog) -> Bool { !log.methods.contains("termin
 @Test func anExpectationForAnotherMessageSendsNothing() async throws {
     let log = CallLog()
     let other = ApprovalExpectation(toolUseID: nil, prompt: shownStamp,
-                                    unwritten: try #require(UnwrittenCall(statusKind: "permission", msg: "approve Write: /a/p3.txt")))
+                                    unwritten: try #require(UnwrittenCall(statusKind: "permission", msg: "approve Write: /a/p3.txt")).bound(to: try parallel()))
     await #expect(throws: ActionError.promptChanged) {
         try await actions(Mac(screens: [try parallelText()]), log)
             .approve(terminal: "t1", decision: .yes, expected: other, currentPending: { _ in .noneOpen })
@@ -265,7 +267,7 @@ private func noteRun(_ action: PromptAction) throws -> PromptRun {
 }
 
 @Test func everyStepOfAScreenBoundCardChecksTheDetail() throws {
-    let unwritten = try #require(UnwrittenCall(statusKind: "permission", msg: msg))
+    let unwritten = try shownCall()
     for action in [PromptAction.allowWithNote("use p3"), .denyWithNote("not now"), .cancel] {
         let run = try noteRun(action)
         #expect(run.statusKind == "permission")
@@ -339,4 +341,121 @@ private final class Tally: @unchecked Sendable {
     private let lock = NSLock()
     private var n = 0
     func next() -> Int { lock.withLock { defer { n += 1 }; return n } }
+}
+
+// MARK: Bound to the block the card showed (review I-1, I-2, M-1, M-2)
+
+/// A Bash prompt whose block shows `command`.
+private func bashScreen(_ command: String) -> String {
+    """
+    ────────────────────────────────────────
+     Bash command
+
+       \(command)
+       List files
+
+     Do you want to proceed?
+     ❯ 1. Yes
+       2. Yes, and don’t ask again for: ls *
+       3. No
+
+     Esc to cancel · Tab to amend
+    """
+}
+
+@Test func theCardCarriesTheBlockItShowed() throws {
+    let call = try shownCall()
+    #expect(call.block.contains("Create file") && call.block.contains("1 hi"))
+    #expect(call.block.last == "Do you want to create p2.txt?")
+    // An unbound call (no block) is never shown.
+    #expect(UnwrittenCall(statusKind: "permission", msg: msg)?.isShown(on: try parallel()) == false)
+}
+
+@Test func aDetailOnlyOutsideThePromptBlockFallsBack() throws {
+    // Only the block's own `p2.txt` line changes: `Write(p2.txt)` above the rule and the question still say p2.txt.
+    let text = try edited { $0.replacingOccurrences(of: "\n p2.txt\n", with: "\n p9.txt\n") }
+    #expect(text.contains("Write(p2.txt)") && text.contains("Do you want to create p2.txt?"))
+    let screen = PromptScreen.parse(text)
+    #expect(card(screen: screen) == .fallback(lines: screen.lines, canCancel: true))
+}
+
+@Test func anotherCommandsBlockUnderTheOldStampSendsNothing() async throws {
+    // The card showed `ls`; hc still says `approve Bash: ls` with the old status_ms, but the Mac shows another block.
+    let bashMsg = "approve Bash: ls"
+    let bashStamp = PromptStamp(statusMs: msgMs, msg: bashMsg)
+    let shown = try #require(card(msg: bashMsg, screen: PromptScreen.parse(bashScreen("ls"))).unwritten)
+    let other = PromptScreen.parse(bashScreen("ls && rm -rf build"))
+    #expect(!shown.isShown(on: other))
+    for decision in [ApprovalDecision.yes, .no] {
+        let log = CallLog()
+        await #expect(throws: ActionError.promptChanged) {
+            try await actions(Mac(screens: [bashScreen("ls && rm -rf build")], stamp: bashStamp), log)
+                .approve(terminal: "t1", decision: decision,
+                         expected: ApprovalExpectation(toolUseID: nil, prompt: bashStamp, unwritten: shown),
+                         currentPending: { _ in .noneOpen })
+        }
+        #expect(sentNothing(log))
+    }
+    // A truncated msg is a prefix: the block binding still refuses the longer command.
+    let cutMsg = "approve Bash: ls &…"
+    let cut = try #require(card(msg: cutMsg, screen: PromptScreen.parse(bashScreen("ls && pwd"))).unwritten)
+    #expect(!cut.isShown(on: other))
+    #expect(cut.isShown(on: PromptScreen.parse(bashScreen("ls  &&   pwd"))))     // whitespace only: the same block
+}
+
+@Test func aBlockThatChangedBetweenCardAndTapSendsNothing() async throws {
+    let changed = try edited { $0.replacingOccurrences(of: "  1 hi\n", with: "  1 bye\n") }
+    #expect(card(screen: PromptScreen.parse(changed)).unwritten != nil)    // a card of its own, but not the one shown
+    for decision in [ApprovalDecision.yes, .no] {
+        let log = CallLog()
+        await #expect(throws: ActionError.promptChanged) {
+            try await actions(Mac(screens: [changed]), log)
+                .approve(terminal: "t1", decision: decision, expected: try expectation(), currentPending: { _ in .noneOpen })
+        }
+        #expect(sentNothing(log))
+    }
+    // Note runs: every step's `.detail` check is the shown block.
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.mismatch(sent: 0)) {
+        try await actions(Mac(screens: [changed]), log).answer(terminal: "t1", run: try noteRun(.denyWithNote("no")),
+                                                               currentPending: { _ in .noneOpen }, pause: noPause)
+    }
+    #expect(sentNothing(log))
+    // And mid-run: the block changes after the Tab.
+    let log2 = CallLog()
+    let afterTab = changed.replacingOccurrences(of: "❯ 1. Yes\n", with: "❯ 1. Yes, and tell Claude what to do next\n")
+    await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
+        try await actions(Mac(screens: [try parallelText(), afterTab]), log2)
+            .answer(terminal: "t1", run: try noteRun(.allowWithNote("x")), currentPending: { _ in .noneOpen }, pause: noPause)
+    }
+    #expect(log2.params("terminal.send").isEmpty)
+}
+
+@Test func aOneLetterPathTailNeedsTheShownBlock() throws {
+    let oneLetter = { (name: String) in PromptScreen.parse("""
+    ────────────────────────────────────────
+     Create file
+     \(name)
+
+     Do you want to create \(name)?
+     ❯ 1. Yes
+       2. Yes, and switch to accept edits
+       3. No
+
+     Tab to amend · Esc to cancel
+    """) }
+    let shown = try #require(card(msg: "approve Write: /r/a", screen: oneLetter("a")).unwritten)
+    #expect(shown.isShown(on: oneLetter("a")))
+    // Another prompt whose block also has a line `a` (here: content) is still another block.
+    let other = PromptScreen.parse("""
+    ────────────────────────────────────────
+     Create file
+     b
+     a
+
+     Do you want to create b?
+     ❯ 1. Yes
+       3. No
+    """)
+    #expect(!shown.isShown(on: other))
 }

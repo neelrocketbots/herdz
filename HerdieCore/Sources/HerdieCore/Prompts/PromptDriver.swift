@@ -87,7 +87,7 @@ extension AgentActions {
         if let call = run.expected.unwritten {
             // Every step is bound to the screen (`PromptSteps.bound`): none goes unread.
             guard run.expected.toolUseID == nil, run.statusKind == "permission",
-                  UnwrittenCall(statusKind: "permission", msg: stamp.msg) == call,
+                  !call.block.isEmpty, call.isFor(msg: stamp.msg),
                   run.steps.allSatisfy({ step in
                       if case .all(let checks) = step.check { checks.contains(.detail(call)) } else { false }
                   }) else { throw ActionError.promptChanged }

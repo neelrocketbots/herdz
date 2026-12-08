@@ -69,8 +69,9 @@ final class PromptCardModel {
     ///
     /// Bound to the prompt on show at the tap (`shown`, the stamp the view showed, must still be it): the run carries
     /// that stamp and call, never ones read after an await. A prompt that changes during the screen read (another
-    /// stamp, call or kind of card) is refused with `.promptChanged`, Esc included.
-    func perform(_ action: PromptAction, shown: PromptStamp? = nil) async -> Bool {
+    /// stamp, call or kind of card) is refused with `.promptChanged`, Esc included. `drawn` is the screen-bound call as the
+    /// view drew it (`UnwrittenCall`, block included): the card, then and after the fresh read, must be for exactly it.
+    func perform(_ action: PromptAction, shown: PromptStamp? = nil, unwritten drawn: UnwrittenCall? = nil) async -> Bool {
         guard let chat, chat.claimPromptRun() else { return false }
         defer { chat.releasePromptRun() }
         error = nil
@@ -87,7 +88,7 @@ final class PromptCardModel {
         await readScreen()
         let card = self.card
         guard chat.shownPrompt == prompt, chat.pendingApproval?.call.id == callID, chat.blockedKind == kind,
-              Self.sameKind(card, tapped), card.unwritten == tapped.unwritten else {
+              Self.sameKind(card, tapped), tapped.unwritten == drawn, card.unwritten == drawn else {
             error = ActionError.promptChanged.message
             return false
         }
@@ -97,7 +98,7 @@ final class PromptCardModel {
         }
         let run = PromptRun(statusKind: card.statusKind ?? kind,
                             expected: ApprovalExpectation(toolUseID: callID, prompt: prompt,
-                                                          unwritten: callID == nil ? card.unwritten : nil),
+                                                          unwritten: callID == nil ? drawn : nil),
                             steps: steps)
         do {
             try await chat.sendPromptRun(run)

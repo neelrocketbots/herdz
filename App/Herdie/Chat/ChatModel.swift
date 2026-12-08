@@ -1283,18 +1283,24 @@ final class ChatModel {
     }
 
     /// Returns false when the prompt changed (the sheet should refresh instead of closing).
+    /// `shown`: the screen-bound card's call as the sheet drew it, block included (`UnwrittenCall`). Only that call, on
+    /// that block, is answered: a card that has since changed (another block, or a call now named) is refused here, and
+    /// `AgentActions` checks the live screen against the same block.
     @discardableResult
-    func approve(_ decision: ApprovalDecision) async -> Bool {
+    func approve(_ decision: ApprovalDecision, unwritten shown: UnwrittenCall? = nil) async -> Bool {
         // One in-flight gate: never alongside a prompt card's keys on the same prompt.
         guard !isAnswering, !isRunningPromptCard else { return false }
         isAnswering = true
         approveError = nil
         defer { isAnswering = false }
         // Bound to the prompt the sheet showed: the keys go only if the Mac still shows exactly it. With no call named,
-        // a screen-bound card binds to the prompt and its screen instead.
+        // a screen-bound card binds to the prompt and the block it showed instead.
         let callID = pendingApproval?.call.id
-        let expected = ApprovalExpectation(toolUseID: callID, prompt: isBlocked ? blockedPrompt : nil,
-                                           unwritten: callID == nil ? prompts.card.unwritten : nil)
+        if let shown, callID != nil || prompts.card.unwritten != shown {
+            approveError = ActionError.promptChanged.message
+            return false
+        }
+        let expected = ApprovalExpectation(toolUseID: callID, prompt: isBlocked ? blockedPrompt : nil, unwritten: shown)
         do {
             try await deps.approve(terminalID, decision, expected) { [weak self] live in
                 guard let self else { throw CancellationError() }
