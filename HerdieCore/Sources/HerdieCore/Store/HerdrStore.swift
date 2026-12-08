@@ -55,10 +55,11 @@ public final class HerdrStore {
             break  // the connection refetches the layout
         default:
             guard let a = event.terminal else { break }
+            let patch = Self.patch(for: event)
             if let existing = raw[a] {
-                raw[a] = existing.merging(event.data)
+                raw[a] = existing.merging(patch)
             } else {
-                var data = event.data
+                var data = patch
                 data["address"] = .string(a)
                 raw[a] = .object(data)
                 order.append(a)
@@ -66,6 +67,17 @@ public final class HerdrStore {
             update(a)
         }
         return true
+    }
+
+    /// The terminal fields an event changes. Most events' `data` is a patch of terminal fields, but a
+    /// `foreground` event's `data` is the new foreground itself, and `finished` carries no `state`
+    /// (and the program is gone).
+    static func patch(for event: HerdrEvent) -> [String: JSONValue] {
+        switch event.type {
+        case "foreground": ["foreground": event.data.isEmpty ? .null : .object(event.data)]
+        case "finished": event.data.merging(["state": .string("finished"), "foreground": .null]) { _, new in new }
+        default: event.data
+        }
     }
 
     public func setLayout(_ layout: HerdrLayout) { self.layout = layout }
