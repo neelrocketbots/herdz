@@ -16,7 +16,7 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"assistant","uuid":"a3","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"server_tool_use","id":"x"}]}}
 {"type":"user","uuid":"h1","sessionId":"s1","message":{"role":"user","content":"<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>PR 108</command-args>"}}
 {"type":"user","uuid":"h2","sessionId":"s1","message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n<summary>Background command \"Run tests\" completed (exit code 0)</summary>\n<result>All 42 tests passed.</result>\n</task-notification>"}}
-{"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```\n\nPR https://github.com/example/herdie/pull/12/files#diff-abc and apple/swift#70000. Mail me@example.com."}]}}
+{"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Run `cat rev-out.txt` then `git status`, or see [`docs`](https://herdr.dev). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```\n\nPR https://github.com/example/herdie/pull/12/files#diff-abc and apple/swift#70000. Mail me@example.com."}]}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
     /// The pasted-image message's uuid in `withImage`.

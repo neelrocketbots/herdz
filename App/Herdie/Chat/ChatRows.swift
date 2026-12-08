@@ -45,7 +45,7 @@ struct ChatItemRow: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("You")
         case .assistant(_, let text):
-            ChatMarkdown(text: text, repo: repo, selectable: false, codeTheme: prefs.terminalTheme).equatable().frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdown(text: text, repo: repo, selectable: false, codeTheme: prefs.terminalTheme, copyCode: true).equatable().frame(maxWidth: .infinity, alignment: .leading)
                 // A named container, so its headings, code and links stay separate elements.
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Claude")
