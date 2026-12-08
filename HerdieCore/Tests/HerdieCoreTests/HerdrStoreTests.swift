@@ -58,6 +58,16 @@ struct HerdrStoreTests {
         #expect(s.agents.isEmpty)
     }
 
+    /// A `turn` event's `state` is the turn's outcome, not the terminal's lifecycle (captured: `{"state":"done","turn":1}`).
+    @Test func turnEventKeepsTerminalLive() throws {
+        let s = try snapshotStore()
+        #expect(s.apply(HerdrEvent(type: "turn", terminal: "t16", seq: 101, data: ["state": .string("done"), "turn": .int(9)])))
+        let t = try #require(s.terminal("t16"))
+        #expect(t.isLive)
+        #expect(t.turn == 9)
+        #expect(s.agents.map(\.address) == ["t16"])
+    }
+
     @Test func removedEventDropsTerminal() throws {
         let s = try snapshotStore()
         s.apply(HerdrEvent(type: "removed", terminal: "t2v", seq: 101, data: [:]))
