@@ -11,6 +11,12 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
     private var _silent: Set<String> = []
     private var _holdShutdown = false
     private var _hangClose = false
+    private var _listed: [JSONValue]?
+    /// What `terminal.list` answers; the subscribe terminals when nil.
+    var listed: [JSONValue]? {
+        get { lock.withLock { _listed } }
+        set { lock.withLock { _listed = newValue } }
+    }
     /// Methods the fake hc never answers (to simulate a stalled or half-open link).
     var silent: Set<String> {
         get { lock.withLock { _silent } }
@@ -49,7 +55,7 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
                 return reply(req, .object(["seq": .int(10), "terminals": .array(docsOnly ? [] : terminals)]))
             case "doc.get": return reply(req, .object(["value": .null, "version": .int(0)]))
             case "machine.exec": return reply(req, .object(["code": .int(0), "stdout": .string(""), "stderr": .string(""), "timed_out": .bool(false)]))
-            case "terminal.list": return reply(req, .object(["terminals": .array(terminals), "hidden_finished": .int(0), "machines": .array([])]))
+            case "terminal.list": return reply(req, .object(["terminals": .array(self?.listed ?? terminals), "hidden_finished": .int(0), "machines": .array([])]))
             default: return replyError(req, kind: "not_found")
             }
         }

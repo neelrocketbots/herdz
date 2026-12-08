@@ -20,6 +20,13 @@ public enum ConnectionState: Equatable, Sendable {
     }
 }
 
+extension ConnectionState {
+    public enum PullAction: Equatable, Sendable { case resync, restart }
+
+    /// What a pull to reload does: resync while connected, otherwise do what the banner's retry does.
+    public var pullAction: PullAction { self == .connected ? .resync : .restart }
+}
+
 @MainActor
 @Observable
 public final class ConnectionController {
@@ -81,6 +88,33 @@ public final class ConnectionController {
         await task?.value
         if generation == gen { state = .idle }
     }
+
+    /// Pull to reload: a fresh terminal listing and layout from the live session, applied to the store.
+    /// The event streams keep running. `terminal.list` carries no seq, so if events landed while it was
+    /// in flight the listing may predate them: it is fetched again (a few times) before it is applied.
+    /// Returns false when there is no live session or a call failed (the session's own checks handle a dead link).
+    @discardableResult
+    public func resync() async -> Bool {
+        guard state == .connected, let req = requests else { return false }
+        let gen = generation
+        for attempt in 0..<Self.resyncAttempts {
+            let before = store.seq
+            do {
+                let list = try await req.call("terminal.list", ["all": .bool(true)])
+                let layout = try await Self.fetchLayout(req)
+                guard isCurrent(gen), requests === req else { return false }
+                if store.seq != before, attempt < Self.resyncAttempts - 1 { continue }
+                store.applyListing(terminals: list["terminals"]?.arrayValue ?? [])
+                store.setLayout(layout)
+                return true
+            } catch {
+                return false
+            }
+        }
+        return false
+    }
+
+    private nonisolated static let resyncAttempts = 3
 
     /// True while run `gen` is the live one and its task is not cancelled. Checked before every
     /// publish of state, requests, or store changes, so a superseded run can't leak into a newer one.

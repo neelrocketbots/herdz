@@ -158,6 +158,35 @@ final class AppModel {
         startConnection()
     }
 
+    /// Pull to reload. Connected: a fresh terminal listing and layout on the live session (repairs anything an
+    /// event misapplied). Otherwise: what the banner's retry does, then waits for it to connect or fail.
+    /// Ends after `refreshCap` whatever happens (the wait for a connection stops; a restart under way carries on).
+    @ObservationIgnored var refreshCap: Duration = .seconds(10)
+
+    func refresh() async {
+        let work = Task { @MainActor in
+            if let c = connection, c.state.pullAction == .resync {
+                await c.resync()
+                return
+            }
+            await restartConnection()
+            while !Task.isCancelled {
+                switch connection?.state {
+                case .connected, .failed, nil: return
+                default: try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+        let cap = refreshCap
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await work.value }
+            group.addTask { try? await Task.sleep(for: cap) }
+            await group.next()
+            group.cancelAll()
+            work.cancel()   // `work.value` ignores the group's cancellation, so the group would wait for it
+        }
+    }
+
     func stopConnection() async {
         stopsInFlight += 1
         defer { stopsInFlight -= 1 }
