@@ -335,12 +335,21 @@ final class ChatModel {
     private func refreshStatus(force: Bool) async {
         // While the sheet waits for the request, as often as the transcript: the prompt may be a subagent's,
         // and only a listing taken after the block began can name any call.
-        let interval = isReadingPrompt ? PromptRead.retryInterval : Self.subagentInterval
+        let fast = isReadingPrompt || needsListingSinceBlock
+        let interval = fast ? PromptRead.retryInterval : Self.subagentInterval
         let due = subagentsRefreshedAt.map { ContinuousClock.now - $0 >= interval } ?? true
-        if force || (due && (isWorking || isReadingPrompt || subagents.runningCount > 0)) {
+        if force || (due && (isWorking || fast || subagents.runningCount > 0)) {
             await refreshSubagents(tails: isBlocked ? .unfinished : .running)
         }
         await refreshRepo()
+    }
+
+    /// Blocked with no call named, and no subagent listing from after the block began (none landed, or each failed):
+    /// nothing can name the call until one does. Keeps the listing at the reading pace after the 10 s window too,
+    /// which only decides the spinner, so a late listing still turns the fallback into the real card.
+    private var needsListingSinceBlock: Bool {
+        guard isBlocked, let ms = blockedPrompt?.statusMs, ms > 0, pendingApproval == nil else { return false }
+        return subagents.now < Int64((ms + 999) / 1000)
     }
 
     var canReadFooter: Bool { deps.screen != nil }
@@ -1480,7 +1489,8 @@ final class ChatModel {
     private func poll() async {
         var wasWorking = isWorking
         while !Task.isCancelled {
-            do { try await Task.sleep(for: isReadingPrompt ? PromptRead.retryInterval : Self.pollInterval) } catch { return }
+            let fast = isReadingPrompt || needsListingSinceBlock
+            do { try await Task.sleep(for: fast ? PromptRead.retryInterval : Self.pollInterval) } catch { return }
             let due = isWorking || isReadingPrompt || wasWorking
             wasWorking = isWorking
             updateSpaceID()
