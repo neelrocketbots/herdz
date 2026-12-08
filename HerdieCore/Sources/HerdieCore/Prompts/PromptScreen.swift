@@ -51,6 +51,10 @@ public struct PromptScreen: Equatable, Sendable {
     public var offersAmend = false
     /// The bottom of the screen, blank edges trimmed, for the fallback card.
     public var lines: [String] = []
+    /// The prompt itself: from the line after the nearest full-width `─` rule above the rows down to the line before
+    /// row 1, blank edges trimmed (`Create file`, `p2.txt`, the content, `Do you want to create p2.txt?`). Empty
+    /// without rows or without that rule.
+    public var promptBlock: [String] = []
 
     public static let lineCount = 30
     /// How far above the first row the question header may be.
@@ -105,6 +109,9 @@ public struct PromptScreen: Equatable, Sendable {
         screen.highlighted = cursorRow
         screen.onSubmitRow = cursorRow == nil
         screen.offersAmend = all[(last.index + 1)...].contains { $0.contains("Tab to amend") }
+        if let top = all[..<first.index].lastIndex(where: ClaudeScreen.isRule) {
+            screen.promptBlock = ClaudeScreen.trimBlankEdges(Array(all[(top + 1)..<first.index]))
+        }
         readHeader(all, firstRow: first.index, into: &screen)
         return screen
     }
@@ -270,6 +277,7 @@ public struct PromptScreen: Equatable, Sendable {
         case .highlighted(let n): return highlighted == n
         case .onSubmitRow: return onSubmitRow
         case .amendable: return offersAmend
+        case .detail(let call): return call.isShown(on: self)
         case .question(let text): return question.map { Self.squash($0) == Self.squash(text) } ?? false
         case .checked(let set, let range):
             return range.allSatisfy { n in row(n)?.checked.map { $0 == set.contains(n) } ?? false }
@@ -308,6 +316,8 @@ public indirect enum ScreenCheck: Equatable, Sendable {
     case onSubmitRow
     /// The footer offers `Tab to amend`.
     case amendable
+    /// The prompt block shows this unwritten call's detail (`UnwrittenCall.isShown(on:)`).
+    case detail(UnwrittenCall)
     /// The current question, whitespace ignored.
     case question(String)
     /// Exactly the rows in `set` are `[✔]` among `rows`, and every row in `rows` has a checkbox.

@@ -48,6 +48,29 @@ public enum PromptSteps {
     public static let escape = [PromptStep(check: .noRead, input: .keys(["esc"]))]
 
     public static func make(_ action: PromptAction, card: PromptCard, screen: PromptScreen?) -> [PromptStep]? {
+        let steps = unbound(action, card: card, screen: screen)
+        guard let call = card.unwritten else { return steps }
+        return steps.map { bound($0, to: call) }
+    }
+
+    /// A screen-bound card's steps (no call to re-check, `UnwrittenCall`): each also needs the call's detail on
+    /// screen, and row 1 still `Yes` wherever the step doesn't check row 1 itself (only the note typed after Tab on
+    /// Yes does, as `amendYes`). Esc, which goes unread elsewhere, gets the same check.
+    static func bound(_ steps: [PromptStep], to call: UnwrittenCall) -> [PromptStep] {
+        steps.map { step in
+            var checks: [ScreenCheck] = switch step.check {
+            case .noRead: []
+            case .all(let all): all
+            default: [step.check]
+            }
+            let checksRowOne = checks.contains { if case .row(1, _, _) = $0 { true } else { false } }
+            if !checksRowOne { checks.append(.row(1, "Yes", prefix: false)) }
+            checks.append(.detail(call))
+            return PromptStep(check: .all(checks), input: step.input, answer: step.answer)
+        }
+    }
+
+    private static func unbound(_ action: PromptAction, card: PromptCard, screen: PromptScreen?) -> [PromptStep]? {
         switch (action, card) {
         case (.cancel, .fallback(_, let canCancel)):
             return canCancel ? escape : nil

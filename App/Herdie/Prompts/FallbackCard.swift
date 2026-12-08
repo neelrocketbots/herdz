@@ -21,6 +21,10 @@ struct FallbackCard: View {
                 SubagentAskLabel(description: description)
             }
             if !lines.isEmpty {
+                // The Mac's screen: its numbered options are not buttons here.
+                Label("Read only", systemImage: "eye")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityLabel("The Mac's screen, read only")
                 // Capped like the dialog sheet: past it the columns only scroll sideways.
                 DialogText(lines: lines).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(minHeight: 120, maxHeight: 320)
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))

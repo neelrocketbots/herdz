@@ -45,7 +45,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
 @Test func keysGoOnlyOnceTheScreenShowsTheExpectedRow() async throws {
     let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt"), try Fixture.text("prompt-plan-approval.txt")])
     let log = CallLog()
-    try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     #expect(log.methods.filter { $0 == "terminal.read" }.count == 2)
     #expect(log.params("terminal.keys").map { $0["keys"] } == [.array([.string("2")])])
     #expect(Array(log.methods.suffix(2)) == ["terminal.get", "terminal.keys"])     // a fresh get right before the key
@@ -55,7 +55,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt")])
     let log = CallLog()
     await #expect(throws: PromptDriveError.mismatch(sent: 0)) {
-        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     #expect(!log.methods.contains("terminal.keys") && !log.methods.contains("terminal.send"))
     #expect(log.methods.filter { $0 == "terminal.read" }.count == PromptDriver.checks)
@@ -66,7 +66,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
     let log = CallLog()
     await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
-        try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     #expect(log.params("terminal.keys").count == 1)
     #expect(log.params("terminal.send").isEmpty)
@@ -75,7 +75,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
 @Test func textIsTypedWithForce() async throws {
     let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt"), try Fixture.text("prompt-plan-approval-3.txt")])
     let log = CallLog()
-    try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" }, pause: noPause)
+    try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     let send = try #require(log.params("terminal.send").first)
     #expect(send["text"] == .string("Add a test step"))
     #expect(send["force"] == .bool(true))
@@ -86,7 +86,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let log = CallLog()
     await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
         try await actions(mac, log, onInput: { mac.newPrompt() })
-            .answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" }, pause: noPause)
+            .answer(terminal: "t1", run: run(revise), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     #expect(log.params("terminal.send").isEmpty)
 }
@@ -95,7 +95,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")], state: "idle")
     let log = CallLog()
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     #expect(!log.methods.contains("terminal.keys"))
     #expect(!log.methods.contains("terminal.read"))
@@ -105,7 +105,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")], kind: "question")
     let log = CallLog()
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     #expect(!log.methods.contains("terminal.keys"))
 }
@@ -114,7 +114,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
     let log = CallLog()
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_other" }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_other") }, pause: noPause)
     }
     #expect(!log.methods.contains("terminal.keys"))
 }
@@ -123,9 +123,9 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
     let log = CallLog()
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(mac, log).answer(terminal: "t1", run: run([approve], id: nil), currentPending: { _ in nil }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: run([approve], id: nil), currentPending: { _ in .unknown }, pause: noPause)
     }
-    try await actions(mac, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in nil }, pause: noPause)
+    try await actions(mac, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in .unknown }, pause: noPause)
     #expect(log.params("terminal.keys").map { $0["keys"] } == [.array([.string("esc")])])
     #expect(!log.methods.contains("terminal.read"))                // Esc needs no screen check
 }
@@ -135,11 +135,11 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let log = CallLog()
     let unstamped = PromptRun(statusKind: "permission", expected: ApprovalExpectation(toolUseID: "toolu_plan", prompt: nil), steps: [approve])
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(mac, log).answer(terminal: "t1", run: unstamped, currentPending: { _ in "toolu_plan" }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: unstamped, currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     let escape = PromptRun(statusKind: nil, expected: ApprovalExpectation(toolUseID: nil, prompt: nil), steps: PromptSteps.escape)
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(mac, log).answer(terminal: "t1", run: escape, currentPending: { _ in nil }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: escape, currentPending: { _ in .unknown }, pause: noPause)
     }
     #expect(log.methods.isEmpty)
 }
@@ -149,11 +149,11 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     mac.newPrompt()
     let log = CallLog()
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(mac, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in nil }, pause: noPause)
+        try await actions(mac, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in .unknown }, pause: noPause)
     }
     let idle = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")], state: "idle")
     await #expect(throws: ActionError.promptChanged) {
-        try await actions(idle, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in nil }, pause: noPause)
+        try await actions(idle, log).answer(terminal: "t1", run: run(PromptSteps.escape, id: nil), currentPending: { _ in .unknown }, pause: noPause)
     }
     #expect(!log.methods.contains("terminal.keys"))
 }
@@ -162,7 +162,7 @@ private let revise = [PromptStep(check: .row(3, PlanPrompt.reviseLabel, prefix: 
     let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt")])
     let pauses = Pauses()
     await #expect(throws: PromptDriveError.mismatch(sent: 0)) {
-        try await actions(mac, CallLog()).answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" },
+        try await actions(mac, CallLog()).answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") },
                                                  pause: { pauses.add($0) })
     }
     #expect(pauses.all == Array(repeating: PromptDriver.poll, count: PromptDriver.checks - 1))
@@ -195,7 +195,7 @@ private final class Pauses: @unchecked Sendable {
     let log = CallLog()
     await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
         try await actions(mac, log, inputFails: "unavailable")
-            .answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+            .answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     #expect(log.params("terminal.keys").count == 1)
 }
@@ -205,7 +205,7 @@ private final class Pauses: @unchecked Sendable {
     let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
     let log = CallLog()
     await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
-        try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in "toolu_plan" },
+        try await actions(mac, log).answer(terminal: "t1", run: run(revise), currentPending: { _ in .named("toolu_plan") },
                                            pause: { _ in throw CancellationError() })
     }
     #expect(log.params("terminal.keys").count == 1)
@@ -218,7 +218,7 @@ private final class Pauses: @unchecked Sendable {
     let log = CallLog()
     await #expect(throws: ActionError.promptChanged) {
         try await actions(mac, log, onRead: { mac.newPrompt() })
-            .answer(terminal: "t1", run: run([approve]), currentPending: { _ in "toolu_plan" }, pause: noPause)
+            .answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
     #expect(log.methods.filter { $0 == "terminal.read" }.count == 2)
     #expect(!log.methods.contains("terminal.keys") && !log.methods.contains("terminal.send"))

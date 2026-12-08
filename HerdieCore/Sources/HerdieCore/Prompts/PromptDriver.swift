@@ -63,10 +63,13 @@ extension AgentActions {
     /// Answers a prompt card, step by step, only while it is the prompt the user saw.
     ///
     /// 0. A run with no shown prompt (`run.expected.prompt == nil`) sends nothing; neither does one without a named
-    ///    call, unless it is just Esc.
-    /// 1. `terminal.get`: blocked, `kind` as `run.statusKind` (when both are known), and the same `status_ms` and msg
-    ///    as `run.expected.prompt`. Then `currentPending(live)` must still name `run.expected.toolUseID`.
+    ///    call, unless it is just Esc or bound to a call-less prompt (`run.expected.unwritten`, whose msg must be the
+    ///    shown prompt's, with `kind` `permission`).
+    /// 1. `terminal.get`: blocked, `kind` as `run.statusKind` (when both are known; hc must send it for an unwritten
+    ///    call), and the same `status_ms` and msg as `run.expected.prompt`. Then `currentPending(live)` must still name
+    ///    `run.expected.toolUseID`.
     /// 2. For each step: read the screen until it satisfies the step's check (`PromptDriver`; `.noRead` skips this),
+    ///    for an unwritten call `currentPending` again, which must still find no open call (`.noneOpen`),
     ///    `terminal.get` again with the checks of 1, then press (keys, or a force-send for text). The same
     ///    `status_ms` means the same prompt, so the same call.
     ///
@@ -76,21 +79,30 @@ extension AgentActions {
     /// and the user must finish in the terminal. A race remains, as for `approve`: hc has no atomic guard between
     /// get and keys.
     public func answer(terminal: String, run: PromptRun,
-                       currentPending: @Sendable (PromptStamp) async throws -> String?,
+                       currentPending: @Sendable (PromptStamp) async throws -> LiveCall,
                        pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async throws {
         guard let stamp = run.expected.prompt else { throw ActionError.promptChanged }
         guard !run.steps.isEmpty else { return }
-        if run.expected.toolUseID == nil, !run.isEscapeOnly { throw ActionError.promptChanged }
-        let live = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp)
+        let unwritten = run.expected.unwritten != nil
+        if let call = run.expected.unwritten {
+            // Every step is bound to the screen (`PromptSteps.bound`): none goes unread.
+            guard run.expected.toolUseID == nil, run.statusKind == "permission",
+                  UnwrittenCall(statusKind: "permission", msg: stamp.msg) == call,
+                  run.steps.allSatisfy({ step in
+                      if case .all(let checks) = step.check { checks.contains(.detail(call)) } else { false }
+                  }) else { throw ActionError.promptChanged }
+        } else if run.expected.toolUseID == nil, !run.isEscapeOnly { throw ActionError.promptChanged }
+        let live = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp, kindRequired: unwritten)
         if let id = run.expected.toolUseID {
-            let pending: String?
+            let pending: LiveCall
             do { pending = try await currentPending(live) } catch { throw ActionError.from(error) }
-            guard pending == id else { throw ActionError.promptChanged }
+            guard pending == .named(id) else { throw ActionError.promptChanged }
         }
         for (sent, step) in run.steps.enumerated() {
             do {
                 if step.check != .noRead { try await waitForScreen(terminal, step.check, pause: pause) }
-                _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp)
+                if unwritten { try await requireNoneOpen(live, currentPending) }
+                _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp, kindRequired: unwritten)
             } catch {
                 if sent > 0 { throw PromptDriveError.mismatch(sent: sent) }
                 throw error

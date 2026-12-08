@@ -416,11 +416,11 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     let run = PromptRun(statusKind: "permission",
                         expected: ApprovalExpectation(toolUseID: nil, prompt: PromptStamp(statusMs: 1, msg: "approve plan")),
                         steps: PromptSteps.escape)
-    _ = try? await chat.answer("t1", run) { _ in nil }   // still Mac A: its check goes there
+    _ = try? await chat.answer("t1", run) { _ in .unknown }   // still Mac A: its check goes there
     #expect(macA.actions.contains("terminal.get"))
     await app.switchMac(to: b.id)
     try await waitConnected(app)
-    await #expect(throws: ActionError.offline) { try await chat.answer("t1", run) { _ in nil } }
+    await #expect(throws: ActionError.offline) { try await chat.answer("t1", run) { _ in .unknown } }
     #expect(macB.actions.isEmpty)
     await app.stopConnection()
 }

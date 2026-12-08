@@ -144,10 +144,10 @@ private func toolUseLine(_ uuid: String, _ calls: [(id: String, name: String)]) 
 
 private final class ApproveCapture: @unchecked Sendable {
     var expected: String?? = .none
-    var recheck: String?? = .none
+    var recheck: LiveCall? = .none
 }
 
-@MainActor private func blockedModel(_ src: MemorySource, path: String, approve: (@Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void)? = nil) throws -> (ChatModel, HerdrStore) {
+@MainActor private func blockedModel(_ src: MemorySource, path: String, approve: (@Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> LiveCall) async throws -> Void)? = nil) throws -> (ChatModel, HerdrStore) {
     let store = HerdrStore()
     // Blocked at 2000 s on the Mac clock; the subagent listing (none) is taken at 2000 s, so it can name the call.
     let blocked = t1JSON.replacingOccurrences(of: "idle", with: "blocked").replacingOccurrences(of: #""turn":1,"#, with: #""turn":1,"status_ms":2000000,"#)
@@ -172,7 +172,7 @@ private final class ApproveCapture: @unchecked Sendable {
     #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse).decisions == [.no])
     await model.approve(.yes)
     #expect(capture.expected == .some(nil))
-    #expect(capture.recheck == .some(nil))
+    #expect(capture.recheck == .some(.unknown))
 }
 
 @MainActor @Test func yesIsNotOfferedForAnOpenSubagentCall() async throws {
@@ -198,7 +198,7 @@ private final class ApproveCapture: @unchecked Sendable {
     #expect(ApprovalPrompt(pending: model.transcript.pendingToolUse).decisions == [.yes, .no])
     await model.approve(.yes)
     #expect(capture.expected == .some("toolu_1"))
-    #expect(capture.recheck == .some("toolu_1"))
+    #expect(capture.recheck == .some(.named("toolu_1")))
 }
 
 private final class Located: @unchecked Sendable { var ref: SessionRef? }

@@ -22,11 +22,11 @@ struct ChatDeps: Sendable {
     var send: @Sendable (String, String) async throws -> Bool?
     var stop: @Sendable (String) async throws -> String
     /// Terminal, decision, what the sheet showed, and the re-check: given the live prompt from `terminal.get`,
-    /// the call it is for now (see `AgentActions.approve`).
-    var approve: @Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void
+    /// the call it is for now, or that none is open (see `AgentActions.approve`).
+    var approve: @Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> LiveCall) async throws -> Void
     /// Runs a prompt card's keys (notes, plans, questions, the fallback's Esc), bound like `approve`: terminal, the run,
     /// and the same re-check (see `AgentActions.answer`).
-    var answer: @Sendable (String, PromptRun, @Sendable (PromptStamp) async throws -> String?) async throws -> Void = { _, _, _ in
+    var answer: @Sendable (String, PromptRun, @Sendable (PromptStamp) async throws -> LiveCall) async throws -> Void = { _, _, _ in
         throw ActionError.unavailable
     }
     /// Sets Herdr's shared `herdr.seen` to the terminal's turn (best effort).
@@ -270,6 +270,10 @@ final class ChatModel {
                                listedAtSec: subagents.now > 0 ? Int(subagents.now) : nil,
                                statusMsg: prompt?.msg)
     }
+
+    /// No call is open in the transcripts as read (`UnwrittenCall.noOpenCall`): a call-less permission prompt may get
+    /// a screen-bound card.
+    var noOpenCall: Bool { UnwrittenCall.noOpenCall(main: transcript, subagents: subagents.agents) }
 
     /// The subagent's own chat, read-only; one per subagent while this session lasts. Nil before the session is known.
     func subagentChatModel(for id: String) -> SubagentChatModel? {
@@ -1286,8 +1290,11 @@ final class ChatModel {
         isAnswering = true
         approveError = nil
         defer { isAnswering = false }
-        // Bound to the prompt the sheet showed: the keys go only if the Mac still shows exactly it.
-        let expected = ApprovalExpectation(toolUseID: pendingApproval?.call.id, prompt: isBlocked ? blockedPrompt : nil)
+        // Bound to the prompt the sheet showed: the keys go only if the Mac still shows exactly it. With no call named,
+        // a screen-bound card binds to the prompt and its screen instead.
+        let callID = pendingApproval?.call.id
+        let expected = ApprovalExpectation(toolUseID: callID, prompt: isBlocked ? blockedPrompt : nil,
+                                           unwritten: callID == nil ? prompts.card.unwritten : nil)
         do {
             try await deps.approve(terminalID, decision, expected) { [weak self] live in
                 guard let self else { throw CancellationError() }
@@ -1311,14 +1318,14 @@ final class ChatModel {
     /// The approval's re-check, just before keys are typed: both transcripts again (the main one, and every
     /// unfinished subagent's), then the call that `live` (the prompt `terminal.get` just returned, not the
     /// store's possibly lagging copy) is for. A read that fails throws instead of answering from what was
-    /// read before, so no keys are typed on a stale view.
-    private func recheckPending(live: PromptStamp) async throws -> String? {
+    /// read before, so no keys are typed on a stale view. With no call named, whether any call is open at all.
+    private func recheckPending(live: PromptStamp) async throws -> LiveCall {
         syncAgent()
         let read = await reload()
         updatePromptRead()
         guard read else { throw ActionError.promptChanged }
         try await readSubagents(tails: .unfinished)
-        return approvalTarget(for: live)?.call.id
+        return LiveCall(target: approvalTarget(for: live), main: transcript, subagents: subagents.agents)
     }
 
     /// The approve sheet calls this when it appears, so an old failure isn't shown for a new prompt.

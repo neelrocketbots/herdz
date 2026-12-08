@@ -219,7 +219,8 @@ struct PermissionNoteRule {
     }
 }
 
-/// The request in full: tool, diff counts, the command or path (with Copy), and the diff.
+/// The request in full: tool, diff counts, the command or path (with Copy), and the diff (or, for a call not written
+/// yet, the Mac's prompt).
 struct ApprovalRequestCard: View {
     let prompt: ApprovalPrompt
     @State private var copies = 0
@@ -252,6 +253,11 @@ struct ApprovalRequestCard: View {
                 Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if !prompt.diff.isEmpty { DiffView(lines: prompt.diff) }
+            // A call not written yet: the request is what the Mac's prompt shows, verbatim.
+            if !prompt.screenLines.isEmpty {
+                DialogText(lines: prompt.screenLines).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

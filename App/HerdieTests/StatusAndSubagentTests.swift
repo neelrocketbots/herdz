@@ -46,7 +46,7 @@ private func meta(_ toolUseID: String, finished: Bool = false) -> String {
 
 private final class Capture: @unchecked Sendable {
     var expected: String?? = .none
-    var recheck: String?? = .none
+    var recheck: LiveCall? = .none
 }
 
 @MainActor
@@ -148,7 +148,7 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
     #expect(ApprovalPrompt(pending: target.call).decisions == [.yes, .no])
     #expect(await m.approve(.yes))
     #expect(capture.expected == .some("toolu_sub"))
-    #expect(capture.recheck == .some("toolu_sub"))
+    #expect(capture.recheck == .some(.named("toolu_sub")))
 }
 
 @MainActor @Test func subagentCallAnsweredOnTheMacFailsTheRecheck() async throws {
@@ -164,7 +164,7 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
     src.set(dir + "/agent-a1.jsonl", toolUse("s1", [("toolu_sub", "Bash")], sidechain: true) + toolResult("toolu_sub", sidechain: true))
     await m.approve(.yes)
     #expect(capture.expected == .some("toolu_sub"))
-    #expect(capture.recheck == .some(nil))
+    #expect(capture.recheck == .some(.unknown))
 }
 
 @MainActor @Test func twoAskingSubagentsOfferOnlyNo() async throws {
@@ -268,7 +268,7 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
             + toolUse("s2", [("toolu_sub_b", "Bash")], sidechain: true))
     await m.approve(.yes)
     #expect(capture.expected == .some("toolu_sub"))
-    #expect(capture.recheck == .some("toolu_sub_b"))
+    #expect(capture.recheck == .some(.named("toolu_sub_b")))
 }
 
 @MainActor @Test func openMainAndSubagentCallsOfferOnlyNo() async throws {
@@ -327,7 +327,7 @@ private let promptB = PromptStamp(statusMs: 2_005_000, msg: "approve Bash: rm -r
 /// Main call A (`touch a`) and subagent b1's call B (`rm -rf x`) are open; the store shows A's prompt.
 @MainActor
 private func liveModel(_ live: PromptStamp,
-                       fake: (@Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> String?) async throws -> Void)? = nil)
+                       fake: (@Sendable (String, ApprovalDecision, ApprovalExpectation, @Sendable (PromptStamp) async throws -> LiveCall) async throws -> Void)? = nil)
     async throws -> (ChatModel, PromptChannel, StatusRunner) {
     let src = MemorySource()
     let runner = StatusRunner()
@@ -382,7 +382,7 @@ private func liveModel(_ live: PromptStamp,
     runner.listing.withLock { $0 = "2005\n2004 agent-b1.jsonl\n" }
     await m.approve(.yes)
     #expect(capture.expected == .some("toolu_a"))
-    #expect(capture.recheck == .some("toolu_b"))
+    #expect(capture.recheck == .some(.named("toolu_b")))
 }
 
 @Test func stripSymbolsFollowContextAndPRState() {

@@ -36,12 +36,15 @@ private let bashScreen = """
 private final class Runs: @unchecked Sendable {
     let lock = NSLock()
     var runs: [PromptRun] = []
-    var rechecked: [String?] = []
+    var rechecked: [LiveCall] = []
     var fail: Error?
     /// Each run waits this long after its re-check (overlap tests).
     var hold: Duration = .zero
     var sends = 0
     var approves = 0
+    /// What each plain Allow/Deny was bound to, and its re-check.
+    var approved: [ApprovalExpectation] = []
+    var approveRechecks: [LiveCall] = []
     /// While true, screen reads wait (a read in flight while the prompt changes).
     var holdScreen = false
     var store: HerdrStore?
@@ -62,8 +65,12 @@ private final class Runs: @unchecked Sendable {
                          return nil
                      },
                      stop: { _ in "" },
-                     approve: { _, _, _, _ in
-                         runs.lock.withLock { runs.approves += 1 }
+                     approve: { _, _, expected, pending in
+                         runs.lock.withLock { runs.approves += 1; runs.approved.append(expected) }
+                         if let prompt = expected.prompt {
+                             let live = try await pending(prompt)
+                             runs.lock.withLock { runs.approveRechecks.append(live) }
+                         }
                          try await Task.sleep(for: runs.lock.withLock { runs.hold })
                      })
     d.runner = StatusRunner()
@@ -111,7 +118,7 @@ private final class Runs: @unchecked Sendable {
     #expect(run.steps == [PromptStep(check: .row(2, PlanPrompt.approveLabel, prefix: true), input: .keys(["2"]))])
     #expect(run.statusKind == "permission")
     #expect(run.expected == ApprovalExpectation(toolUseID: "toolu_plan", prompt: PromptStamp(statusMs: 2_000_000, msg: "approve plan")))
-    #expect(runs.rechecked == ["toolu_plan"])
+    #expect(runs.rechecked == [.named("toolu_plan")])
     #expect(m.answerNote?.text == "Plan approved")
     #expect(!m.prompts.isAnswering)
 }
@@ -177,7 +184,7 @@ private final class Runs: @unchecked Sendable {
     ])
     #expect(run.statusKind == "permission")
     #expect(run.expected == ApprovalExpectation(toolUseID: "toolu_b", prompt: PromptStamp(statusMs: 2_000_000, msg: "approve Bash: python3 -c 1")))
-    #expect(runs.rechecked == ["toolu_b"])
+    #expect(runs.rechecked == [.named("toolu_b")])
     #expect(m.answerNote?.text == "Allowed · note sent")
 }
 
@@ -291,4 +298,89 @@ private final class Runs: @unchecked Sendable {
         #expect(!rule.hasNote)
         #expect(rule.offers(.no))
     }
+}
+
+// MARK: A call Claude Code hasn't written yet (Task 10 fix 1)
+
+/// The bottom of the live e2e screen (`e2e-parallel-1.txt`, claude 2.1.339), verbatim: Write p2.txt asked in parallel
+/// with `ls`, whose message isn't in the transcript until both are answered.
+private let parallelScreen = """
+⏺ Write(p2.txt)
+
+  Listing files in current directory
+  ⎿  $ ls
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Create file
+ p2.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 hi
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create p2.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── create-plan-out-file ─
+"""
+private let parallelMsg = "approve Write: /Users/neel/Dev/herdie/.worktrees/_bench/plan5/e2e/p2.txt"
+private let userOnly = #"{"type":"user","uuid":"u1","message":{"role":"user","content":"In ONE message, call two tools in parallel."}}"#
+
+@MainActor @Test func aCallNotYetWrittenGetsTheScreenBoundCardNotTheFallback() async throws {
+    let runs = Runs()
+    let m = try await model(kind: "permission", msg: parallelMsg, line: userOnly + "\n", screen: parallelScreen, runs: runs)
+    #expect(m.pendingApproval == nil)
+    #expect(m.noOpenCall)
+    // While the transcript may still catch up: reading. Once reading gives up: the card, not the fallback.
+    m.updatePromptRead(now: .now + PromptRead.giveUpAfter + .seconds(1))
+    #expect(!m.isReadingPrompt)
+    guard case .permission(let prompt, let notes) = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+    let call = try #require(prompt.unwritten)
+    #expect(call.tool == "Write" && call.detail == "/Users/neel/Dev/herdie/.worktrees/_bench/plan5/e2e/p2.txt")
+    #expect(prompt.decisions == [.yes, .no])
+    #expect(prompt.screenLines.contains { $0.contains("Do you want to create p2.txt?") })
+    #expect(notes == PermissionNotes(allow: true, deny: true))
+    #expect(m.prompts.bar.title == "Needs your approval")
+
+    // Allow is bound to the prompt and its screen, and re-checks that no call is open.
+    #expect(await m.approve(.yes))
+    let stamp = PromptStamp(statusMs: 2_000_000, msg: parallelMsg)
+    #expect(runs.lock.withLock { runs.approved } == [ApprovalExpectation(toolUseID: nil, prompt: stamp, unwritten: call)])
+    #expect(runs.lock.withLock { runs.approveRechecks } == [.noneOpen])
+}
+
+@MainActor @Test func aNoteOnTheScreenBoundCardRunsBoundToTheScreen() async throws {
+    let runs = Runs()
+    let m = try await model(kind: "permission", msg: parallelMsg, line: userOnly + "\n", screen: parallelScreen, runs: runs)
+    m.updatePromptRead(now: .now + PromptRead.giveUpAfter + .seconds(1))
+    let call = try #require(m.prompts.card.unwritten)
+    #expect(await m.prompts.perform(.denyWithNote("not now")))
+    let run = try #require(runs.runs.first)
+    #expect(run.expected == ApprovalExpectation(toolUseID: nil, prompt: PromptStamp(statusMs: 2_000_000, msg: parallelMsg), unwritten: call))
+    #expect(run.steps.allSatisfy { if case .all(let checks) = $0.check { checks.contains(.detail(call)) } else { false } })
+    #expect(runs.rechecked == [.noneOpen])
+}
+
+@MainActor @Test func anOpenCallKeepsTheFallback() async throws {
+    let runs = Runs()
+    let m = try await model(kind: "permission", msg: parallelMsg, line: toolLine("toolu_ls", "Bash", #"{"command":"ls"}"#),
+                            screen: parallelScreen, runs: runs)
+    m.updatePromptRead(now: .now + PromptRead.giveUpAfter + .seconds(1))
+    #expect(!m.noOpenCall)
+    guard case .fallback = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
 }

@@ -71,23 +71,28 @@ public struct AgentActions: Sendable {
     /// 3. `terminal.get` again, immediately before `terminal.keys`, with the same checks as 1.
     ///
     /// Anything else throws `.promptChanged` and types nothing. A nil `expected.toolUseID` allows only
-    /// `.no`, with only the blocked check. A race remains: hc has no atomic guard for keys, so the prompt
+    /// `.no`, with only the blocked check, unless `expected.unwritten` binds the answer to the screen instead
+    /// (`approveUnwritten`). A race remains: hc has no atomic guard for keys, so the prompt
     /// can still change between the last get and the keys.
     public func approve(
         terminal: String,
         decision: ApprovalDecision,
         expected: ApprovalExpectation,
-        currentPending: @Sendable (PromptStamp) async throws -> String?
+        currentPending: @Sendable (PromptStamp) async throws -> LiveCall
     ) async throws {
+        if let call = expected.unwritten {
+            return try await approveUnwritten(terminal: terminal, decision: decision, call: call, expected: expected,
+                                              currentPending: currentPending)
+        }
         if expected.toolUseID == nil, decision != .no { throw ActionError.promptChanged }
         // A named call is bound to the prompt it was shown for: without that stamp, nothing goes.
         if expected.toolUseID != nil, expected.prompt == nil { throw ActionError.promptChanged }
         let stamp = expected.toolUseID == nil ? nil : expected.prompt
         let live = try await blockedPrompt(terminal: terminal, kind: "permission", stamp: stamp)
         if let id = expected.toolUseID {
-            let pending: String?
+            let pending: LiveCall
             do { pending = try await currentPending(live) } catch { throw ActionError.from(error) }
-            guard pending == id else { throw ActionError.promptChanged }
+            guard pending == .named(id) else { throw ActionError.promptChanged }
             _ = try await blockedPrompt(terminal: terminal, kind: "permission", stamp: stamp)
         }
         var keys = ApprovalKeys.keys(for: decision)
@@ -107,16 +112,55 @@ public struct AgentActions: Sendable {
         } catch { throw ActionError.from(error) }
     }
 
+    /// Answers a permission prompt whose call isn't written yet (`UnwrittenCall`), bound to the status and the screen:
+    /// 1. `expected.prompt` is set and its msg is `call`'s; `terminal.get` says blocked on exactly that prompt, with hc's
+    ///    `kind` present and `permission`;
+    /// 2. `currentPending(live)` re-reads the transcripts and still finds no open call (`.noneOpen`);
+    /// 3. a fresh screen is the standard prompt for `call` (`isStandardPrompt`; the cursor on row 1 for Allow);
+    /// 4. `terminal.get` again, as in 1, then the key: Allow's digit from that screen (`allowOnceKey`), Deny's Esc.
+    /// Anything else throws `.promptChanged` and types nothing.
+    func approveUnwritten(terminal: String, decision: ApprovalDecision, call: UnwrittenCall, expected: ApprovalExpectation,
+                          currentPending: @Sendable (PromptStamp) async throws -> LiveCall) async throws {
+        guard expected.toolUseID == nil, let stamp = expected.prompt,
+              UnwrittenCall(statusKind: "permission", msg: stamp.msg) == call else { throw ActionError.promptChanged }
+        let live = try await blockedPrompt(terminal: terminal, kind: "permission", stamp: stamp, kindRequired: true)
+        try await requireNoneOpen(live, currentPending)
+        let text: String
+        do { text = try await TerminalFooter.read(terminal: terminal, client: client) } catch { throw ActionError.from(error) }
+        guard call.isStandardPrompt(PromptScreen.parse(text), cursorOnYes: decision == .yes) else { throw ActionError.promptChanged }
+        var keys = ApprovalKeys.keys(for: decision)
+        if decision == .yes {
+            guard let key = PromptScreen.allowOnceKey(text) else { throw ActionError.promptChanged }
+            keys = [key]
+        }
+        _ = try await blockedPrompt(terminal: terminal, kind: "permission", stamp: stamp, kindRequired: true)
+        do {
+            _ = try await client.call("terminal.keys", [
+                "terminal": .string(terminal),
+                "keys": .array(keys.map(JSONValue.string)),
+            ])
+        } catch { throw ActionError.from(error) }
+    }
+
+    /// The re-check for a call-less prompt: the transcripts, read again, still have no open call.
+    func requireNoneOpen(_ live: PromptStamp, _ currentPending: @Sendable (PromptStamp) async throws -> LiveCall) async throws {
+        let pending: LiveCall
+        do { pending = try await currentPending(live) } catch { throw ActionError.from(error) }
+        guard pending == .noneOpen else { throw ActionError.promptChanged }
+    }
+
     /// When the prompt on screen has no plain one-time Yes.
     public static let answerInTerminal = "This prompt has no plain Yes. Answer it in the terminal."
 
     /// The live prompt from `terminal.get`; throws `.promptChanged` unless the terminal is blocked, on a `kind`
-    /// prompt (when both `kind` and hc's are known: older hc may not send it), and, with a `stamp`, exactly that one.
-    func blockedPrompt(terminal: String, kind: String?, stamp: PromptStamp?) async throws -> PromptStamp {
+    /// prompt (when both `kind` and hc's are known: older hc may not send it; with `kindRequired`, hc must send it),
+    /// and, with a `stamp`, exactly that one.
+    func blockedPrompt(terminal: String, kind: String?, stamp: PromptStamp?, kindRequired: Bool = false) async throws -> PromptStamp {
         let t: JSONValue
         do { t = try await client.call("terminal.get", ["terminal": .string(terminal)]) } catch { throw ActionError.from(error) }
         guard t["status"]?["state"]?.stringValue == "blocked" else { throw ActionError.promptChanged }
         if let kind, let live = t["status"]?["kind"]?.stringValue, live != kind { throw ActionError.promptChanged }
+        if kindRequired, kind == nil || t["status"]?["kind"]?.stringValue != kind { throw ActionError.promptChanged }
         let live = PromptStamp(terminal: t)
         if let stamp, live != stamp { throw ActionError.promptChanged }
         return live
@@ -147,5 +191,10 @@ public struct PromptStamp: Equatable, Sendable {
 public struct ApprovalExpectation: Equatable, Sendable {
     public var toolUseID: String?
     public var prompt: PromptStamp?
-    public init(toolUseID: String?, prompt: PromptStamp?) { self.toolUseID = toolUseID; self.prompt = prompt }
+    /// No call is named: the card was bound to this call-less prompt and its screen (`UnwrittenCall`).
+    /// Only with a nil `toolUseID`.
+    public var unwritten: UnwrittenCall?
+    public init(toolUseID: String?, prompt: PromptStamp?, unwritten: UnwrittenCall? = nil) {
+        self.toolUseID = toolUseID; self.prompt = prompt; self.unwritten = unwritten
+    }
 }

@@ -25,19 +25,33 @@ public enum PromptCard: Equatable, Sendable {
     /// Not answerable here: the screen and Open Terminal, and Esc only when `canCancel`.
     case fallback(lines: [String], canCancel: Bool)
 
+    /// - Parameter noOpenCall: `UnwrittenCall.noOpenCall` for transcripts read fresh. Only with it, once reading gives
+    ///   up, does a call-less permission prompt get a screen-bound card (`UnwrittenCall`) instead of the fallback.
     public static func make(statusKind: String?, msg: String?, target: ApprovalTarget?, isReading: Bool,
-                            screen: PromptScreen?) -> PromptCard {
+                            screen: PromptScreen?, noOpenCall: Bool = false) -> PromptCard {
         let kind = PromptKind.classify(statusKind: statusKind, msg: msg, tool: target?.call.name)
         let fallback = PromptCard.fallback(lines: screen?.lines ?? [],
                                            canCancel: PromptKind.escapeIsSafe(statusKind: statusKind, msg: msg))
         guard kind != .unknown else { return fallback }
-        guard let call = target?.call else { return isReading ? .reading : fallback }
+        guard let call = target?.call else {
+            if isReading { return .reading }
+            if noOpenCall, let screen, let unwritten = UnwrittenCall(statusKind: statusKind, msg: msg),
+               unwritten.isStandardPrompt(screen, cursorOnYes: true) {
+                return .permission(ApprovalPrompt(unwritten: unwritten, screen: screen), notes: PermissionNotes(screen: screen))
+            }
+            return fallback
+        }
         switch kind {
         case .permission: return .permission(ApprovalPrompt(pending: call), notes: PermissionNotes(screen: screen))
         case .plan: return PlanPrompt(call: call, screen: screen).map(PromptCard.plan) ?? fallback
         case .question: return QuestionSet(call: call).map(PromptCard.question) ?? fallback
         case .unknown: return fallback
         }
+    }
+
+    /// The call-less prompt a screen-bound permission card is for; nil for every other card.
+    public var unwritten: UnwrittenCall? {
+        if case .permission(let prompt, _) = self { prompt.unwritten } else { nil }
     }
 
     /// The `kind` hc must report while this card's keys go; nil: the fallback's, which the caller knows.

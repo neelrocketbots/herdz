@@ -38,7 +38,7 @@ final class PromptCardModel {
                              canCancel: PromptKind.escapeIsSafe(statusKind: chat.blockedKind, msg: prompt?.msg))
         }
         return PromptCard.make(statusKind: chat.blockedKind, msg: prompt?.msg, target: chat.pendingApproval,
-                               isReading: chat.isReadingPrompt, screen: currentScreen)
+                               isReading: chat.isReadingPrompt, screen: currentScreen, noOpenCall: chat.noOpenCall)
     }
 
     /// The chat's "needs you" bar: which kind of prompt waits.
@@ -87,7 +87,7 @@ final class PromptCardModel {
         await readScreen()
         let card = self.card
         guard chat.shownPrompt == prompt, chat.pendingApproval?.call.id == callID, chat.blockedKind == kind,
-              Self.sameKind(card, tapped) else {
+              Self.sameKind(card, tapped), card.unwritten == tapped.unwritten else {
             error = ActionError.promptChanged.message
             return false
         }
@@ -96,7 +96,8 @@ final class PromptCardModel {
             return false
         }
         let run = PromptRun(statusKind: card.statusKind ?? kind,
-                            expected: ApprovalExpectation(toolUseID: callID, prompt: prompt),
+                            expected: ApprovalExpectation(toolUseID: callID, prompt: prompt,
+                                                          unwritten: callID == nil ? card.unwritten : nil),
                             steps: steps)
         do {
             try await chat.sendPromptRun(run)
