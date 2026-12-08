@@ -27,6 +27,47 @@ struct HerdrStoreTests {
         #expect(s.groups.needsYou.map(\.address) == ["t16"])
     }
 
+    /// hc sends the new foreground itself as `data` (captured 2.1.339: zsh in t5k started `claude`).
+    @Test func foregroundEventReplacesForegroundOnly() throws {
+        let s = try snapshotStore()
+        let data: [String: JSONValue] = [
+            "argv": .array([.string("claude")]), "cwd": .string("/Users/neel/Dev/herdie"),
+            "name": .string("2.1.339"), "pid": .int(47307),
+        ]
+        #expect(s.apply(HerdrEvent(type: "foreground", terminal: "t2v", seq: 101, data: data)))
+        let t = try #require(s.terminal("t2v"))
+        #expect(t.foreground?.pid == 47307)
+        #expect(t.foreground?.argv == ["claude"])
+        #expect(t.isClaudeAgent)
+        // The terminal's own fields are untouched.
+        #expect(t.argv == ["/bin/zsh", "-l"])
+        #expect(t.cwd == "/Users/neel/Dev")
+        #expect(t.name == nil)
+    }
+
+    /// `finished` carries no `state`; the terminal is no longer live and runs nothing.
+    @Test func finishedEventEndsTerminal() throws {
+        let s = try snapshotStore()
+        let data: [String: JSONValue] = [
+            "exit_code": .int(0), "finished_ms": .int(1796622860818), "reason": .string("exited"), "signal": .null,
+        ]
+        #expect(s.apply(HerdrEvent(type: "finished", terminal: "t16", seq: 101, data: data)))
+        let t = try #require(s.terminal("t16"))
+        #expect(!t.isLive)
+        #expect(t.foreground == nil)
+        #expect(s.agents.isEmpty)
+    }
+
+    /// A `turn` event's `state` is the turn's outcome, not the terminal's lifecycle (captured: `{"state":"done","turn":1}`).
+    @Test func turnEventKeepsTerminalLive() throws {
+        let s = try snapshotStore()
+        #expect(s.apply(HerdrEvent(type: "turn", terminal: "t16", seq: 101, data: ["state": .string("done"), "turn": .int(9)])))
+        let t = try #require(s.terminal("t16"))
+        #expect(t.isLive)
+        #expect(t.turn == 9)
+        #expect(s.agents.map(\.address) == ["t16"])
+    }
+
     @Test func removedEventDropsTerminal() throws {
         let s = try snapshotStore()
         s.apply(HerdrEvent(type: "removed", terminal: "t2v", seq: 101, data: [:]))
