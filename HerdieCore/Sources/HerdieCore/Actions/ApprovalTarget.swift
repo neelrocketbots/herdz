@@ -7,7 +7,8 @@ import Foundation
 /// - every open call in the main transcript and in each unfinished subagent's transcript is a candidate
 ///   (`Agent` / `Task` launches excluded), with no age window;
 /// - every unfinished subagent must have been read at or after the block began;
-/// - the status message (`approve <Tool>: <detail>`) narrows the candidates by tool and by primary input;
+/// - the status message narrows the candidates by the prompt's shape: `approve <Tool>: <detail>` by tool and
+///   primary input, `answer: …` to `AskUserQuestion`, `approve plan` to `ExitPlanMode`;
 /// - exactly one candidate must remain. Anything else stays unknown, and the approve sheet offers only No.
 ///
 /// Spike fact (Task 0, `research/spikes-plan3c.md`): Claude 2.1.337 launches every subagent in the background,
@@ -32,7 +33,8 @@ public struct ApprovalTarget: Equatable, Sendable {
     ///   - listedAtSec: when `subagents` was listed (Mac clock, seconds). A listing from before the block
     ///     began may miss the asking subagent, so nil or earlier than the block start means unknown.
     ///   - statusMsg: the terminal's status message. `approve <Tool>: <detail>` keeps only `<Tool>` calls
-    ///     whose primary input matches `<detail>`; nil or any other shape filters nothing.
+    ///     whose primary input matches `<detail>`; `answer: <question>` keeps only `AskUserQuestion` calls;
+    ///     `approve plan` keeps only `ExitPlanMode` calls; nil or any other shape filters nothing.
     public static func resolve(main: Transcript, subagents: [SubagentState], blockedSinceMs: UInt64?,
                                listedAtSec: Int?, statusMsg: String?) -> ApprovalTarget? {
         guard let blockedSinceMs, blockedSinceMs > 0, let listedAtSec else { return nil }
@@ -53,10 +55,23 @@ public struct ApprovalTarget: Equatable, Sendable {
             candidates += (agent.transcript?.openToolCalls ?? []).map { ApprovalTarget(call: $0, source: source) }
         }
         candidates.removeAll { Transcript.subagentTools.contains($0.call.name) }
-        if let prompt = Prompt(statusMsg) {
-            candidates.removeAll { !prompt.matches($0.call) }
-        }
+        let keep = narrowing(statusMsg)
+        candidates.removeAll { !keep($0.call) }
         return candidates.count == 1 ? candidates[0] : nil
+    }
+
+    /// Which calls the status message allows: `answer: <question>` keeps only `AskUserQuestion`, `approve plan`
+    /// only `ExitPlanMode`, `approve <Tool>: <detail>` the matching `<Tool>` calls; any other shape keeps all.
+    /// The shape rule is `PromptKind`'s.
+    private static func narrowing(_ msg: String?) -> (ToolCall) -> Bool {
+        switch PromptKind.shape(of: msg) {
+        case .question: return { $0.name == "AskUserQuestion" }
+        case .plan: return { $0.name == "ExitPlanMode" }
+        case .permission:
+            guard let prompt = Prompt(msg) else { return { _ in true } }
+            return { prompt.matches($0) }
+        default: return { _ in true }
+        }
     }
 
 #if DEBUG
@@ -78,7 +93,8 @@ public struct ApprovalTarget: Equatable, Sendable {
         var calls = main.openToolCalls
         for agent in live { calls += agent.transcript?.openToolCalls ?? [] }
         calls.removeAll { Transcript.subagentTools.contains($0.name) }
-        if let prompt = Prompt(statusMsg) { calls.removeAll { !prompt.matches($0) } }
+        let keep = narrowing(statusMsg)
+        calls.removeAll { !keep($0) }
         return calls.count == 1 ? "ok" : "candidates(\(calls.count))"
     }
 #endif

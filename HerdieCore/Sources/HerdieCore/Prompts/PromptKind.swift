@@ -44,7 +44,7 @@ public enum PromptKind: Equatable, Sendable {
         return t
     }
 
-    private static func shape(of msg: String?) -> PromptKind? {
+    static func shape(of msg: String?) -> PromptKind? {
         guard let m = normalised(msg) else { return nil }
         if m == "approve plan" { return .plan }
         if m.hasPrefix("answer:") {

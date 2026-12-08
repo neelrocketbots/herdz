@@ -254,3 +254,48 @@ private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: 
     }
 }
 #endif
+
+// MARK: - Question and plan prompts narrow by shape
+
+private func openMain(_ name: String, _ id: String = "q1") -> Transcript {
+    transcript([line("mq", [(id, name, "{}")])])
+}
+
+@Test func aQuestionMsgNamesTheMainAskUserQuestionBesideABusySubagent() {
+    let subs = [agent("a1", open: [bash("s1", "sleep 9")])]
+    let target = resolve(subs, main: openMain("AskUserQuestion"), msg: "answer: Which shape? (Circle · Square)")
+    #expect(target?.call.id == "q1")
+    #expect(target?.source == .main)
+}
+
+@Test func anApprovePlanMsgNamesTheMainExitPlanModeBesideABusySubagent() {
+    let subs = [agent("a1", open: [bash("s1", "sleep 9")])]
+    #expect(resolve(subs, main: openMain("ExitPlanMode", "p1"), msg: "approve plan")?.call.id == "p1")
+    #expect(resolve(subs, main: openMain("ExitPlanMode", "p1"), msg: " approve plan ")?.call.id == "p1")
+}
+
+@Test func twoOpenAskUserQuestionCallsAreUnknown() {
+    let subs = [agent("a1", open: [("q2", "AskUserQuestion", "{}")])]
+    #expect(resolve(subs, main: openMain("AskUserQuestion"), msg: "answer: Which shape? (A · B)") == nil)
+}
+
+@Test func aQuestionMsgWithNoAskUserQuestionCallIsUnknown() {
+    #expect(resolve([agent("a1", open: [bash("s1")])], msg: "answer: Which shape? (A · B)") == nil)
+}
+
+@Test func aStaleSubagentStillBlocksAQuestionMsg() {
+    let subs = [agent("a1", open: [bash("s1")], readAt: 999)]
+    #expect(resolve(subs, main: openMain("AskUserQuestion"), msg: "answer: Which shape? (A · B)") == nil)
+    #expect(resolve(subs, main: openMain("ExitPlanMode", "p1"), msg: "approve plan") == nil)
+}
+
+@Test func anEmptyAnswerMsgNarrowsNothing() {
+    let subs = [agent("a1", open: [bash("s1")])]
+    #expect(resolve(subs, main: openMain("AskUserQuestion"), msg: "answer:   ") == nil)
+}
+
+@Test func resolveTraceMatchesTheShapeNarrowing() {
+    let subs = [agent("a1", open: [bash("s1")])]
+    #expect(ApprovalTarget.resolveTrace(main: openMain("AskUserQuestion"), subagents: subs, blockedSinceMs: blocked,
+                                        listedAtSec: listed, statusMsg: "answer: Which? (A · B)") == "ok")
+}
