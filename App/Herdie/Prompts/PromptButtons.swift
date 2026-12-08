@@ -52,6 +52,8 @@ struct NoteField: View {
             Image(systemName: "text.bubble").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField(placeholder, text: $text, axis: .vertical)
                 .lineLimit(1...4)
+                // Typed as written: a note, a change or an answer must not gain a capital.
+                .textInputAutocapitalization(.never)
                 .accessibilityLabel(spoken)
         }
         .padding(12)
