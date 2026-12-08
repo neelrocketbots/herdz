@@ -51,9 +51,8 @@ struct ApproveSheet: View {
                         ProgressView().accessibilityLabel("Reading the prompt")
                     case .permission(let prompt, let notes):
                         permission(prompt, notes: notes, target: key.target, shown: key.prompt)
-                    case .plan:
-                        // Task 8 replaces this line with PlanCard.
-                        fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
+                    case .plan(let plan):
+                        PlanCard(plan: plan, enabled: canTap, target: key.target) { act($0, shown: key.prompt) }
                     case .question:
                         // Task 9 replaces this line with QuestionCard.
                         fallback(lines: model.prompts.screen?.lines ?? [], canCancel: true, target: key.target, shown: key.prompt)
