@@ -130,8 +130,11 @@ final class ChatModel {
     /// send with an empty draft (or the insert button) uses it.
     private(set) var suggestion: String?
     var visibleSuggestion: String? {
-        draft.isEmpty && attachments.isEmpty && !isBlocked && !isWorking && dialog == nil
-            && !suggestionIsStale ? suggestion : nil
+        // `suggestion` first: a view only watches what this read, and the conditions after it can short-circuit
+        // (no suggestion yet reads as stale), which left the placeholder on "Reply" when one arrived.
+        guard let suggestion, draft.isEmpty, attachments.isEmpty, !isBlocked, !isWorking, dialog == nil,
+              !suggestionIsStale else { return nil }
+        return suggestion
     }
     /// A suggestion goes stale: the Mac's may have changed, and a send must not resurrect an old one.
     var suggestionLifetime: TimeInterval = 600

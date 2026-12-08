@@ -815,6 +815,17 @@ private func userLine(_ uuid: String, _ text: String) -> String {
     #expect(model.suggestion == "run it again")
 }
 
+/// The placeholder is drawn before any suggestion exists; it must redraw when one arrives.
+@MainActor @Test func aViewReadingTheSuggestionRedrawsWhenOneArrives() async throws {
+    let mac = FakeMac([claudeScreen(""), claudeScreen("run it again"), claudeScreen("run it again")])
+    let model = try composerModel(mac: mac)
+    let changed = Mutex(false)
+    withObservationTracking { _ = model.visibleSuggestion } onChange: { changed.withLock { $0 = true } }
+    await model.lookForSuggestion()
+    #expect(model.visibleSuggestion == "run it again")
+    #expect(changed.withLock { $0 })
+}
+
 @MainActor @Test func typingHidesAndSendWithEmptyDraftSendsIt() async throws {
     let mac = FakeMac([claudeScreen(""), claudeScreen("run it again"), claudeScreen("run it again"), claudeScreen("run it again")])
     let sent = Mutex<[String]>([])
