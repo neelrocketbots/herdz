@@ -70,12 +70,13 @@ public final class HerdrStore {
     }
 
     /// The terminal fields an event changes. Most events' `data` is a patch of terminal fields, but a
-    /// `foreground` event's `data` is the new foreground itself, and `finished` carries no `state`
-    /// (and the program is gone).
+    /// `foreground` event's `data` is the new foreground itself, `finished` carries no `state`
+    /// (and the program is gone), and a `turn` event's `state` is the turn's outcome, not the terminal's.
     static func patch(for event: HerdrEvent) -> [String: JSONValue] {
         switch event.type {
         case "foreground": ["foreground": event.data.isEmpty ? .null : .object(event.data)]
         case "finished": event.data.merging(["state": .string("finished"), "foreground": .null]) { _, new in new }
+        case "turn": event.data.filter { $0.key != "state" }
         default: event.data
         }
     }
