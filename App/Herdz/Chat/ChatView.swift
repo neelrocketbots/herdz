@@ -45,6 +45,9 @@ struct ChatView: View {
     /// messages scroll into view; after, the top row stays put and the jump button counts new messages.
     /// (Not `!atBottom`: a reply growing the list leaves the bottom for a moment without the user moving.)
     @State private var scrolledAway = false
+    /// The user touched the list since it was last still. Only then does stopping off the end count as
+    /// scrolling away: a scroll to the end can stop short (a new row measured taller than estimated).
+    @State private var userMoved = false
     /// The last geometry had the viewport past the end of the content.
     @State private var pastEnd = false
     /// Open disclosure rows by item id, and whether the bottom anchor is suspended while one resizes.
@@ -104,6 +107,7 @@ struct ChatView: View {
                 .padding(.horizontal, 16)
             }
             .scrollPosition(id: $topRowID, anchor: .top)
+            .accessibilityIdentifier("chatList")
             .background(AppBackground())
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
@@ -113,9 +117,13 @@ struct ChatView: View {
             .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { userScrolled = true }
+                if phase == .tracking || phase == .interacting || phase == .decelerating { userMoved = true }
                 isScrolling = phase != .idle
                 if phase == .idle {
-                    scrolledAway = !atBottom
+                    let settled = ChatScroll.settle(userMoved: userMoved, atBottom: atBottom, scrolledAway: scrolledAway)
+                    userMoved = false
+                    scrolledAway = settled.scrolledAway
+                    if settled.repin { repinPending = true }
                     if pastEnd || (repinPending && !scrolledAway && !holdAnchor) { proxy.scrollTo("bottom", anchor: .bottom) }
                     if !holdAnchor { repinPending = false }
                 }
@@ -560,6 +568,20 @@ enum ChatScroll {
         return items[(i + 1)...].filter {
             switch $0 { case .user, .assistant: true; default: false }
         }.count
+    }
+
+    struct Settled: Equatable {
+        var scrolledAway: Bool
+        /// Go the rest of the way to the end.
+        var repin: Bool
+    }
+
+    /// Where the list stands once it is still. Only a scroll the user made can leave the end: a programmatic
+    /// one (a new row, the keyboard) that stopped short keeps following and goes the rest of the way.
+    /// Before, any stop off the end counted as scrolled away, so new rows piled up below the screen.
+    static func settle(userMoved: Bool, atBottom: Bool, scrolledAway: Bool) -> Settled {
+        if userMoved { return Settled(scrolledAway: !atBottom, repin: false) }
+        return Settled(scrolledAway: scrolledAway, repin: !scrolledAway && !atBottom)
     }
 
     /// The viewport sits beyond the end of the content (blank screen). One point of slack for rounding.

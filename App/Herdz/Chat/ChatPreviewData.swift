@@ -85,6 +85,30 @@ struct PreviewTranscriptSource: TranscriptSource {
     }
 }
 
+/// A transcript that grows while Claude works (`-herdzPreviewStream`): one record every `every` after launch,
+/// alternating reply text and a Bash call with its result, like a long turn being written.
+struct StreamingTranscriptSource: TranscriptSource {
+    let start = ContinuousClock.now
+    var every: Duration = .milliseconds(700)
+    var base = PreviewTranscriptSource.long + "\n" + PreviewTranscriptSource.withImage
+    /// Per-read delay, like a link: pages land while new rows arrive.
+    var delay: Duration = .milliseconds(300)
+
+    static func record(_ n: Int) -> String {
+        switch n % 3 {
+        case 0: #"{"type":"assistant","uuid":"s\#(n)","sessionId":"s1","message":{"content":[{"type":"text","text":"Streamed reply \#(n)"}]}}"#
+        case 1: #"{"type":"assistant","uuid":"s\#(n)","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_s\#(n)","name":"Bash","input":{"command":"echo step \#(n)"}}]}}"#
+        default: #"{"type":"user","uuid":"s\#(n)","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_s\#(n - 1)","content":"step \#(n - 1)"}]}}"#
+        }
+    }
+
+    func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        let count = Int((ContinuousClock.now - start) / every)
+        let text = ([base] + (0..<count).map(Self.record)).joined(separator: "\n")
+        return try await PreviewTranscriptSource(text: text, delay: delay).read(path: path, offset: offset, limit: limit)
+    }
+}
+
 /// Answers the pasted-image `grep` from the preview transcript, the subagent listing (the Mac's clock, no
 /// subagents), and everything else like the file preview's runner.
 struct TranscriptGrepRunner: CommandRunner {
@@ -161,23 +185,36 @@ enum ChatPreviewData {
 
     static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
                       dialog: Bool = false, queued: Bool = false, suggestion: Bool = false, stale: Bool = false,
-                      background: Bool = false, answers: Bool = false) -> ChatModel {
+                      background: Bool = false, answers: Bool = false, stream: Bool = false) -> ChatModel {
         let store = HerdrStore()
-        store.applySnapshot(seq: 1, terminals: [
+        func terminal(_ state: String) -> JSONValue {
             .object([
                 "address": .string("t1"), "state": .string("live"), "turn": .int(3),
                 // A whole second, like the listing's clock: the block began no later than the first listing.
                 "status_ms": .int(Int64(Date().timeIntervalSince1970) * 1000),
                 "labels": .object(["where": .string("acme-web / 1")]),
-                "status": .object(["app": .string("claude-code"), "state": .string(queued ? "working" : blocked && !stale ? "blocked" : "idle"), "kind": .string("permission"), "msg": .string("approve Bash: rm -rf build")]),
+                "status": .object(["app": .string("claude-code"), "state": .string(state), "kind": .string("permission"), "msg": .string("approve Bash: rm -rf build")]),
                 "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
-            ]),
-        ])
+            ])
+        }
+        store.applySnapshot(seq: 1, terminals: [terminal(queued || stream ? "working" : blocked && !stale ? "blocked" : "idle")])
+        // `-herdzPreviewStreamPrompts`: every 8 s Claude stops for 3 s on a prompt (the approve sheet opens and closes).
+        if stream, ProcessInfo.processInfo.arguments.contains("-herdzPreviewStreamPrompts") {
+            Task {
+                var seq: UInt64 = 1
+                while true {
+                    try? await Task.sleep(for: .seconds(5)); seq += 1
+                    store.applySnapshot(seq: seq, terminals: [terminal("blocked")])
+                    try? await Task.sleep(for: .seconds(3)); seq += 1
+                    store.applySnapshot(seq: seq, terminals: [terminal("working")])
+                }
+            }
+        }
         let session = SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: transcriptPath, updatedAt: nil)
         let runner = TranscriptGrepRunner(text: PreviewTranscriptSource.withImage)
         var deps = ChatDeps(
             locate: { _ in session },
-            source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
+            source: stream ? StreamingTranscriptSource() : slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
                 : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt
                                           : background ? PreviewTranscriptSource.withBackground
                                           : answers ? PreviewTranscriptSource.withAnswers : PreviewTranscriptSource.withImage),
@@ -254,6 +291,7 @@ struct ChatPreviewScreen: View {
     /// `-herdzPreviewQueued`: Claude works and one message waits in its queue (`-herdzPreviewQueuedConfirm`: Send now asks).
     /// `-herdzPreviewSuggestion`: the Mac shows a prompt suggestion, so the placeholder carries it.
     /// `-herdzPreviewStale`: a sent message no record matched, so its bubble offers Retry and Remove.
+    /// `-herdzPreviewStream`: Claude works and the transcript grows by a record every 0.7 s.
     /// `-herdzPreviewAnswers`: an answered question, an approved plan and a Bash denied with a note.
     /// `-herdzPreviewBackground`: one background command done, one still running (the toolbar's Activity sheet).
     /// `-herdzPreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
@@ -271,7 +309,8 @@ struct ChatPreviewScreen: View {
             suggestion: ProcessInfo.processInfo.arguments.contains("-herdzPreviewSuggestion"),
             stale: ProcessInfo.processInfo.arguments.contains("-herdzPreviewStale"),
             background: ProcessInfo.processInfo.arguments.contains("-herdzPreviewBackground"),
-            answers: ProcessInfo.processInfo.arguments.contains("-herdzPreviewAnswers")))
+            answers: ProcessInfo.processInfo.arguments.contains("-herdzPreviewAnswers"),
+            stream: ProcessInfo.processInfo.arguments.contains("-herdzPreviewStream")))
     /// `-herdzPreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdzPreviewOffline"))
     /// `-herdzPreviewImage`: the pasted image opens full screen once the chat has loaded.

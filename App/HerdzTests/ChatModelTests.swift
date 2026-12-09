@@ -542,6 +542,18 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(!ChatScroll.isPastEnd(offsetY: 50, contentHeight: 0, viewportHeight: 700, insetBottom: 0))
 }
 
+@Test func onlyTheUserScrollsTheChatAway() {
+    // The user dragged or flung and the end is out of sight: scrolled away, no re-pin.
+    #expect(ChatScroll.settle(userMoved: true, atBottom: false, scrolledAway: false) == .init(scrolledAway: true, repin: false))
+    #expect(ChatScroll.settle(userMoved: true, atBottom: true, scrolledAway: true) == .init(scrolledAway: false, repin: false))
+    // A scroll to the end that stopped short (a new row measured taller than estimated) is not the user
+    // leaving: the chat keeps following, and goes the rest of the way.
+    #expect(ChatScroll.settle(userMoved: false, atBottom: false, scrolledAway: false) == .init(scrolledAway: false, repin: true))
+    #expect(ChatScroll.settle(userMoved: false, atBottom: true, scrolledAway: false) == .init(scrolledAway: false, repin: false))
+    // Already scrolled away (the user left it there): a programmatic scroll changes nothing.
+    #expect(ChatScroll.settle(userMoved: false, atBottom: false, scrolledAway: true) == .init(scrolledAway: true, repin: false))
+}
+
 @Test func approveHandoffNeverPresentsTwoSheets() {
     #expect(ApproveHandoff.decide(blocked: true, previewOpen: false) == .present)
     #expect(ApproveHandoff.decide(blocked: true, previewOpen: true) == .closePreviewThenPresent)
