@@ -1,0 +1,49 @@
+
+
+✻ Cooked for 3s · done 3:30 AM
+
+❯ Use AskUserQuestion with ONE question "Which toppings?" header
+  Toppings, multiSelect true, options Cheese, Ham, Olives, Onion
+  (with short descriptions). Do nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which toppings? → Ham
+
+⏺ You picked Ham.
+
+✻ Churned for 3s · done 3:30 AM
+
+❯ Use AskUserQuestion with ONE question "Which toppings?" header
+  Toppings, multiSelect true, options Cheese, Ham, Olives, Onion
+  (with short descriptions). Do nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which toppings? → Cheese
+
+⏺ You picked Cheese.
+
+✻ Worked for 3s · done 3:31 AM
+
+❯ Use AskUserQuestion with ONE question "Which toppings?" header
+  Toppings, multiSelect true, options Cheese, Ham, Olives, Onion
+  (with short descriptions). Do nothing else.
+─────────────────────────────────────────────────────────────────────
+←  ☒ Toppings  ✔ Submit  →
+
+Which toppings?
+
+  1. [ ] Cheese
+         Melted and stretchy.
+  2. [✔] Ham
+         Savoury sliced meat.
+  3. [ ] Olives
+         Salty and briny.
+  4. [ ] Onion
+         Sharp and sweet when cooked.
+❯ 5. [✔] mush
+     Submit
+─────────────────────────────────────────────────────────────────────
+  6. Chat about this
+
+Enter to select · ↑/↓ to navigate · ctrl+g to edit in Vim · Esc to
+cancel

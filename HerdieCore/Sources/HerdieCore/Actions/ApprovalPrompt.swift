@@ -24,6 +24,10 @@ public struct ApprovalPrompt: Equatable, Sendable {
     public var decisions: [ApprovalDecision]
     /// The request was longer than Herdie keeps (`TranscriptParser.inputLimit` per string): only its start shows.
     public var isTruncated = false
+    /// Set when the call isn't in the transcript yet (`UnwrittenCall`): the card is bound to hc's status and the screen.
+    public var unwritten: UnwrittenCall?
+    /// For an unwritten call, the prompt as the Mac shows it (`PromptScreen.promptBlock`): the request comes from there.
+    public var screenLines: [String] = []
 
     /// A target longer than this many lines, or than `wideTarget` characters, opens the sheet large.
     public static let shortTargetLines = 2
@@ -53,6 +57,21 @@ public struct ApprovalPrompt: Equatable, Sendable {
         isTruncated = pending.input[TranscriptParser.truncatedKey] == .bool(true)
     }
 
+    /// A call Claude Code hasn't written yet: the tool and detail from hc's msg, the request from the screen.
+    public init(unwritten call: UnwrittenCall, screen: PromptScreen) {
+        status = .ready
+        let file = (call.detail as NSString).lastPathComponent
+        let isPath = call.detail.hasPrefix("/") || call.detail.hasPrefix("~/")
+        question = call.tool == "Bash" ? "Run this command?" : isPath && !file.isEmpty ? "\(call.tool) \(file)?" : "Use \(call.tool)?"
+        tool = call.tool
+        target = call.detail
+        diff = []; added = 0; removed = 0
+        decisions = [.yes, .no]
+        isTruncated = call.isTruncated
+        unwritten = call
+        screenLines = screen.promptBlock
+    }
+
     public static func label(_ decision: ApprovalDecision) -> String {
         switch decision {
         case .yes: "Allow"
@@ -63,7 +82,7 @@ public struct ApprovalPrompt: Equatable, Sendable {
     /// True when the sheet must open at its large detent so the whole request fits above the decisions:
     /// any diff, a long or multi-line target, or an accessibility text size.
     public func opensLarge(accessibilitySize: Bool) -> Bool {
-        if accessibilitySize || !diff.isEmpty { return true }
+        if accessibilitySize || !diff.isEmpty || !screenLines.isEmpty { return true }
         guard let target else { return false }
         let lines = target.split(separator: "\n", omittingEmptySubsequences: false).count
         return lines > Self.shortTargetLines || target.count > Self.wideTarget

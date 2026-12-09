@@ -29,6 +29,7 @@ struct SpacesView: View {
             }
             .padding(.horizontal, 16)
         }
+        .refreshable { await model.refresh() }
         .background(AppBackground())
         .navigationTitle("Spaces")
         // Large on the tab root, always: `.automatic` flipped it to inline depending on the scroll state.

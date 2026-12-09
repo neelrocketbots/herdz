@@ -41,6 +41,7 @@ struct SubagentChatView: View {
         }))
         .environment(\.agentWorking, model.agent?.phase == .running)
         .environment(\.awaitingToolID, model.awaitingToolID)
+        .copiedFlashHost()
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.run() }

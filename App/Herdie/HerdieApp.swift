@@ -36,6 +36,9 @@ struct HerdieApp: App {
             }
             .environment(model)
             .environment(model.preferences)
+            #if DEBUG
+            .task { await DebugLaunch.run(model) }
+            #endif
             .onChange(of: model.preferences.appearance, initial: true) { _, appearance in AppearanceApplier.apply(appearance) }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .active { AppearanceApplier.apply(model.preferences.appearance) }   // the window exists by now

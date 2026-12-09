@@ -158,6 +158,39 @@ final class AppModel {
         startConnection()
     }
 
+    /// Pull to reload. Connected: a fresh terminal listing and layout on the live session (repairs anything an
+    /// event misapplied). Otherwise: what the banner's retry does, then waits for it to connect or fail.
+    /// Ends after `refreshCap` whatever happens (the wait for a connection stops; a restart under way carries on).
+    @ObservationIgnored var refreshCap: Duration = .seconds(10)
+
+    func refresh() async {
+        let work = Task { @MainActor in
+            switch connection?.state.pullAction {
+            case .resync:
+                await connection?.resync()
+                return
+            case .wait:
+                break
+            case .restart, nil:
+                await restartConnection()
+            }
+            while !Task.isCancelled {
+                switch connection?.state {
+                case .connected, .failed, nil: return
+                default: try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+        let cap = refreshCap
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await work.value }
+            group.addTask { try? await Task.sleep(for: cap) }
+            await group.next()
+            group.cancelAll()
+            work.cancel()   // `work.value` ignores the group's cancellation, so the group would wait for it
+        }
+    }
+
     func stopConnection() async {
         stopsInFlight += 1
         defer { stopsInFlight -= 1 }
@@ -233,6 +266,9 @@ final class AppModel {
             stop: { t in try await AgentActions(client: Self.require(client)).stop(terminal: t) },
             approve: { t, d, expected, pending in
                 try await AgentActions(client: Self.require(client)).approve(terminal: t, decision: d, expected: expected, currentPending: pending)
+            },
+            answer: { t, run, pending in
+                try await AgentActions(client: Self.require(client)).answer(terminal: t, run: run, currentPending: pending)
             },
             markSeen: { t in try await TerminalActions(client: Self.require(client)).markSeen(t) },
             cache: transcriptCache,

@@ -1,0 +1,48 @@
+  question: "Which colour?" with options Red, Green, Blue (each with
+  a short description). Do nothing else.
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · Which colour? (Red / Green / Blue)
+
+⏺ You didn't pick a colour and said you'd like to clarify the
+  question first. What would you like to clarify?
+
+✻ Crunched for 3s · done 3:28 AM
+
+❯ Use your AskUserQuestion tool to ask me ONE single-select
+  question: "Which colour?" with options Red, Green, Blue (each with
+  a short description). Do nothing else.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which colour? → Blue
+
+⏺ You picked Blue.
+
+✻ Worked for 2s · done 3:28 AM
+
+❯ Use your AskUserQuestion tool to ask me ONE single-select
+  question: "Which colour?" with options Red, Green, Blue (each with
+  a short description). Do nothing else.
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · Which colour? (Red / Green / Blue)
+
+❯ Use ONE AskUserQuestion call with 3 questions: (1) "Which colour?"
+  Red/Green/Blue single-select, header Colour; (2) "Which size?"
+  Small/Large single-select, header Size; (3) "Which fruit?"
+  Apple/Pear single-select, header Fruit. Do nothing else.
+
+─────────────────────────────────────────────────────────────────────
+←  ☒ Colour  ☒ Size  ☒ Fruit  ✔ Submit  →
+
+Review your answers
+
+ ● Which colour?
+   → Red
+ ● Which size?
+   → Large
+ ● Which fruit?
+   → Pear
+
+❯ 1. Submit answers
+  2. Cancel

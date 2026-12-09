@@ -9,7 +9,7 @@ public enum ApprovalDecision: Sendable, Hashable, CaseIterable { case yes, no }
 public enum ApprovalKeys {
     public static func keys(for decision: ApprovalDecision) -> [String] {
         switch decision {
-        // Only a fallback: AgentActions.approve reads the digit from the screen (PromptOptions.allowOnceKey).
+        // Only a fallback: AgentActions.approve reads the digit from the screen (PromptScreen.allowOnceKey).
         case .yes: ["1"]
         case .no: ["esc"]
         }
