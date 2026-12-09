@@ -8,7 +8,7 @@ import Testing
         .command(uuid: "h1#h0", text: "/clear"),
         .command(uuid: "h2#h0", text: "/review PR 108"),
         .command(uuid: "h5#h0", text: "! git status --short"),
-        .notice(uuid: "h6#h0", title: "Shell output", detail: "M README.md"),
+        .notice(uuid: "h6#h0", title: "M README.md", detail: nil),
         .notice(uuid: "h7#h0", title: #"Background task finished: Background command "Run tests" completed (exit code 0)"#, detail: "All 42 tests passed.", taskID: "bgq1"),
         .notice(uuid: "h8#h0", title: "Message from island-idle-drag", detail: "The build is green; waiting on review."),
         .user(uuid: "h10", text: "Fix the build", imageCount: 0),
@@ -31,9 +31,14 @@ import Testing
 }
 
 @Test func shellOutputVariants() {
-    #expect(HarnessTags.classify("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>") == [.notice(title: "Shell command: no output", detail: nil)])
-    #expect(HarnessTags.classify("<bash-stdout></bash-stdout><bash-stderr>boom\n</bash-stderr>") == [.notice(title: "Shell error output", detail: "boom")])
-    #expect(HarnessTags.classify("<bash-stdout>a</bash-stdout><bash-stderr>b</bash-stderr>") == [.notice(title: "Shell output", detail: "a\nb")])
+    #expect(HarnessTags.classify("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>") == [.notice(title: "No output", detail: nil)])
+    #expect(HarnessTags.classify("<bash-stdout></bash-stdout><bash-stderr>boom\n</bash-stderr>") == [.notice(title: "boom", detail: nil)])
+    #expect(HarnessTags.classify("<bash-stdout>a</bash-stdout><bash-stderr>b</bash-stderr>") == [.notice(title: "a\nb", detail: nil)])
+    // The first lines show at once; the rest opens.
+    #expect(HarnessTags.classify("<bash-stdout>1\n2\n3\n4</bash-stdout><bash-stderr></bash-stderr>")
+            == [.notice(title: "1\n2", detail: "1\n2\n3\n4")])
+    let wide = String(repeating: "x", count: 300)
+    #expect(HarnessTags.classify("<bash-stdout>\(wide)</bash-stdout>") == [.notice(title: wide, detail: wide)])
 }
 
 @Test func commandNameGetsOneSlashAndOptionalArgs() {

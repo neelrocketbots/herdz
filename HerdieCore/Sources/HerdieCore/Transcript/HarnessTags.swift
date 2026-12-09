@@ -164,12 +164,19 @@ public enum HarnessTags {
         return a.isEmpty ? slash : slash + " " + a
     }
 
+    /// Lines of a `!` command's output shown without opening it.
+    static let shellPreviewLines = 2
+
+    /// The output itself, not a label: its first lines show at once (under the `! cmd` bubble), the rest opens.
     private static func shellOutput(_ text: String) -> HarnessContent {
         let out = nonEmpty(body(of: "bash-stdout", in: text))
         let err = nonEmpty(body(of: "bash-stderr", in: text))
-        guard out != nil || err != nil else { return .notice(title: "Shell command: no output", detail: nil) }
-        return .notice(title: out == nil ? "Shell error output" : "Shell output",
-                       detail: [out, err].compactMap { $0 }.joined(separator: "\n"))
+        guard out != nil || err != nil else { return .notice(title: "No output", detail: nil) }
+        let all = [out, err].compactMap { $0 }.joined(separator: "\n")
+        let lines = all.split(separator: "\n", omittingEmptySubsequences: false)
+        // Short enough to show whole in two lines: nothing to open.
+        guard lines.count > shellPreviewLines || all.count > 160 else { return .notice(title: all, detail: nil) }
+        return .notice(title: lines.prefix(shellPreviewLines).joined(separator: "\n"), detail: all)
     }
 
     /// Notices without a summary (fork notes, internal bookkeeping) are hidden.
