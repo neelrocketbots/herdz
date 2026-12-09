@@ -68,7 +68,7 @@ struct ConnectionFailureCard: View {
         case .tryAgain:
             if prominentRetry {
                 Button { keyMoved = false; Task { await model.restartConnection() } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.glassProminent).accessibilityLabel("Try again")
+                    .buttonStyle(.glassProminent).tint(Color.accentFill).accessibilityLabel("Try again")
             } else {
                 Button { keyMoved = false; Task { await model.restartConnection() } } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.glass).accessibilityLabel("Try again")
@@ -80,7 +80,7 @@ struct ConnectionFailureCard: View {
             }
         case .setUpKeyAgain:
             Button { settingUpKey = true } label: { Image(systemName: "key") }
-                .buttonStyle(.glassProminent).accessibilityLabel("Set up key again")
+                .buttonStyle(.glassProminent).tint(Color.accentFill).accessibilityLabel("Set up key again")
         case .forgetMac:
             Button(role: .destructive) { confirmForget = true } label: { Label("Forget this Mac…", systemImage: "trash") }
                 .buttonStyle(.glass)

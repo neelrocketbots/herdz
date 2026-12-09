@@ -17,6 +17,23 @@ extension Color {
     static let needsYou = Color(ink: Palette.needsYou)
     static let done = Color(ink: Palette.done)
     static let link = Color(ink: Palette.link)
+    /// Bronze, as text (`AccentColor` in the asset catalog holds the same shades; this one is checked by tests).
+    static let accentInk = Color(ink: Palette.accent)
+    /// A filled bronze control with a white glyph (Send, prominent buttons).
+    static let accentFill = Color(light: Palette.accentFill.light, dark: Palette.accentFill.dark)
+    /// The chat's background: warm near-black in dark, white in light.
+    static let chatBackground = Color(light: 0xFFFFFF, dark: Palette.chatBackgroundDark)
+    /// Your messages: a neutral raised grey with off-white (dark) or near-black (light) text.
+    static let userBubble = Color(light: Palette.userBubble.light, dark: Palette.userBubble.dark)
+    static let userBubbleText = Color(light: Palette.userBubbleText.light, dark: Palette.userBubbleText.dark)
+
+    init(light: UInt32, dark: UInt32) {
+        self.init(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                           blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+        })
+    }
 
     init(ink: Palette.Ink) {
         self.init(uiColor: UIColor { traits in
@@ -24,6 +41,13 @@ extension Color {
             return UIColor(red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
                            blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
         })
+    }
+}
+
+/// The chat's background (`Color.chatBackground`).
+struct ChatBackground: View {
+    var body: some View {
+        Color.chatBackground.ignoresSafeArea()
     }
 }
 

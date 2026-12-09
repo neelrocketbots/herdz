@@ -62,6 +62,11 @@ struct ChatView: View {
     @State private var focusLostAt: ContinuousClock.Instant?
     /// The last message seen at the bottom; messages after it are counted on the jump button.
     @State private var lastSeenID: String?
+    /// On-device dictation into the draft (the composer's mic).
+    @State private var dictation = Dictation()
+    /// When Claude last started working: Stop ignores taps for a moment after it appears (`StopGuard`).
+    @State private var workingSince: Date?
+    @State private var stops = 0
 
     /// Opens or closes a disclosure row. The bottom anchor is suspended for the animation, so the header
     /// that was tapped stays put and the content opens or closes below it.
@@ -108,7 +113,7 @@ struct ChatView: View {
             }
             .scrollPosition(id: $topRowID, anchor: .top)
             .accessibilityIdentifier("chatList")
-            .background(AppBackground())
+            .background(ChatBackground())
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
             .defaultScrollAnchor(scrolledAway || holdAnchor ? nil : .bottom, for: .sizeChanges)
@@ -154,14 +159,14 @@ struct ChatView: View {
             }
             // Only while the list is still: during a drag or fling it would move under the finger, and on the
             // way down after a tap it has nothing left to do.
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: .bottom) {
                 let showJump = showRows && scrolledAway && !isScrolling
                 ZStack {
                     if showJump {
                         JumpToLatestButton(unseen: unseenCount) {
                             withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
                         }
-                        .padding(16)
+                        .padding(.bottom, 12)
                     }
                 }
                 .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.25), value: showJump)
@@ -202,11 +207,6 @@ struct ChatView: View {
         .navigationDestination(item: $openSubagentID) { id in
             if let sub = model.subagentChatModel(for: id) { SubagentChatView(model: sub, main: model) }
         }
-        // A bar, not a plain inset: the scroll edge effect then covers the strip too, so text scrolling
-        // under it fades instead of showing through the chips.
-        .safeAreaBar(edge: .top) {
-            StatusStrip(meter: model.contextMeter, repo: model.repo, openFooter: model.canReadFooter ? { showFooter = true } : nil)
-        }
         .sheet(isPresented: $showFooter) { TerminalFooterSheet(model: model) }
         .sheet(isPresented: $showActivity, onDismiss: {
             if let id = subagentAfterActivity { subagentAfterActivity = nil; openSubagentID = id }
@@ -238,49 +238,48 @@ struct ChatView: View {
         // Typing `/` refreshes a stale list in the background; the cached one shows meanwhile.
         .onChange(of: model.draft.hasPrefix("/")) { _, slash in if slash { Task { await model.loadCommands() } } }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
-        // A bar, like the top: the scroll edge effect fades text scrolling under the composer and key row
-        // the same way it does under the title, with no band of its own.
+        // A bar, like the top: the scroll edge effect fades text scrolling under the floating composer card.
         .safeAreaBar(edge: .bottom) {
-            VStack(spacing: 0) {
+            Composer(model: model, focused: $composerFocused, isOnline: online, dictation: dictation) {
+                // Subagents and background commands still running: first in the card. Its -8 pt bottom
+                // tuck was for the old bar; inside the card it sits in the stack's own spacing.
+                if model.subagents.runningCount + model.backgroundTasks.count(where: \.isRunning) > 0 {
+                    ActivityRunningLine(subagents: model.subagents, tasks: model.backgroundTasks) { showActivity = true }
+                        .padding(.bottom, 8)
+                }
+                if let notice = ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true) {
+                    ConnectionNoticePanel(notice: notice) { Task { await app.restartConnection() } }
+                }
                 if let note = model.answerNote {
-                    Label(note.text, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
+                    ComposerNotice(symbol: "checkmark.circle.fill") { Text(note.text) }
                         .task(id: note.id) { try? await Task.sleep(for: .seconds(4)); guard !Task.isCancelled else { return }; model.clearAnswerNote() }
                 }
                 if let note = model.queueNote {
-                    Label(note, systemImage: "paperplane.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
+                    ComposerNotice(symbol: "paperplane.fill") { Text(note) }
                         .task(id: note) { try? await Task.sleep(for: .seconds(3)); guard !Task.isCancelled else { return }; model.clearQueueNote() }
-                }
-                if model.isBlocked {
-                    Button { showApprove = true } label: {
-                        Label(model.prompts.bar.title, systemImage: model.prompts.bar.symbol).font(.headline).frame(maxWidth: .infinity)
-                            .foregroundStyle(Color(rgb: Palette.needsYouText))
-                    }
-                    .buttonStyle(.borderedProminent).tint(Color(rgb: Palette.needsYouFill)).padding(.horizontal, 12)
                 }
                 if model.dialog != nil, !model.isBlocked {
                     DialogChip(open: { showDialog = true }, escape: { Task { await model.pressDialogKey(.esc) } },
                                busy: model.isPressingDialogKey, command: model.dialogCommand)
                 }
-                ActivityRunningLine(subagents: model.subagents, tasks: model.backgroundTasks) { showActivity = true }
-                Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
+            } approve: {
+                if model.isBlocked {
+                    Button { showApprove = true } label: {
+                        Label(model.prompts.bar.title, systemImage: model.prompts.bar.symbol).font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .foregroundStyle(Color(rgb: Palette.needsYouText))
+                    }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(Color(rgb: Palette.needsYouFill))
+                }
             }
             // Just above the inset, so it shows over the replies whichever part of a tall one was tapped.
             .overlay(alignment: .top) { CopiedCapsule(flash: copied).alignmentGuide(.top) { $0[.bottom] + 8 } }
         }
+        // The back button's title on the next screen; the bar shows `ChatTitleCapsule` instead.
         .navigationTitle(model.name)
-        // What Claude is doing, then where the chat is when the title is the session's name.
-        .navigationSubtitle([model.agent.statusText, model.subtitle].compactMap { $0 }.joined(separator: " · "))
         .navigationBarTitleDisplayMode(.inline)
-        // No band behind the title: a top inset (the connection banner) otherwise turns the bar's edge hard.
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
-        .safeAreaInset(edge: .top) {
-            ConnectionBanner(notice: ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true)) {
-                Task { await app.restartConnection() }
-            }
-        }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         // Back online: read again at once, which also clears the "Not connected" error.
         .onChange(of: app.connectionState?.isOnline, initial: true) { _, online in
             model.setOnline(online ?? false)
@@ -289,6 +288,16 @@ struct ChatView: View {
             if online == true, model.isBlocked { blockedChanged(true) }
         }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                // What Claude is doing, then where the chat is when the title is the session's name.
+                ChatTitleCapsule(title: model.name, subtitle: [model.agent.statusText, model.subtitle].compactMap { $0 }.joined(separator: " · "))
+            }
+            .sharedBackgroundVisibility(.hidden)
+            if let meter = model.contextMeter {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ContextRing(meter: meter, open: model.canReadFooter ? { showFooter = true } : nil)
+                }
+            }
             let tasks = model.backgroundTasks
             if !model.subagents.agents.isEmpty || !tasks.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -297,17 +306,36 @@ struct ChatView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    // The raw terminal, for anything the chat can't show.
-                    Button("Terminal", systemImage: "apple.terminal") { app.push(.terminal(model.terminalID)) }
-                    if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
-                        Button("Space", systemImage: "square.grid.2x2") { app.push(.space(spaceID)) }
+                    // Model, context, branch and PR: what the status strip used to show.
+                    ChatInfoSection(meter: model.contextMeter, repo: model.repo)
+                    Section {
+                        // The raw terminal, for anything the chat can't show.
+                        Button("Terminal", systemImage: "apple.terminal") { app.push(.terminal(model.terminalID)) }
+                        if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
+                            Button("Space", systemImage: "square.grid.2x2") { app.push(.space(spaceID)) }
+                        }
+                        if model.canReadFooter {
+                            Button("Status line", systemImage: "rectangle.bottomhalf.inset.filled") { showFooter = true }
+                        }
+                    }
+                    if model.isWorking {
+                        Section {
+                            Button("Stop Claude", systemImage: "stop.circle", role: .destructive) {
+                                guard StopGuard.allows(now: .now, workingSince: workingSince) else { return }
+                                stops += 1
+                                Task { await model.stop() }
+                            }
+                            .disabled(!online || model.isStopping)
+                        }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("More")
             }
         }
+        .onChange(of: model.isWorking, initial: true) { _, working in workingSince = working ? .now : nil }
+        .haptic(.impact(weight: .medium), trigger: stops)
         // Keyed on the instance: a different model for this screen restarts the loop.
         .task(id: ObjectIdentifier(model)) {
             await model.run {
@@ -419,7 +447,8 @@ struct PendingBubble: View {
             VStack(alignment: .trailing, spacing: 2) {
                 if !pending.text.isEmpty {
                     Group { if SubagentRelay.parse(pending.text) != nil { UserMessageText(text: pending.text) } else { Text(pending.text) } }
-                        .padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                        .foregroundStyle(Color.userBubbleText).padding(.vertical, 10).padding(.horizontal, 14)
+                        .background(Color.userBubble, in: .rect(cornerRadius: 20, style: .continuous))
                         .messageActions(pending.text)
                 }
                 HStack(spacing: 4) {
@@ -467,7 +496,7 @@ struct StaleActions: View {
             .accessibilityLabel("Remove")
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.blue)
+        .foregroundStyle(Color.accentInk)
         .disabled(!model.canActOnStale(id))
     }
 }
@@ -480,17 +509,16 @@ struct JumpToLatestButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.down.circle").font(.title3.weight(.semibold)).frame(width: 40, height: 40)
-                .frame(minWidth: 44, minHeight: 44)
+            Image(systemName: "arrow.down").font(.body.weight(.semibold)).frame(width: 44, height: 44)
                 .contentShape(.circle)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
         .overlay(alignment: .topTrailing) {
             if unseen > 0 {
                 Text(unseen > 99 ? "99+" : "\(unseen)").font(.caption2.weight(.bold).monospacedDigit())
                     .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(.blue, in: .capsule).foregroundStyle(.white)
+                    .background(Color.accentFill, in: .capsule).foregroundStyle(.white)
                     .offset(x: 6, y: -6)
                     .accessibilityHidden(true)
             }
@@ -514,27 +542,53 @@ struct ChatPlaceholder: View {
             case .loading:
                 DelayedProgress().accessibilityLabel("Loading conversation")
             case .noSession:
-                ContentUnavailableView {
-                    Label("No Claude session found in this terminal", systemImage: "questionmark.bubble")
-                } description: {
-                    Text("Claude Code's session file for this terminal wasn't found on the Mac.")
-                } actions: {
-                    Button("Retry") { Task { await model.refresh() } }
+                ChatEmptyState(symbol: "questionmark.bubble", title: "No Claude session here",
+                               detail: "Claude Code's session file for this terminal wasn't found on the Mac.") {
+                    Task { await model.refresh() }
                 }
             case .loaded:
                 if let error = model.error {
-                    ContentUnavailableView {
-                        Label("Couldn't load this conversation", systemImage: "exclamationmark.bubble")
-                    } description: {
-                        Text(error)
-                    } actions: {
-                        Button("Retry") { Task { await model.refresh() } }
+                    ChatEmptyState(symbol: "exclamationmark.bubble", title: "Couldn't load this conversation", detail: error) {
+                        Task { await model.refresh() }
                     }
                 } else {
-                    ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right")
+                    ChatEmptyState(title: "Nothing here yet")
                 }
             }
         }
+    }
+}
+
+/// The empty chat: the app's mark (or a symbol for a problem), one serif line, and a detail and Retry when needed.
+struct ChatEmptyState: View {
+    var symbol: String?
+    let title: String
+    var detail: String?
+    var retry: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Group {
+                if let symbol {
+                    Image(systemName: symbol).font(.largeTitle).foregroundStyle(Color.accentInk)
+                } else {
+                    Image("Logo").resizable().scaledToFit().frame(width: 56, height: 56)
+                        .clipShape(.rect(cornerRadius: 14, style: .continuous))
+                        .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.separator, lineWidth: 0.5) }
+                }
+            }
+            .accessibilityHidden(true)
+            Text(title).font(.system(.title2, design: .serif)).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            if let retry {
+                Button("Retry", action: retry).buttonStyle(.bordered).tint(Color.accentInk).controlSize(.large)
+            }
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: 420)
     }
 }
 

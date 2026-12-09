@@ -272,6 +272,7 @@ final class ChatModel {
 
     #if DEBUG
     func previewDialogCommand(_ command: String) { dialogCommand = command }
+    func previewRepo(_ status: RepoStatus) { repo = status }
     #endif
 
     var contextMeter: ContextMeter? { usage.map { ContextMeter($0, windows: contextWindows) } }

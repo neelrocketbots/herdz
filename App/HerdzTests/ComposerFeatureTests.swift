@@ -120,9 +120,8 @@ private let recordedImageLine = #"{"type":"user","uuid":"f244d798-0afb-44cf-b936
 }
 
 @MainActor @Test func sendModeCountsAttachments() {
-    #expect(SendStopButton.mode(sending: false, draft: "", working: false, hasAttachments: true) == .send)
-    #expect(SendStopButton.mode(sending: false, draft: "", working: true, hasAttachments: true) == .send)
-    #expect(SendStopButton.mode(sending: false, draft: "", working: true) == .stop)
+    #expect(TrailingButton.mode(sending: false, draft: "", hasAttachments: true) == .send)
+    #expect(TrailingButton.mode(sending: false, draft: "") == .mic)
 }
 
 /// A flat PNG of the given stored size with an EXIF orientation.
@@ -903,8 +902,8 @@ private func userLine(_ uuid: String, _ text: String) -> String {
 }
 
 @MainActor @Test func sendButtonModeForASuggestion() {
-    #expect(SendStopButton.mode(sending: false, draft: "", working: false, hasSuggestion: true) == .send)
-    #expect(SendStopButton.mode(sending: false, draft: "", working: false) == .idle)
+    #expect(TrailingButton.mode(sending: false, draft: "", hasSuggestion: true) == .send)
+    #expect(TrailingButton.mode(sending: false, draft: "") == .mic)
 }
 
 /// `terminal.get` without a state or a `status_ms` can't tell a change: nothing is pressed.

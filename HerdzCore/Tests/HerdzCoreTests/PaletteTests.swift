@@ -42,3 +42,17 @@ import Testing
     #expect(ink.rgb(dark: true, highContrast: true) == ink.darkHigh)
     #expect(ink.rgb(dark: false, highContrast: true) == ink.lightHigh)
 }
+
+@Test func accentFillCarriesWhiteAndStandsOffTheBackground() {
+    for fill in [Palette.accentFill.dark, Palette.accentFill.light] {
+        #expect(Contrast.ratio(Palette.accentFillText, fill) >= 4.5)
+    }
+    // A control's shape against what it sits on: WCAG non-text contrast.
+    #expect(Contrast.ratio(Palette.accentFill.dark, Palette.chatBackgroundDark) >= 3)
+    #expect(Contrast.ratio(Palette.accentFill.light, 0xFFFFFF) >= 3)
+}
+
+@Test func yourBubbleTextPassesAA() {
+    #expect(Contrast.ratio(Palette.userBubbleText.dark, Palette.userBubble.dark) >= 7)
+    #expect(Contrast.ratio(Palette.userBubbleText.light, Palette.userBubble.light) >= 7)
+}

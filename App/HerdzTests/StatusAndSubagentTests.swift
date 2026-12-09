@@ -400,16 +400,16 @@ private func liveModel(_ live: PromptStamp,
 }
 
 @Test func stripSymbolsFollowContextAndPRState() {
-    #expect(StatusStrip.gaugeSymbol(0) == "gauge.with.dots.needle.0percent")
-    #expect(StatusStrip.gaugeSymbol(33) == "gauge.with.dots.needle.0percent")
-    #expect(StatusStrip.gaugeSymbol(66) == "gauge.with.dots.needle.33percent")
-    #expect(StatusStrip.gaugeSymbol(67) == "gauge.with.dots.needle.67percent")
-    #expect(StatusStrip.gaugeSymbol(34) == "gauge.with.dots.needle.33percent")
-    #expect(StatusStrip.gaugeSymbol(89) == "gauge.with.dots.needle.67percent")
-    #expect(StatusStrip.gaugeSymbol(90) == "gauge.with.dots.needle.100percent")
-    #expect(StatusStrip.prSymbol("MERGED") == "arrow.triangle.merge")
-    #expect(StatusStrip.prSymbol("CLOSED") == "xmark.circle")
-    #expect(StatusStrip.prSymbol("OPEN") == "arrow.triangle.pull")
+    #expect(StatusSymbols.gaugeSymbol(0) == "gauge.with.dots.needle.0percent")
+    #expect(StatusSymbols.gaugeSymbol(33) == "gauge.with.dots.needle.0percent")
+    #expect(StatusSymbols.gaugeSymbol(66) == "gauge.with.dots.needle.33percent")
+    #expect(StatusSymbols.gaugeSymbol(67) == "gauge.with.dots.needle.67percent")
+    #expect(StatusSymbols.gaugeSymbol(34) == "gauge.with.dots.needle.33percent")
+    #expect(StatusSymbols.gaugeSymbol(89) == "gauge.with.dots.needle.67percent")
+    #expect(StatusSymbols.gaugeSymbol(90) == "gauge.with.dots.needle.100percent")
+    #expect(StatusSymbols.prSymbol("MERGED") == "arrow.triangle.merge")
+    #expect(StatusSymbols.prSymbol("CLOSED") == "xmark.circle")
+    #expect(StatusSymbols.prSymbol("OPEN") == "arrow.triangle.pull")
 }
 
 @Suite struct SubagentLabelTests {

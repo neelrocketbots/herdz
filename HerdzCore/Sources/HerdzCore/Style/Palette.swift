@@ -31,12 +31,23 @@ public enum Palette {
     public static let needsYou = Ink(dark: 0xFF9F0A, light: 0xB04600, darkHigh: 0xFFB340, lightHigh: 0x8F3700)
     /// Done, connected.
     public static let done = Ink(dark: 0x30D158, light: 0x1A7530, darkHigh: 0x30DB5B, lightHigh: 0x135E25)
-    /// File paths and links in chat.
-    public static let link = Ink(dark: 0x5AA2FF, light: 0x0A63C9, darkHigh: 0x8CBFFF, lightHigh: 0x004A9E)
+    /// The app's accent, bronze: links, file paths, selected controls (the asset catalog's `AccentColor` holds the
+    /// same values). Browner and darker than needs-you orange, so the two never read as one colour.
+    public static let accent = Ink(dark: 0xC89260, light: 0x845A2F, darkHigh: 0xDDAA78, lightHigh: 0x6E4A26)
+    /// File paths and links in chat: the accent.
+    public static let link = accent
     public static let inks = [needsYou, done, link]
-    /// The backgrounds inks sit on.
-    public static let darkBackgrounds: [UInt32] = [0x000000, 0x1C1C1E]
-    public static let lightBackgrounds: [UInt32] = [0xFFFFFF, 0xF2F2F7]
+    /// A filled bronze control (Send) under white: deeper than the dark ink, which is 2.7:1 under white.
+    public static let accentFill = (dark: UInt32(0x9C6A3A), light: UInt32(0x845A2F))
+    public static let accentFillText: UInt32 = 0xFFFFFF
+    /// The chat's background in dark: a warm near-black, not pure black.
+    public static let chatBackgroundDark: UInt32 = 0x141414
+    /// Your messages: a neutral raised grey, not the accent.
+    public static let userBubble = (dark: UInt32(0x2B2A28), light: UInt32(0xEDECE9))
+    public static let userBubbleText = (dark: UInt32(0xF1EDE7), light: UInt32(0x1D1B18))
+    /// The backgrounds inks sit on (app, grouped, chat, and your bubble, which can hold links).
+    public static let darkBackgrounds: [UInt32] = [0x000000, 0x1C1C1E, chatBackgroundDark, userBubble.dark]
+    public static let lightBackgrounds: [UInt32] = [0xFFFFFF, 0xF2F2F7, userBubble.light]
 }
 
 /// WCAG 2 contrast.

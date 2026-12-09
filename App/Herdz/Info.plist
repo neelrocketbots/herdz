@@ -26,6 +26,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Herdz connects to your Mac over SSH.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Herdz listens only while you hold the mic, to type your message to Claude.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>What you say is turned into text on this iPhone. Nothing is sent until you tap Send.</string>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>

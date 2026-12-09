@@ -574,23 +574,30 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(ChatModel.previewContext(session: nil, foregroundCwd: "") == nil)
 }
 
-@MainActor @Test func sendButtonModeFollowsTheInFlightSendOnly() {
-    typealias M = SendStopButton.Mode
-    #expect(SendStopButton.mode(sending: true, draft: "", working: true) == M.sending)
-    #expect(SendStopButton.mode(sending: false, draft: "hi", working: true) == M.send)
-    #expect(SendStopButton.mode(sending: false, draft: "  ", working: true) == M.stop)
-    #expect(SendStopButton.mode(sending: false, draft: "", working: false) == M.idle)
+@MainActor @Test func trailingButtonIsTheMicUntilThereIsSomethingToSend() {
+    typealias M = TrailingButton.Mode
+    #expect(TrailingButton.mode(sending: true, draft: "") == M.sending)
+    #expect(TrailingButton.mode(sending: false, draft: "hi") == M.send)
+    #expect(TrailingButton.mode(sending: false, draft: "  ") == M.mic)
+    #expect(TrailingButton.mode(sending: false, draft: "") == M.mic)
+    // Typing while dictating can't swap the mic out from under the finger.
+    #expect(TrailingButton.mode(sending: false, draft: "hi", dictating: true) == M.mic)
 }
 
-@MainActor @Test func tapGuardArmsOnlyForStopAndSending() {
-    typealias M = SendStopButton.Mode
-    #expect(!SendStopButton.armsTapGuard(from: .idle, to: .send))
-    #expect(!SendStopButton.armsTapGuard(from: .send, to: .idle))
-    #expect(!SendStopButton.armsTapGuard(from: .send, to: .send))
-    #expect(SendStopButton.armsTapGuard(from: .send, to: .sending))
-    #expect(SendStopButton.armsTapGuard(from: .sending, to: .stop))
-    #expect(SendStopButton.armsTapGuard(from: .stop, to: .send))
-    #expect(SendStopButton.armsTapGuard(from: .idle, to: .stop))
+@MainActor @Test func tapGuardArmsOnlyAroundSending() {
+    #expect(!TrailingButton.armsTapGuard(from: .mic, to: .send))
+    #expect(!TrailingButton.armsTapGuard(from: .send, to: .mic))
+    #expect(!TrailingButton.armsTapGuard(from: .send, to: .send))
+    #expect(TrailingButton.armsTapGuard(from: .send, to: .sending))
+    #expect(TrailingButton.armsTapGuard(from: .sending, to: .mic))
+    #expect(TrailingButton.armsTapGuard(from: .sending, to: .send))
+}
+
+@Test func stopIgnoresTapsJustAfterClaudeStartsWorking() {
+    let t0 = Date(timeIntervalSinceReferenceDate: 1000)
+    #expect(!StopGuard.allows(now: t0.addingTimeInterval(0.3), workingSince: t0))
+    #expect(StopGuard.allows(now: t0.addingTimeInterval(0.6), workingSince: t0))
+    #expect(StopGuard.allows(now: t0, workingSince: nil))
 }
 
 @Test func unseenBadgeCountsOnlyAssistantAndUserMessages() {

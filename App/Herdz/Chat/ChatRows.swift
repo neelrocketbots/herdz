@@ -40,7 +40,10 @@ struct ChatItemRow: View {
             HStack { Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: 4) {
                     if images > 0 { PastedImageStrip(uuid: id, count: images) }
-                    if !text.isEmpty { UserMessageText(text: text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
+                    if !text.isEmpty {
+                        UserMessageText(text: text).foregroundStyle(Color.userBubbleText).padding(.vertical, 10).padding(.horizontal, 14)
+                            .background(Color.userBubble, in: .rect(cornerRadius: 20, style: .continuous))
+                    }
                 }
             }
             // Who said it. A container, not combined: links in the text stay reachable.
@@ -69,7 +72,8 @@ struct ChatItemRow: View {
         case .command(_, let text):
             HStack { Spacer(minLength: 40)
                 LinkedText(text: text).font(.callout.monospaced())
-                    .padding(10).background(.blue.opacity(0.25), in: .rect(cornerRadius: 16))
+                    .foregroundStyle(Color.userBubbleText).padding(.vertical, 10).padding(.horizontal, 14)
+                    .background(Color.userBubble, in: .rect(cornerRadius: 20, style: .continuous))
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("You")

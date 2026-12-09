@@ -17,7 +17,7 @@ struct QueuedActions: View {
         }
         .accessibilityLabel("Queued message actions")
         .buttonStyle(.plain)
-        .foregroundStyle(.blue)
+        .foregroundStyle(Color.accentInk)
         .disabled(model.isQueueActionBusy || model.isRetrying)
         .opacity(model.isQueueActionBusy || model.isRetrying ? 0.4 : 1)
         .confirmationDialog("Interrupt and send now?", isPresented: $confirmSendNow, titleVisibility: .visible) {

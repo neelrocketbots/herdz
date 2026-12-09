@@ -129,7 +129,7 @@ struct DialogText: View {
     }
 }
 
-/// Above the composer while a dialog is open on the Mac: show it, or Esc it.
+/// In the composer card while a dialog is open on the Mac: show it, or Esc it.
 struct DialogChip: View {
     let open: () -> Void
     let escape: () -> Void
@@ -142,19 +142,24 @@ struct DialogChip: View {
         // Short visible labels: two bare icons read as unrelated (the escape glyph looked like refresh).
         // At accessibility sizes the words would crowd the composer: icons only, the labels stay for VoiceOver.
         let style = typeSize.isAccessibilitySize ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon)
-        HStack(spacing: 8) {
+        ComposerNotice(symbol: "macwindow") {
+            Text(command.map { "\($0) is open on your Mac" } ?? "A dialog is open on your Mac").lineLimit(2)
+        } trailing: {
             Button(action: open) {
-                Label(command ?? "Dialog", systemImage: "macwindow").labelStyle(style).frame(minWidth: 44, minHeight: 44)
+                Label("Show", systemImage: "macwindow").labelStyle(style).font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 6).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
+            .foregroundStyle(Color.accentInk)
             .accessibilityLabel(command.map { "Show \($0) on your Mac" } ?? "Show dialog on your Mac")
             Button(action: escape) {
-                Label("Dismiss", systemImage: "xmark.circle").labelStyle(style).frame(minWidth: 44, minHeight: 44)
+                Label("Dismiss", systemImage: "xmark.circle").labelStyle(style).font(.subheadline)
+                    .padding(.horizontal, 6).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
+            .foregroundStyle(.secondary)
             .accessibilityLabel("Dismiss dialog")
             .disabled(busy)
         }
-        .buttonStyle(.glass)
-        .padding(.top, 4)
+        .buttonStyle(.plain)
     }
 }
 

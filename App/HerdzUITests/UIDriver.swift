@@ -40,3 +40,17 @@ final class SmokeTests: UIDriver {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
     }
 }
+
+/// The chat's top bar and composer: More offers Stop while Claude works; the mic and Add are reachable.
+final class ChatLookTests: UIDriver {
+    func testMoreMenuOffersStopWhileWorking() {
+        launch(["-herdzPreviewChat", "-herdzPreviewIdle", "-herdzPreviewWorking", "-herdzPreviewBack"])
+        XCTAssertTrue(app.buttons["Dictate"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Add"].exists)
+        app.buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Stop Claude"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Terminal"].exists)
+        sleep(1)
+        snap("chat_more_menu")
+    }
+}

@@ -10,7 +10,7 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"permission-mode","permissionMode":"default","sessionId":"s1"}
 {"type":"user","uuid":"u1","sessionId":"s1","message":{"role":"user","content":"Add a README"}}
 {"type":"user","uuid":"u1m","isMeta":true,"sessionId":"s1","message":{"role":"user","content":"<command-name>/clear</command-name>"}}
-{"type":"assistant","uuid":"a1","sessionId":"s1","message":{"model":"claude-opus-4-8","content":[{"type":"thinking","thinking":"Plan it."},{"type":"text","text":"I'll write it."},{"type":"tool_use","id":"toolu_1","name":"Write","input":{"file_path":"/r/README.md","content":"# R\n"}}]}}
+{"type":"assistant","uuid":"a1","sessionId":"s1","message":{"model":"claude-opus-4-8","usage":{"input_tokens":122000},"content":[{"type":"thinking","thinking":"Plan it."},{"type":"text","text":"I'll write it."},{"type":"tool_use","id":"toolu_1","name":"Write","input":{"file_path":"/r/README.md","content":"# R\n"}}]}}
 {"type":"user","uuid":"u2","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"File created"}]}}
 {"type":"assistant","uuid":"a2","sessionId":"s1","isSidechain":true,"message":{"content":[{"type":"text","text":"subagent chatter"}]}}
 {"type":"assistant","uuid":"a3","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"server_tool_use","id":"x"}]}}
@@ -19,6 +19,8 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Run `cat rev-out.txt` then `git status`, or see [`docs`](https://herdr.dev). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```\n\nPR https://github.com/example/herdz/pull/12/files#diff-abc and apple/swift#70000. Mail me@example.com."}]}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
+    /// No messages yet (`-herdzPreviewEmpty`).
+    static let empty = #"{"type":"permission-mode","permissionMode":"default","sessionId":"s1"}"#
     /// The pasted-image message's uuid in `withImage`.
     static let imageUUID = "5f0c2a9e-1b7d-4c3e-9a8f-2d6b0e4c7a11"
 
@@ -185,7 +187,7 @@ enum ChatPreviewData {
 
     static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
                       dialog: Bool = false, queued: Bool = false, suggestion: Bool = false, stale: Bool = false,
-                      background: Bool = false, answers: Bool = false, stream: Bool = false) -> ChatModel {
+                      background: Bool = false, answers: Bool = false, stream: Bool = false, empty: Bool = false, working: Bool = false) -> ChatModel {
         let store = HerdrStore()
         func terminal(_ state: String) -> JSONValue {
             .object([
@@ -197,7 +199,7 @@ enum ChatPreviewData {
                 "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
             ])
         }
-        store.applySnapshot(seq: 1, terminals: [terminal(queued || stream ? "working" : blocked && !stale ? "blocked" : "idle")])
+        store.applySnapshot(seq: 1, terminals: [terminal(queued || stream || working ? "working" : blocked && !stale ? "blocked" : "idle")])
         // `-herdzPreviewStreamPrompts`: every 8 s Claude stops for 3 s on a prompt (the approve sheet opens and closes).
         if stream, ProcessInfo.processInfo.arguments.contains("-herdzPreviewStreamPrompts") {
             Task {
@@ -215,7 +217,7 @@ enum ChatPreviewData {
         var deps = ChatDeps(
             locate: { _ in session },
             source: stream ? StreamingTranscriptSource() : slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
-                : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt
+                : PreviewTranscriptSource(text: empty ? PreviewTranscriptSource.empty : longPrompt ? PreviewTranscriptSource.longPrompt
                                           : background ? PreviewTranscriptSource.withBackground
                                           : answers ? PreviewTranscriptSource.withAnswers : PreviewTranscriptSource.withImage),
             send: { _, _ in nil },
@@ -268,6 +270,11 @@ enum ChatPreviewData {
             }
         }
         if dialog { model.previewDialogCommand("/cost") }
+        if !empty {
+            model.previewRepo(RepoStatus(branch: "feat/retry", pullRequest: PullRequest(number: 112, state: "OPEN", url: "https://github.com/example/upglance/pull/112")))
+        }
+        // `-herdzPreviewDraft <text>`: something typed (`!git status` for bash mode).
+        if let draft = PreviewScreen.argument(after: "-herdzPreviewDraft") { model.draft = draft }
         return model
     }
 
@@ -296,6 +303,9 @@ struct ChatPreviewScreen: View {
     /// `-herdzPreviewBackground`: one background command done, one still running (the toolbar's Activity sheet).
     /// `-herdzPreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
     /// `-herdzPreviewPrompt <kind>`: the approve sheet on one prompt kind (see `PromptPreviewData`).
+    /// `-herdzPreviewEmpty`: no messages yet. `-herdzPreviewWorking`: Claude works (More offers Stop).
+    /// `-herdzPreviewDraft <text>`: the input holds `text`. `-herdz.chatKeyRow YES`: the key row shows.
+    /// `-herdzPreviewDictation recording|locked|transcribed|denied`: the mic's states (see `Composer`).
     @State private var model = PromptPreviewData.model() ?? (ProcessInfo.processInfo.arguments.contains("-herdzPreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdzPreviewIdle"))
         : ChatPreviewData.model(
@@ -310,13 +320,24 @@ struct ChatPreviewScreen: View {
             stale: ProcessInfo.processInfo.arguments.contains("-herdzPreviewStale"),
             background: ProcessInfo.processInfo.arguments.contains("-herdzPreviewBackground"),
             answers: ProcessInfo.processInfo.arguments.contains("-herdzPreviewAnswers"),
-            stream: ProcessInfo.processInfo.arguments.contains("-herdzPreviewStream")))
+            stream: ProcessInfo.processInfo.arguments.contains("-herdzPreviewStream"),
+            empty: ProcessInfo.processInfo.arguments.contains("-herdzPreviewEmpty"),
+            working: ProcessInfo.processInfo.arguments.contains("-herdzPreviewWorking")))
     /// `-herdzPreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdzPreviewOffline"))
     /// `-herdzPreviewImage`: the pasted image opens full screen once the chat has loaded.
     @State private var viewingImage = false
+    /// `-herdzPreviewBack`: the chat is pushed, so the bar has its back button as on a device.
+    @State private var pushed = true
     var body: some View {
-        NavigationStack { ChatView(model: model) }.environment(app)
+        Group {
+            if ProcessInfo.processInfo.arguments.contains("-herdzPreviewBack") {
+                NavigationStack { Text("Agents").navigationTitle("Agents").navigationDestination(isPresented: $pushed) { ChatView(model: model) } }
+            } else {
+                NavigationStack { ChatView(model: model) }
+            }
+        }
+        .environment(app)
             .task {
                 guard ProcessInfo.processInfo.arguments.contains("-herdzPreviewImage") else { return }
                 try? await Task.sleep(for: .seconds(1.5))

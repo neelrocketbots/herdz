@@ -57,7 +57,7 @@ struct CheckingView: View {
                 Button { if let onDone { onDone() } else { model.finishOnboarding() } } label: {
                     Text(onDone == nil ? "Open Herdz" : "Done").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent).controlSize(.large)
+                .buttonStyle(.glassProminent).tint(Color.accentFill).controlSize(.large)
                 .padding(.horizontal, 20).padding(.vertical, 8)
                 .background(Color.appBackground, ignoresSafeAreaEdges: .bottom)
             }

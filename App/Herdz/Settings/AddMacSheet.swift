@@ -157,7 +157,7 @@ struct AddMacForm: View {
 
     private var connectButton: some View {
         Button(action: connect) { Text("Connect").frame(maxWidth: .infinity) }
-            .buttonStyle(.glassProminent).controlSize(.large)
+            .buttonStyle(.glassProminent).tint(Color.accentFill).controlSize(.large)
             .disabled(!draft.isValid || taken)
     }
 

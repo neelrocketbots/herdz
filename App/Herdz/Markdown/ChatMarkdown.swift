@@ -94,11 +94,11 @@ struct HerdzCodeHighlighter: CodeSyntaxHighlighter {
 }
 
 extension Theme {
-    /// Glass look: system text colours, translucent code backgrounds, blue links. Works dark and light.
+    /// Glass look: system text colours, translucent code backgrounds, bronze links. Works dark and light.
     @MainActor private static var built: [String: Theme] = [:]
 
     /// One built theme per terminal theme (building a MarkdownUI theme per row would add up).
-    /// With `copyCode`, inline code is primary, not link blue: a copy span is a link underneath. Real links
+    /// With `copyCode`, inline code is primary, not link bronze: a copy span is a link underneath. Real links
     /// then hold no code spans (`InlineCodeCopy` unwraps them), so they keep their tint.
     @MainActor static func herdz(code: TerminalTheme, copyCode: Bool = false) -> Theme {
         let key = copyCode ? code.id + "#copy" : code.id
