@@ -23,7 +23,7 @@ struct PlanCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 if plan.isTruncated {
                     Label("Cut short", systemImage: "scissors")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.needsYou)
                         .accessibilityLabel("Cut short. Read it all on your Mac.")
                 }
                 ChatMarkdown(text: plan.markdown, codeTheme: prefs.terminalTheme, copyCode: true, fileLinks: false).equatable()

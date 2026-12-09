@@ -68,7 +68,7 @@ struct ApproveSheet: View {
                         // The keys go one by one, each after a screen check: say it is under way.
                         ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Sending")
                     } else if let error = model.approveError ?? model.prompts.error {
-                        Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                        Text(error).font(.footnote.weight(.semibold)).foregroundStyle(Color.needsYou)
                         // A card that refused keeps its buttons; the Mac is one tap away (the fallback has its own).
                         if !card.isFallback, let openTerminal {
                             PromptButton(title: "Terminal", symbol: "apple.terminal", spoken: "Open terminal", action: openTerminal)
@@ -259,7 +259,7 @@ struct ApprovalRequestCard: View {
                 }
                 if prompt.isTruncated {
                     Label("Cut short", systemImage: "scissors")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.needsYou)
                         .accessibilityLabel("Cut short. Check it on your Mac.")
                 }
                 Spacer()

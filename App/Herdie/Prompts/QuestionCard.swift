@@ -151,7 +151,7 @@ struct QuestionCard: View {
         }
         if q.multiSelect, let problem = TypedKeys.problem(in: text) {
             Label(problem, systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(.orange)
+                .font(.footnote).foregroundStyle(Color.needsYou)
         }
     }
 
