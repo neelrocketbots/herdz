@@ -26,7 +26,7 @@ struct PlanCard: View {
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                         .accessibilityLabel("Cut short. Read it all on your Mac.")
                 }
-                ChatMarkdown(text: plan.markdown, codeTheme: prefs.terminalTheme, copyCode: true).equatable()
+                ChatMarkdown(text: plan.markdown, codeTheme: prefs.terminalTheme, copyCode: true, fileLinks: false).equatable()
                 if let path = plan.path {
                     Text((path as NSString).lastPathComponent).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
