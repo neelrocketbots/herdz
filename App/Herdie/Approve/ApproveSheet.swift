@@ -75,6 +75,8 @@ struct ApproveSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
+            // A drag puts the keyboard away, so it never hides the buttons for long (AX5).
+            .scrollDismissesKeyboard(.interactively)
             .onAppear { model.clearApproveError(); model.prompts.clearError() }
             .onChange(of: model.approveError) { _, error in
                 if let error { AccessibilityNotification.Announcement(error).post() }

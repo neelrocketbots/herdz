@@ -35,11 +35,13 @@ struct PromptButton: View {
     }
 }
 
-/// A one-to-four-line field for a note, feedback or a typed answer. Newlines are turned into spaces when sent.
+/// A one-to-four-line field for a note, feedback or a typed answer. Everything is sent on one line, so Return
+/// doesn't add a line: it puts the keyboard away (pasted newlines become spaces).
 struct NoteField: View {
     @Binding var text: String
     let placeholder: String
     let spoken: String
+    @FocusState private var focused: Bool
 
     var body: some View {
         // Centred: a vertical TextField gives the row no usable first baseline.
@@ -49,7 +51,19 @@ struct NoteField: View {
                 .lineLimit(1...4)
                 // Typed as written: a note, a change or an answer must not gain a capital.
                 .textInputAutocapitalization(.never)
+                .submitLabel(.done)
+                .focused($focused)
                 .accessibilityLabel(spoken)
+                .onChange(of: text) { old, new in
+                    guard new.contains("\n") else { return }
+                    // One Return typed at the end: done. Anything else (a paste): spaces.
+                    if new.hasSuffix("\n"), new.dropLast() == old {
+                        text = old
+                        focused = false
+                    } else {
+                        text = new.replacingOccurrences(of: "\n", with: " ")
+                    }
+                }
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
