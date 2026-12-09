@@ -237,7 +237,7 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     app.store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"foreground":{"pid":1,"argv":["claude"]}}"#)])
     app.store.setLayout(try HerdrLayout(doc: JSONValue(parsing: #"{"spaces":[{"id":"s","name":"web","panes":[]}]}"#)))
     #expect(!app.store.layout.spaces.isEmpty)
-    app.banners.previewShow(.blocked("t1"), heading: "web", title: "x")
+    app.banners.previewShow(.blocked("t1"), name: "web", detail: "x")
     let before = app.chatModel(for: "t1")
     await app.switchMac(to: b.id)
     #expect(configs.currentID == b.id)

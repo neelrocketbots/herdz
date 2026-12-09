@@ -23,7 +23,7 @@ struct PreviewScreen: View {
             switch kind {
             case .inbox: RootView()
             case .banner:
-                RootView().onAppear { model.banners.previewShow(.blocked("t2"), heading: "acme-web / 2", title: "Fix the login bug") }
+                RootView().onAppear { model.banners.previewShow(.blocked("t2"), name: "Fix the login bug", detail: "acme-web · 2") }
             case .spaces: NavigationStack { SpacesView().routeDestinations() }
             case .newspace:
                 NavigationStack { SpacesView() }

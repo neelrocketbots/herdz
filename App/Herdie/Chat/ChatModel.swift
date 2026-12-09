@@ -247,7 +247,15 @@ final class ChatModel {
     private func updateSpaceID() {
         let id = terminal.flatMap { store.layout.location(of: $0)?.spaceID }
         if id != spaceID { spaceID = id }
+        let place = AgentNaming.places(terminals: store.terminals, layout: store.layout)[terminalID]?.text
+        if place != self.place { self.place = place }
     }
+    /// "acme-web · 1" (`AgentNaming`), kept with `spaceID`.
+    private(set) var place: String?
+    /// The chat's name, as on every screen: the session title, else the place.
+    var name: String { agent.sessionTitle.isEmpty ? (place ?? title) : agent.sessionTitle }
+    /// Under the name: the place, when the name is the session title.
+    var subtitle: String? { agent.sessionTitle.isEmpty ? nil : place }
     /// The tool call the blocked agent is asking about, if it is in the transcript.
     /// Only a call the approval target names as the main agent's. With no target, the main agent's single open
     /// call counts only when no unfinished subagent could be the one asking.

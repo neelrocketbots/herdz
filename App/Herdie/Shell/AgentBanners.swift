@@ -7,8 +7,8 @@ final class AgentBanners {
     struct Banner: Identifiable, Equatable {
         let id = UUID()
         let alert: AgentAlert
-        let heading: String
-        let title: String
+        let name: String
+        let detail: String
     }
 
     private(set) var current: Banner?
@@ -21,21 +21,21 @@ final class AgentBanners {
     /// next real change must compare against it rather than become the baseline.
     func reset(baseline: [String: AlertWatch]? = nil) { last = baseline; current = nil }
 
-    /// `names(address)`: the inbox heading and title, or nil when the agent can't be named (no banner).
-    func observe(_ snapshot: [String: AlertWatch], names: (String) -> (heading: String, title: String)?) {
+    /// `names(address)`: the agent's name and the line under it (`InboxRow.name`, `.detail`), or nil when the agent can't be named (no banner).
+    func observe(_ snapshot: [String: AlertWatch], names: (String) -> (name: String, detail: String)?) {
         defer { last = snapshot }
         guard let old = last else { return }
         for alert in AgentAlerts.changes(from: old, to: snapshot, excluding: visibleChatID) {
             guard let n = names(alert.address) else { continue }
             // A showing blocked banner is not replaced by a finished one.
             if case .blocked? = current?.alert, case .finished = alert { return }
-            current = Banner(alert: alert, heading: n.heading, title: n.title)
+            current = Banner(alert: alert, name: n.name, detail: n.detail)
             return
         }
     }
 
     #if DEBUG
-    func previewShow(_ alert: AgentAlert, heading: String, title: String) { current = Banner(alert: alert, heading: heading, title: title) }
+    func previewShow(_ alert: AgentAlert, name: String, detail: String) { current = Banner(alert: alert, name: name, detail: detail) }
     #endif
 
     func dismiss(_ id: UUID) { if current?.id == id { current = nil } }
@@ -44,7 +44,7 @@ final class AgentBanners {
     func run(store: HerdrStore) async {
         for await snapshot in store.watchAll({ AgentAlerts.snapshot($0.terminals) }) {
             observe(snapshot) { address in
-                Inbox.sections(terminals: store.terminals, layout: store.layout).row(id: address).map { ($0.heading, $0.title) }
+                Inbox.sections(terminals: store.terminals, layout: store.layout).row(id: address).map { ($0.name, $0.detail) }
             }
         }
     }
@@ -69,12 +69,12 @@ struct AgentBannerOverlay: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 12)
                 .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height < -12 { banners.dismiss(banner.id) } })
-                .accessibilityLabel("\(banner.heading), \(Self.word(banner.alert)), \(banner.title)")
+                .accessibilityLabel(AgentNaming.spoken("\(banner.name), \(Self.word(banner.alert)), \(banner.detail)"))
                 .accessibilityHint("Opens the chat")
                 .accessibilityAction(named: "Dismiss") { banners.dismiss(banner.id) }
                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 .task(id: banner.id) {
-                    AccessibilityNotification.Announcement("\(banner.heading), \(Self.word(banner.alert))").post()
+                    AccessibilityNotification.Announcement(AgentNaming.spoken("\(banner.name), \(Self.word(banner.alert))")).post()
                     try? await Task.sleep(for: voiceOver ? .seconds(10) : .seconds(4))
                     if !Task.isCancelled { banners.dismiss(banner.id) }
                 }
@@ -89,8 +89,8 @@ struct AgentBannerOverlay: View {
         HStack(spacing: 10) {
             Image(systemName: Self.symbol(banner.alert)).foregroundStyle(Self.tint(banner.alert)).font(.title3).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(banner.heading).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                if !banner.title.isEmpty { Text(banner.title).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
+                Text(banner.name).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                if !banner.detail.isEmpty { Text(banner.detail).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
             }
             Spacer(minLength: 0)
         }
