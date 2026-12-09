@@ -19,7 +19,7 @@ struct InboxView: View {
                 failureCard
                 needsYouSection(sections.needsYou)
                 section("Working", .blue, sections.working)
-                section("Done", .green, sections.done)
+                section("Done", .done, sections.done, state: .done)
                 section("Idle", .secondary, idle.shown)
                 if idle.hidden > 0 {
                     Button("Show \(idle.hidden) more") { withAnimation { showAllIdle = true } }
@@ -57,13 +57,13 @@ struct InboxView: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ color: Color, _ rows: [InboxRow]) -> some View {
+    private func section(_ title: String, _ color: Color, _ rows: [InboxRow], state: StateSymbol? = nil) -> some View {
         if !rows.isEmpty {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(color).padding(.horizontal, 6)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(rows) { row in
-                    NavigationLink(value: row.isAgent ? Route.chat(row.id) : Route.terminal(row.id)) { InboxRowView(row: row) }
+                    NavigationLink(value: row.isAgent ? Route.chat(row.id) : Route.terminal(row.id)) { InboxRowView(row: row, state: state) }
                         .buttonStyle(.plain)
                     if row.id != rows.last?.id { Divider().opacity(0.3) }
                 }
@@ -76,7 +76,7 @@ struct InboxView: View {
     @ViewBuilder
     private func needsYouSection(_ rows: [InboxRow]) -> some View {
         if !rows.isEmpty {
-            Text("Needs you").font(.footnote.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 6)
+            Text("Needs you").font(.footnote.weight(.semibold)).foregroundStyle(Color.needsYou).padding(.horizontal, 6)
                 .accessibilityAddTraits(.isHeader)
             ForEach(rows) { row in
                 NavigationLink(value: Route.chat(row.id)) {
@@ -96,7 +96,7 @@ struct InboxView: View {
     }
 }
 
-/// A blocked agent: **space / N** and age, what it asks for, and a full-width Review button.
+/// A blocked agent: its name and age, what it asks for, and a full-width Review button.
 struct NeedsYouCard: View {
     let row: InboxRow
     let review: () -> Void
@@ -107,7 +107,7 @@ struct NeedsYouCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 LetterTile(name: row.spaceName, colorKey: row.spaceKey)
-                Text(row.heading).font(.subheadline.weight(.semibold)).lineLimit(large ? 3 : 1)
+                Text(row.name).font(.subheadline.weight(.semibold)).lineLimit(large ? 3 : 1)
                 Spacer(minLength: 8)
                 if let ms = row.statusMs {
                     TimelineView(.everyMinute) { context in
@@ -116,8 +116,9 @@ struct NeedsYouCard: View {
                     }
                 }
             }
-            if !row.title.isEmpty {
-                Text(row.title).font(.subheadline).lineLimit(large ? 6 : 3)
+            let ask = row.ask ?? row.detail
+            if !ask.isEmpty {
+                Text(ask).font(.subheadline).lineLimit(large ? 6 : 3)
             }
             Button(action: review) {
                 Text("Review").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 32)
@@ -132,13 +133,16 @@ struct NeedsYouCard: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(InboxRowView.spokenLabel(row, line: row.ask ?? row.detail, state: .needsYou))
     }
 }
 
-/// Tile · **space / N** over the session title · spinner · age · chevron. At accessibility sizes the
+/// Tile · **name** over its detail (`AgentNaming`) · spinner · age · chevron. At accessibility sizes the
 /// names wrap and the spinner and age move under them (the chevron goes), so the text keeps the width.
 struct InboxRowView: View {
     let row: InboxRow
+    /// Read out for Needs-you and Done rows; their section says it on screen.
+    var state: StateSymbol? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -146,9 +150,9 @@ struct InboxRowView: View {
         HStack(alignment: large ? .top : .center, spacing: 12) {
             LetterTile(name: row.spaceName, colorKey: row.spaceKey)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.heading).font(.subheadline.weight(.semibold)).lineLimit(large ? 3 : 1)
-                if !row.title.isEmpty {
-                    Text(row.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(large ? 3 : 1)
+                Text(row.name).font(.subheadline.weight(.semibold)).lineLimit(large ? 3 : 1)
+                if !row.detail.isEmpty {
+                    Text(row.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(large ? 3 : 1)
                 }
                 if large { HStack(spacing: 8) { status } }
             }
@@ -163,6 +167,14 @@ struct InboxRowView: View {
         .frame(minHeight: 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Self.spokenLabel(row, line: row.detail, state: row.isWorking ? .working : state))
+    }
+
+    /// "Fix login, herdie, 2, Needs you, 3 minutes ago": the place's dot as a pause, the age in words.
+    static func spokenLabel(_ row: InboxRow, line: String, state: StateSymbol?) -> String {
+        let age = row.statusMs.map { CompactAge.spoken(since: Date(timeIntervalSince1970: Double($0) / 1000), now: .now) }
+        return [AgentNaming.spoken(row.name), AgentNaming.spoken(line), state?.spoken, age]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     @ViewBuilder private var status: some View {
