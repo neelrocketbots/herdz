@@ -24,6 +24,9 @@ struct SpacesView: View {
                         }
                     }
                     .card()
+                } else if case .failed(let error) = model.connectionState {
+                    // A fatal error stops retrying: the same card and ways out as the Inbox.
+                    ConnectionFailureCard(error: error)
                 } else {
                     SpacesEmptyView(state: SpacesEmpty.kind(for: model.connectionState))
                 }

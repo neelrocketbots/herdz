@@ -21,3 +21,10 @@ import Testing
     #expect(ConnectionError.unreachable.recoveries == [.tryAgain])
     #expect(ConnectionError.other("x").recoveries == [.tryAgain])
 }
+
+/// A refused connection is as often a wrong port as Remote Login being off: say which port was refused.
+@Test func aRefusedConnectionNamesThePort() {
+    #expect(ConnectionError.remoteLoginOff.message == "Mac refused the connection.")
+    #expect(ConnectionError.remoteLoginOff.message(port: 2299) == "Mac refused port 2299. Is Remote Login on?")
+    #expect(ConnectionError.authRefused.message(port: 2299) == ConnectionError.authRefused.message)
+}

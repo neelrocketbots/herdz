@@ -16,13 +16,19 @@ public enum ConnectionError: Error, Equatable, Sendable {
         case .unreachable: "Can't reach Mac. Is Tailscale on?"
         case .localNetworkBlocked: "iPhone blocked the connection. Use your Mac's Tailscale address, or allow Local Network for Herdie in Settings."
         case .authRefused: "Your Mac didn't accept this iPhone's key."
-        case .remoteLoginOff: "Remote Login is off."
+        case .remoteLoginOff: "Mac refused the connection."
         case .hcNotFound: "Herdr not found on Mac."
         case .hcTooOld(let version): "Herdr on your Mac is hc \(version); Herdie needs \(HCVersion.minimum) or newer."
         case .hostKeyChanged: "This Mac's identity changed."
         case .keyUnavailable: "Couldn't create a key on this iPhone."
         case .other(let detail): detail
         }
+    }
+
+    /// `message`, naming the port where it matters: a refused connection is as often a wrong port as Remote Login off.
+    public func message(port: Int) -> String {
+        if case .remoteLoginOff = self { return "Mac refused port \(port). Is Remote Login on?" }
+        return message
     }
 
     /// Fatal errors stop retrying until the user acts.
