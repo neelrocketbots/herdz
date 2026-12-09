@@ -147,6 +147,66 @@ private final class Runs: @unchecked Sendable {
     let m = try await planModel(runs)
     #expect(!(await m.prompts.perform(.approvePlan)))
     #expect(m.prompts.error == "Nothing was sent.")
+    // Nothing was pressed: the card stays as it was, not stranded in the read-only fallback.
+    guard case .plan = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+}
+
+// MARK: The plan file (a Revise edits it in parallel with ExitPlanMode: `input.plan` is stale)
+
+private let newerPlan = "# Plan\n\n1. Write hi.txt\n2. Read it back\n3. Delete it\n"
+
+@MainActor @Test func planCardShowsThePlanFileNotTheStaleInput() async throws {
+    let runs = Runs()
+    let m = try await planModel(runs)
+    let paths = Mutex<[String]>([])
+    m.prompts.readFile = { path in paths.withLock { $0.append(path) }; return newerPlan }
+    await m.prompts.readScreen()
+    guard case .plan(let plan) = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+    #expect(plan.markdown == newerPlan)
+    #expect(paths.withLock { $0 } == ["/h/.claude/plans/p.md"])
+    #expect(await m.prompts.perform(.approvePlan))
+    #expect(runs.runs.first?.plan == PlanBinding(path: "/h/.claude/plans/p.md", text: newerPlan))
+}
+
+@MainActor @Test func approveIsBoundToThePlanShownEvenBeforeTheFileIsRead() async throws {
+    let runs = Runs()
+    let m = try await planModel(runs)
+    #expect(await m.prompts.perform(.approvePlan))
+    #expect(runs.runs.first?.plan == PlanBinding(path: "/h/.claude/plans/p.md", text: "# Plan\n\n1. Write hi.txt\n"))
+}
+
+@MainActor @Test func aPlanThatChangedShowsTheNewPlanAndSendsNothing() async throws {
+    let runs = Runs()
+    runs.fail = PromptDriveError.planChanged(current: newerPlan)
+    let m = try await planModel(runs)
+    #expect(!(await m.prompts.perform(.approvePlan)))
+    #expect(m.prompts.error == "The plan changed. Check it again.")
+    guard case .plan(let plan) = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+    #expect(plan.markdown == newerPlan)
+    // The next Approve is bound to the plan now shown.
+    runs.fail = nil
+    #expect(await m.prompts.perform(.approvePlan))
+    #expect(runs.runs.last?.plan?.text == newerPlan)
+}
+
+@MainActor @Test func aPlanFileThatChangesDuringTheTapReadIsNotAnswered() async throws {
+    let runs = Runs()
+    let m = try await planModel(runs)
+    m.prompts.readFile = { _ in newerPlan }
+    // The card on show is the input's plan; the read before the keys finds the file changed.
+    #expect(!(await m.prompts.perform(.approvePlan)))
+    #expect(runs.runs.isEmpty)
+    #expect(m.prompts.error == "The plan changed. Check it again.")
+    guard case .plan(let plan) = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+    #expect(plan.markdown == newerPlan)
+}
+
+@MainActor @Test func anUnreadablePlanFileIsAnsweredOnTheMac() async throws {
+    let runs = Runs()
+    runs.fail = PromptDriveError.planChanged(current: nil)
+    let m = try await planModel(runs)
+    #expect(!(await m.prompts.perform(.approvePlan)))
+    #expect(m.prompts.error == "Can't read the plan. Open Terminal.")
     guard case .fallback = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
 }
 
@@ -159,6 +219,17 @@ private final class Runs: @unchecked Sendable {
     #expect(await m.prompts.perform(.answer([.option(2)])))
     #expect(runs.runs.first?.statusKind == "question")
     #expect(runs.runs.first?.steps.map(\.input) == [.keys(["2"])])
+}
+
+@MainActor @Test func aQuestionWithoutAChatRowOffersNoChat() async throws {
+    // 2.1.339+: no "Chat about this" row. Not offered, and a stale tap sends nothing and strands nothing.
+    let runs = Runs()
+    let m = try await model(kind: "question", msg: "answer: Which colour? (Red · Green)", line: toolLine("toolu_q", "AskUserQuestion", colourInput),
+                            screen: " ☐ Colour\nWhich colour?\n❯ 1. Red\n  2. Green\n  3. Type something.\n", runs: runs)
+    #expect(PromptSteps.make(.chatAboutQuestion, card: m.prompts.card, screen: m.prompts.currentScreen) == nil)
+    #expect(!(await m.prompts.perform(.chatAboutQuestion)))
+    #expect(runs.runs.isEmpty)
+    guard case .question = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
 }
 
 @MainActor @Test func unknownPromptOffersNoKeys() async throws {

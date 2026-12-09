@@ -15,7 +15,8 @@ public enum PlainLinks {
         var out: [Span] = []
         if text.contains(where: { ":@.".contains($0) }), let detector {
             for m in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-                if let url = m.url, let r = Range(m.range, in: text) { out.append(Span(range: r, url: url)) }
+                guard let url = m.url, let r = Range(m.range, in: text), !isFileName(text[r]) else { continue }
+                out.append(Span(range: r, url: url))
             }
         }
         for m in GitHubShorthand.matches(in: text, repo: repo)
@@ -23,6 +24,14 @@ public enum PlainLinks {
             out.append(Span(range: m.range, url: m.url))
         }
         return out.filter { LinkRoute($0.url) != .ignore }.sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// A bare file name the detector took for a web address (`main.rs`, `notes.md`: country domains): no scheme
+    /// or `www.` typed, and a file name by `FileRef`'s rules.
+    static func isFileName(_ s: Substring) -> Bool {
+        let lower = s.lowercased()
+        guard !lower.contains("://"), !lower.hasPrefix("www."), !lower.contains("@") else { return false }
+        return FileRef.parse(String(s)).map { FileRef.knownExtensions.contains(($0.path as NSString).pathExtension.lowercased()) } ?? false
     }
 
     public static func attributed(_ text: String, repo: GitHubRepo?) -> AttributedString {

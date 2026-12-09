@@ -6,8 +6,10 @@ public struct PromptRun: Equatable, Sendable {
     public var statusKind: String?
     public var expected: ApprovalExpectation
     public var steps: [PromptStep]
-    public init(statusKind: String?, expected: ApprovalExpectation, steps: [PromptStep]) {
-        self.statusKind = statusKind; self.expected = expected; self.steps = steps
+    /// A plan answer: the plan file must read as the text the card showed before each key (`PromptCard.planBinding`).
+    public var plan: PlanBinding?
+    public init(statusKind: String?, expected: ApprovalExpectation, steps: [PromptStep], plan: PlanBinding? = nil) {
+        self.statusKind = statusKind; self.expected = expected; self.steps = steps; self.plan = plan
     }
     /// Just Esc: allowed without a named call, like `approve`'s No.
     public var isEscapeOnly: Bool { steps == PromptSteps.escape }
@@ -37,10 +39,15 @@ public enum PromptDriveError: Error, Equatable, Sendable {
     /// 0 means nothing was typed.
     /// A key whose call failed (or was cancelled) counts as sent: it may have landed.
     case mismatch(sent: Int)
+    /// Before any key, the plan file no longer read as the plan shown: `current` is what it reads now (nil: it
+    /// couldn't be read). Nothing was sent.
+    case planChanged(current: String?)
 
     /// One line on how far `run` got before it stopped.
     public func message(for run: PromptRun) -> String {
         switch self {
+        case .planChanged(let current):
+            return current == nil ? "Can't read the plan. Open Terminal." : "The plan changed. Check it again."
         case .mismatch(let sent):
             if sent == 0 { return "Nothing was sent." }
             let total = run.questionIndices.count
@@ -70,8 +77,9 @@ extension AgentActions {
     ///    `run.expected.toolUseID`.
     /// 2. For each step: read the screen until it satisfies the step's check (`PromptDriver`; `.noRead` skips this),
     ///    for an unwritten call `currentPending` again, which must still find no open call (`.noneOpen`),
-    ///    `terminal.get` again with the checks of 1, then press (keys, or a force-send for text). The same
-    ///    `status_ms` means the same prompt, so the same call.
+    ///    for a plan answer (`run.plan`) the plan file, which must read as the plan shown (`.planChanged` before the
+    ///    first key), `terminal.get` again with the checks of 1, then press (keys, or a force-send for text). The
+    ///    same `status_ms` means the same prompt, so the same call.
     ///
     /// Before the first key, failures throw as `approve` does (`.promptChanged`, or `.mismatch(sent: 0)` for the
     /// screen). A key whose call fails or is cancelled counts as sent. After a key, any failure, cancellation
@@ -100,8 +108,13 @@ extension AgentActions {
         }
         for (sent, step) in run.steps.enumerated() {
             do {
-                if step.check != .noRead { try await waitForScreen(terminal, step.check, pause: pause) }
+                if step.check != .noRead {
+                    try await waitForScreen(terminal, step.check, pause: pause) {
+                        _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp, kindRequired: unwritten)
+                    }
+                }
                 if unwritten { try await requireNoneOpen(live, currentPending) }
+                if let plan = run.plan { try await requirePlan(plan) }
                 _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp, kindRequired: unwritten)
             } catch {
                 if sent > 0 { throw PromptDriveError.mismatch(sent: sent) }
@@ -112,15 +125,32 @@ extension AgentActions {
         }
     }
 
+    /// Reads the screen until it satisfies `check`. After each read that doesn't, `stillShown` re-checks the prompt
+    /// (`terminal.get`): one answered on the Mac, or replaced, stops the wait at once instead of after every check.
     private func waitForScreen(_ terminal: String, _ check: ScreenCheck,
-                               pause: @Sendable (Duration) async throws -> Void) async throws {
+                               pause: @Sendable (Duration) async throws -> Void,
+                               stillShown: () async throws -> Void) async throws {
         for attempt in 0..<PromptDriver.checks {
             if attempt > 0 { try await pause(PromptDriver.poll) }
             let text: String
             do { text = try await TerminalFooter.read(terminal: terminal, client: client) } catch { throw ActionError.from(error) }
             if PromptScreen.parse(text).satisfies(check) { return }
+            try await stillShown()
         }
         throw PromptDriveError.mismatch(sent: 0)
+    }
+
+    /// The plan file still reads as the plan shown.
+    private func requirePlan(_ plan: PlanBinding) async throws {
+        let file: FileReadResult
+        do {
+            file = try await client.call("file.read", ["path": .string(plan.path)], as: FileReadResult.self)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw PromptDriveError.planChanged(current: nil)
+        }
+        guard plan.matches(file.text) else { throw PromptDriveError.planChanged(current: file.text) }
     }
 
     private func press(_ terminal: String, _ input: PromptInput) async throws {

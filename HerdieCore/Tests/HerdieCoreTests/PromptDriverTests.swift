@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import HerdieCore
 
@@ -17,12 +18,17 @@ private final class Mac: @unchecked Sendable {
     func screen() -> String { lock.withLock { screens.count > 1 ? screens.removeFirst() : screens[0] } }
     func terminal() -> JSONValue { lock.withLock { .object(["address": .string("t1"), "status": .object(status), "status_ms": .int(statusMs)]) } }
     func newPrompt() { lock.withLock { statusMs += 1 } }
+    func answeredOnTheMac() { lock.withLock { status["state"] = .string("working"); statusMs += 1 } }
 }
 
 private func actions(_ mac: Mac, _ log: CallLog, onInput: (@Sendable () -> Void)? = nil,
-                     onRead: (@Sendable () -> Void)? = nil, inputFails: String? = nil) async -> AgentActions {
+                     onRead: (@Sendable () -> Void)? = nil, inputFails: String? = nil,
+                     planFile: (@Sendable () -> String?)? = nil) async -> AgentActions {
     AgentActions(client: await recordingClient(log) { method, _ in
         switch method {
+        case "file.read":
+            guard let text = planFile?() else { return .fail("not_found") }
+            return .ok(.object(["first": .int(1), "last": .int(1), "lines": .int(1), "text": .string(text)]))
         case "terminal.get": return .ok(mac.terminal())
         case "terminal.read": defer { onRead?() }; return .ok(.object(["text": .string(mac.screen())]))
         case "terminal.keys", "terminal.send":
@@ -34,8 +40,9 @@ private func actions(_ mac: Mac, _ log: CallLog, onInput: (@Sendable () -> Void)
 }
 
 private let shown = PromptStamp(statusMs: 5_000, msg: "approve plan")
-private func run(_ steps: [PromptStep], id: String? = "toolu_plan", kind: String? = "permission") -> PromptRun {
-    PromptRun(statusKind: kind, expected: ApprovalExpectation(toolUseID: id, prompt: shown), steps: steps)
+private func run(_ steps: [PromptStep], id: String? = "toolu_plan", kind: String? = "permission",
+                 plan: PlanBinding? = nil) -> PromptRun {
+    PromptRun(statusKind: kind, expected: ApprovalExpectation(toolUseID: id, prompt: shown), steps: steps, plan: plan)
 }
 private let noPause: @Sendable (Duration) async throws -> Void = { _ in }
 private let approve = PromptStep(check: .row(2, PlanPrompt.approveLabel, prefix: true), input: .keys(["2"]))
@@ -220,6 +227,82 @@ private final class Pauses: @unchecked Sendable {
         try await actions(mac, log, onRead: { mac.newPrompt() })
             .answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
     }
-    #expect(log.methods.filter { $0 == "terminal.read" }.count == 2)
+    // The get after the first, mismatching read already sees the new prompt: no second read.
+    #expect(log.methods.filter { $0 == "terminal.read" }.count == 1)
     #expect(!log.methods.contains("terminal.keys") && !log.methods.contains("terminal.send"))
+}
+
+// MARK: The plan file (a Revise edits it in parallel with ExitPlanMode: `input.plan` can be stale)
+
+private let shownPlan = PlanBinding(path: "/Users/me/.claude/plans/p.md", text: "# Plan\n1. a\n2. b\n")
+
+@Test func approveGoesOnlyWhileThePlanFileIsThePlanShown() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    try await actions(mac, log, planFile: { "# Plan\n1. a\n2. b\n" })
+        .answer(terminal: "t1", run: run([approve], plan: shownPlan), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
+    #expect(log.params("file.read").map { $0["path"] } == [.string("/Users/me/.claude/plans/p.md")])
+    #expect(log.params("terminal.keys").count == 1)
+    // The file is read after the screen matched, before the last get and the key.
+    #expect(Array(log.methods.suffix(3)) == ["file.read", "terminal.get", "terminal.keys"])
+}
+
+@Test func aChangedPlanFileRefusesAndGivesTheNewPlan() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    let newer = "# Plan\n1. a\n2. b\n3. c\n"
+    await #expect(throws: PromptDriveError.planChanged(current: newer)) {
+        try await actions(mac, log, planFile: { newer })
+            .answer(terminal: "t1", run: run([approve], plan: shownPlan), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
+    }
+    #expect(!log.methods.contains("terminal.keys"))
+}
+
+@Test func anUnreadablePlanFileRefuses() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.planChanged(current: nil)) {
+        try await actions(mac, log, planFile: { nil })
+            .answer(terminal: "t1", run: run([approve], plan: shownPlan), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
+    }
+    #expect(!log.methods.contains("terminal.keys"))
+}
+
+@Test func aPlanThatChangesMidReviseStopsBeforeTheText() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt"), try Fixture.text("prompt-plan-approval-3.txt")])
+    let log = CallLog()
+    let file = Mutex("# Plan\n1. a\n2. b\n")
+    await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
+        try await actions(mac, log, onInput: { file.withLock { $0 = "# Plan\n1. z\n" } }, planFile: { file.withLock { $0 } })
+            .answer(terminal: "t1", run: run(revise, plan: shownPlan), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
+    }
+    #expect(log.params("terminal.send").isEmpty)
+}
+
+@Test func planChangedSaysSo() {
+    let r = run([approve], plan: shownPlan)
+    #expect(PromptDriveError.planChanged(current: "# x").message(for: r) == "The plan changed. Check it again.")
+    #expect(PromptDriveError.planChanged(current: nil).message(for: r) == "Can't read the plan. Open Terminal.")
+}
+
+@Test func anAnswerGivenOnTheMacStopsTheWaitAtOnce() async throws {
+    // The user answered on the Mac: the screen never shows the row again. Seen on the first get, not after 6 s.
+    let mac = Mac(screens: [try Fixture.text("prompt-write-after1.txt")])
+    let log = CallLog()
+    await #expect(throws: ActionError.promptChanged) {
+        try await actions(mac, log, onRead: { mac.answeredOnTheMac() })
+            .answer(terminal: "t1", run: run([approve]), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
+    }
+    #expect(log.methods.filter { $0 == "terminal.read" }.count == 1)
+    #expect(!log.methods.contains("terminal.keys"))
+}
+
+@Test func aPromptAnsweredOnTheMacMidRunSaysHowFarItGot() async throws {
+    let mac = Mac(screens: [try Fixture.text("prompt-plan-approval.txt")])
+    let log = CallLog()
+    await #expect(throws: PromptDriveError.mismatch(sent: 1)) {
+        try await actions(mac, log, onInput: { mac.answeredOnTheMac() })
+            .answer(terminal: "t1", run: run(revise), currentPending: { _ in .named("toolu_plan") }, pause: noPause)
+    }
+    #expect(log.params("terminal.send").isEmpty)
 }

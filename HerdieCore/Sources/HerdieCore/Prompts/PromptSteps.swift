@@ -105,9 +105,10 @@ public enum PromptSteps {
             return answerSteps(set, answers, screen: screen)
         case (.chatAboutQuestion, .question(let set)):
             let q = set.questions[0]
-            guard !q.multiSelect else { return nil }
-            return [PromptStep(check: .all([.question(q.question), .row(q.chatRow, Question.chatLabel, prefix: false)]),
-                               input: .keys(["\(q.chatRow)"]))]
+            let check = ScreenCheck.all([.question(q.question), .row(q.chatRow, Question.chatLabel, prefix: false)])
+            // Offered only where the screen shows the row now: 2.1.339+ has none.
+            guard !q.multiSelect, let screen, screen.satisfies(check) else { return nil }
+            return [PromptStep(check: check, input: .keys(["\(q.chatRow)"]))]
         default:
             return nil
         }

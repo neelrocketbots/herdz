@@ -92,6 +92,8 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
     #expect(m.answer(for: multi) == .multi([1, 3], other: nil))
     m.other = "mush"
     #expect(m.answer(for: multi) == .multi([1, 3], other: "mush"))
+    m.other = "Mush"                                   // a capital first letter is lowercased, not refused
+    #expect(m.answer(for: multi) == .multi([1, 3], other: "mush"))
     m.other = "Mush!"
     #expect(m.answer(for: multi) == nil)
     m.other = "why?"
@@ -166,4 +168,66 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
     let ask = ApprovalTarget(call: try promptCall("AskUserQuestion", PromptJSON.colour), source: .main)
     let card = PromptCard.make(statusKind: "permission", msg: "approve Bash: ls", target: ask, isReading: false, screen: nil)
     #expect(card == .fallback(lines: [], canCancel: true))
+}
+
+@Test func planShowsThePlanFileOverTheStaleInput() throws {
+    // Claude Edits the plan file and calls ExitPlanMode in parallel: `input.plan` is the text from before the Edit,
+    // the Mac shows (and approves) the file.
+    let call = try promptCall("ExitPlanMode", PromptJSON.plan, id: "toolu_plan")
+    let file = "# Plan: create plan-out.txt\n\n## Steps\n1. Write `plan-out.txt`.\n2. Read it back.\n3. Delete it.\n"
+    let plan = try #require(PlanPrompt(call: call, screen: nil, fileText: file))
+    #expect(plan.markdown == file)
+    #expect(plan.binding == PlanBinding(path: "/Users/me/.claude/plans/snug-leaping-micali.md", text: file))
+    // Not read yet: the input stands in, and Approve stays bound to the file, which must then read the same.
+    let unread = try #require(PlanPrompt(call: call, screen: nil))
+    #expect(unread.markdown.hasPrefix("# Plan: create plan-out.txt"))
+    #expect(unread.binding?.text == unread.markdown)
+    // An empty file is no plan to show: the input stands in, still bound.
+    #expect(PlanPrompt(call: call, screen: nil, fileText: "  \n")?.markdown == unread.markdown)
+}
+
+@Test func aPlanWithoutAFileIsBoundToNothing() throws {
+    let call = try promptCall("ExitPlanMode", ##"{"plan":"# Plan\n1. a\n"}"##)
+    let plan = try #require(PlanPrompt(call: call, screen: nil, fileText: "# Other"))
+    #expect(plan.markdown == "# Plan\n1. a\n")
+    #expect(plan.binding == nil)
+}
+
+@Test func planBindingMatchesOnlyTheShownText() {
+    let b = PlanBinding(path: "/p.md", text: "# Plan\n1. a\n2. b")
+    #expect(b.matches("# Plan\n1. a\n2. b\n"))
+    #expect(b.matches("# Plan\r\n1. a  \r\n2. b\r\n\r\n"))
+    #expect(!b.matches("# Plan\n1. a\n2. b\n3. c\n"))
+    #expect(!b.matches("# Plan\n1. a\n"))
+    #expect(!b.matches("# Plan\n1.  a\n2. b"))
+}
+
+@Test func onlyPlanActionsAreBoundToThePlanFile() throws {
+    let call = try promptCall("ExitPlanMode", PromptJSON.plan, id: "toolu_plan")
+    let card = PromptCard.plan(try #require(PlanPrompt(call: call, screen: nil, fileText: "# New")))
+    let binding = PlanBinding(path: "/Users/me/.claude/plans/snug-leaping-micali.md", text: "# New")
+    #expect(card.planBinding(for: .approvePlan) == binding)
+    #expect(card.planBinding(for: .approvePlanAuto) == binding)
+    #expect(card.planBinding(for: .revisePlan("x")) == binding)
+    #expect(card.planBinding(for: .cancel) == nil)
+    #expect(PromptCard.fallback(lines: [], canCancel: true).planBinding(for: .approvePlan) == nil)
+}
+
+@Test func theCardShowsTheFileTextItWasGiven() throws {
+    let call = try promptCall("ExitPlanMode", PromptJSON.plan, id: "toolu_plan")
+    let target = ApprovalTarget(call: call, source: .main)
+    let card = PromptCard.make(statusKind: "permission", msg: "approve plan", target: target, isReading: false,
+                               screen: nil, planFile: "# From the file")
+    guard case .plan(let plan) = card else { Issue.record("not a plan: \(card)"); return }
+    #expect(plan.markdown == "# From the file")
+}
+
+@Test func untypableTextSaysWhyInAFewWords() {
+    #expect(TypedKeys.problem(in: "Mush") == nil)
+    #expect(TypedKeys.problem(in: "mush and ham") == nil)
+    #expect(TypedKeys.problem(in: "") == nil)
+    #expect(TypedKeys.problem(in: "why?") == "Can’t type “?”")
+    #expect(TypedKeys.problem(in: "Mush!") == "Can’t type “!”")
+    #expect(TypedKeys.problem(in: "2 slices") == "Start with a letter")
+    #expect(TypedKeys.problem(in: "café") == "Can’t type “é”")
 }

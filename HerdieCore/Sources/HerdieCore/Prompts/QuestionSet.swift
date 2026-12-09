@@ -128,7 +128,7 @@ public struct QuestionDraft: Equatable, Sendable {
     public func answer(for q: Question) -> QuestionAnswer? {
         let text = PromptText.singleLine(other)
         if q.multiSelect {
-            let typed: String? = text.isEmpty ? nil : text
+            let typed: String? = text.isEmpty ? nil : TypedKeys.typable(text)
             if let typed, TypedKeys.names(for: typed) == nil { return nil }
             guard !picks.isEmpty || typed != nil else { return nil }
             return .multi(picks, other: typed)
@@ -152,6 +152,24 @@ public enum TypedKeys {
     /// Characters with a key name of their own (spike, 2.1.339). Punctuation hc names by the character itself;
     /// `?` is not here: hc rejects it (invalid_params).
     static let named: [Character: String] = [" ": "space", ".": ".", ",": ",", "-": "-", "'": "'", "/": "/"]
+
+    /// `text` as it will be typed: a capital first letter lowercased (the first key must be a lowercase letter), so
+    /// "Mush" just works and nobody has to learn the rule.
+    public static func typable(_ text: String) -> String {
+        guard let first = text.first, first.isASCII, first.isUppercase else { return text }
+        return first.lowercased() + text.dropFirst()
+    }
+
+    /// Why `text` can't be typed, in a few words; nil when it can (after `typable`).
+    public static func problem(in text: String) -> String? {
+        let t = typable(text)
+        guard !t.isEmpty, names(for: t) == nil else { return nil }
+        guard let first = t.first, first.isASCII, first.isLetter else { return "Start with a letter" }
+        if let bad = t.first(where: { c in named[c] == nil && !(c.isASCII && (c.isLetter || c.isNumber)) }) {
+            return "Can’t type “\(bad)”"
+        }
+        return "Can’t type this"
+    }
 
     public static func names(for text: String) -> [String]? {
         // The cursor stays on row 1 until a letter is typed, so a digit first may toggle an option, and a capital

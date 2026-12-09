@@ -23,10 +23,10 @@ struct PlanCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 if plan.isTruncated {
                     Label("Cut short", systemImage: "scissors")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.needsYou)
                         .accessibilityLabel("Cut short. Read it all on your Mac.")
                 }
-                ChatMarkdown(text: plan.markdown, codeTheme: prefs.terminalTheme, copyCode: true).equatable()
+                ChatMarkdown(text: plan.markdown, codeTheme: prefs.terminalTheme, copyCode: true, fileLinks: false).equatable()
                 if let path = plan.path {
                     Text((path as NSString).lastPathComponent).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
@@ -49,12 +49,13 @@ struct PlanCard: View {
                     PromptButton(title: "Approve + auto", symbol: "bolt.fill", spoken: "Approve and turn on auto mode") { confirmAuto = true }
                         .disabled(!enabled)
                 }
-                PromptButton(title: "Reject", symbol: "xmark", role: .deny, spoken: "Reject the plan") { act(.cancel) }
+                PromptButton(title: "Reject", symbol: "xmark", spoken: "Reject the plan") { act(.cancel) }
                     .disabled(!enabled)
             }
         }
-        .confirmationDialog("Turn on auto mode?", isPresented: $confirmAuto, titleVisibility: .visible) {
-            Button("Approve + auto mode") { act(.approvePlanAuto) }
+        // An alert, not a popover: it always has Cancel, and isn't tinted by the button under it.
+        .alert("Turn on auto mode?", isPresented: $confirmAuto) {
+            Button("Approve + auto", role: .destructive) { act(.approvePlanAuto) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Claude will edit files and run commands without asking, for the rest of this session.")
