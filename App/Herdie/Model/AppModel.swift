@@ -393,7 +393,7 @@ final class AppModel {
         lastPath = nil
         cancelPendingPathCheck()
         banners.reset()
-        banners.visibleChatID = nil
+        banners.clearOnScreen()
         macGeneration += 1
         await transcriptCache.clear()
     }

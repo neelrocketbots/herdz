@@ -6,6 +6,7 @@ import HerdieCore
 struct TerminalView: View {
     @State private var model: TerminalScreenModel
     @Environment(Preferences.self) private var prefs
+    @Environment(AppModel.self) private var app
 
     init(model: TerminalScreenModel) { _model = State(initialValue: model) }
 
@@ -44,6 +45,9 @@ struct TerminalView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
         .task(id: model.terminalID) { await model.run() }
+        // An agent's raw terminal is its chat too: no banner about what's on screen.
+        .onAppear { app.banners.appeared(model.terminalID) }
+        .onDisappear { app.banners.disappeared(model.terminalID) }
         .onChange(of: model.draft) { old, new in
             if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
         }

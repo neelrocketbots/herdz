@@ -12,8 +12,18 @@ final class AgentBanners {
     }
 
     private(set) var current: Banner?
-    /// The chat on screen: its own changes never banner.
-    var visibleChatID: String?
+    /// Agents whose chat or Terminal screen is showing, counted: going from a chat to its terminal shows the
+    /// new screen before the old one goes. Their own changes never banner.
+    @ObservationIgnored private var onScreen: [String: Int] = [:]
+    var onScreenIDs: Set<String> { Set(onScreen.keys) }
+
+    func appeared(_ id: String) { onScreen[id, default: 0] += 1 }
+    func disappeared(_ id: String) {
+        guard let n = onScreen[id] else { return }
+        onScreen[id] = n > 1 ? n - 1 : nil
+    }
+    /// Another Mac: nothing of the old one is on screen.
+    func clearOnScreen() { onScreen = [:] }
     @ObservationIgnored private var last: [String: AlertWatch]?
 
     /// A new connection or Mac: banners start over from `baseline`, or from the next snapshot when nil.
@@ -25,7 +35,7 @@ final class AgentBanners {
     func observe(_ snapshot: [String: AlertWatch], names: (String) -> (heading: String, title: String)?) {
         defer { last = snapshot }
         guard let old = last else { return }
-        for alert in AgentAlerts.changes(from: old, to: snapshot, excluding: visibleChatID) {
+        for alert in AgentAlerts.changes(from: old, to: snapshot, excluding: nil) where onScreen[alert.address] == nil {
             guard let n = names(alert.address) else { continue }
             // A showing blocked banner is not replaced by a finished one.
             if case .blocked? = current?.alert, case .finished = alert { return }

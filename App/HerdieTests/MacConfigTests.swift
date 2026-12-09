@@ -431,14 +431,14 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
                        keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
                        connect: { _, _, _, _ in throw ConnectionError.other("offline") })
     let g0 = app.macGeneration
-    app.banners.visibleChatID = "t7"
+    app.banners.appeared("t7")
     await app.switchMac(to: b.id)
     #expect(app.macGeneration == g0 + 1)
-    #expect(app.banners.visibleChatID == nil)
-    app.banners.visibleChatID = "t7"
+    #expect(app.banners.onScreenIDs.isEmpty)
+    app.banners.appeared("t7")
     await app.forgetCurrentMac()
     #expect(app.macGeneration == g0 + 2)
-    #expect(app.banners.visibleChatID == nil)
+    #expect(app.banners.onScreenIDs.isEmpty)
     await app.stopConnection()
 }
 
