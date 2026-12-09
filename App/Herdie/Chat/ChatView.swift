@@ -216,7 +216,9 @@ struct ChatView: View {
         // Typing `/` refreshes a stale list in the background; the cached one shows meanwhile.
         .onChange(of: model.draft.hasPrefix("/")) { _, slash in if slash { Task { await model.loadCommands() } } }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
-        .safeAreaInset(edge: .bottom) {
+        // A bar, like the top: the scroll edge effect fades text scrolling under the composer and key row
+        // the same way it does under the title, with no band of its own.
+        .safeAreaBar(edge: .bottom) {
             VStack(spacing: 0) {
                 if let note = model.answerNote {
                     Label(note.text, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -248,6 +250,7 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         // No band behind the title: a top inset (the connection banner) otherwise turns the bar's edge hard.
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .safeAreaInset(edge: .top) {
             ConnectionBanner(notice: ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true)) {
                 Task { await app.restartConnection() }
