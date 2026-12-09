@@ -112,15 +112,27 @@ private final class Reads: @unchecked Sendable {
     #expect(PaneConfirm.close(t).title == "Close Fix tests?")
     #expect(PaneConfirm.restart(t).title == "Restart Fix tests?")
     #expect(PaneConfirm.stop(t).message.contains("Ctrl-C"))
+    // Plain words: the folder, never the address or argv.
     for c in [PaneConfirm.stop(t), .close(t), .restart(t)] {
-        #expect(c.message.contains("t7"))
+        #expect(!c.message.contains("t7"))
+        #expect(!c.message.contains("/bin/zsh"))
         #expect(c.message.contains("acme-web"))
     }
+    #expect(PaneConfirm.restart(t).message == "Ends it, then starts it again in acme-web.")
 }
 
-@MainActor @Test func confirmPlaceFallsBackToTheAddress() throws {
-    #expect(PaneConfirm.stop(try pane("t9", cwd: "/")).place == "t9")
-    #expect(PaneConfirm.stop(try pane("t9", cwd: "")).place == "t9")
+@MainActor @Test func confirmWithoutAFolderSaysNoPlace() throws {
+    #expect(PaneConfirm.stop(try pane("t9", cwd: "/")).place == nil)
+    #expect(PaneConfirm.stop(try pane("t9", cwd: "")).message == "Sends Ctrl-C.")
+}
+
+@MainActor @Test func confirmNamesAShellByWhatRuns() throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [
+        try JSONValue(parsing: #"{"address":"t74","state":"live","pid":40,"argv":["/bin/zsh","-l"],"cwd":"/Users/me/Dev/web","foreground":{"pid":41,"argv":["/bin/sleep","100"],"name":"sleep","cwd":"/"}}"#),
+    ])
+    let t = try #require(store.terminal("t74"))
+    #expect(PaneConfirm.close(t).title == "Close sleep 100?")
 }
 
 private final class Calls: @unchecked Sendable {

@@ -37,20 +37,19 @@ enum PaneConfirm: Identifiable {
         }
     }
 
-    /// Tells same-titled panes apart: the folder's last part, else the address.
-    var place: String {
+    /// Tells same-titled panes apart: the folder's last part. Nil for "/" or no folder.
+    var place: String? {
         let last = (terminal.cwd as NSString).lastPathComponent
-        return last.isEmpty || last == "/" ? terminal.address : last
+        return last.isEmpty || last == "/" ? nil : last
     }
 
+    /// Plain words: no addresses or argv (the title already names what runs).
     var message: String {
-        switch self {
-        case .stop:
-            "Sends Ctrl-C to \(terminal.address) in \(place)."
-        case .close:
-            "Ends what runs in \(terminal.address) in \(place) and closes the pane on your Mac."
-        case .restart(let t):
-            "Ends what runs in \(t.address) in \(place), then runs \(t.argv.isEmpty ? "your shell" : t.argv.joined(separator: " ")) again in \(t.cwd)."
+        let at = place.map { " in \($0)" } ?? ""
+        return switch self {
+        case .stop: "Sends Ctrl-C\(at)."
+        case .close: "Ends it\(at) and closes the pane on your Mac."
+        case .restart: "Ends it, then starts it again\(at)."
         }
     }
 
