@@ -752,7 +752,7 @@ final class ChatModel {
         var claimed = Set<String>()
         var remaining: [Pending] = []
         for p in pending {
-            let match = userRecords().first { (p.paths.isEmpty ? $0.text == p.sent : AttachmentMessage.matches(sent: p.sent, paths: p.paths, record: $0.text)) && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
+            let match = userRecords().first { SendMatch.exact(sent: p.sent, paths: p.paths, record: $0.text) && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
             if let match { claimed.insert(match.id) } else { remaining.append(p) }
         }
         for i in remaining.indices { remaining[i].baseline.formUnion(claimed) }

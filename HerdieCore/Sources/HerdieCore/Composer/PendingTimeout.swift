@@ -16,10 +16,19 @@ public enum PendingTimeout {
     /// Whether a record is this send once hc's `<hc …>` wrapper, image paths and `[Image #n]` placeholders are
     /// dropped and whitespace is collapsed. Equality, not containment ("go" is not in "go on"). Retry checks this
     /// first, so a message that did arrive (changed) isn't sent twice.
+    /// A `!` command is compared as recorded (`! cmd`, `SendMatch.recordForm`), and a record the parser cut is
+    /// compared by what it kept: a false "arrived" only drops a bubble, a false "not arrived" sends (and runs) it twice.
     public static func looselyDelivered(_ sent: String, paths: [String] = [], in records: [String]) -> Bool {
-        let want = AttachmentMessage.normalize(sent, paths)
+        let want = AttachmentMessage.normalize(paths.isEmpty ? SendMatch.recordForm(sent) : sent, paths)
         guard !want.isEmpty else { return false }
-        return records.contains { AttachmentMessage.normalize(stripWrapper($0), paths) == want }
+        return records.contains { record in
+            let text = stripWrapper(record)
+            if let kept = SendMatch.cutBody(text) {
+                let head = AttachmentMessage.normalize(kept, paths)
+                return !head.isEmpty && want.hasPrefix(head)
+            }
+            return AttachmentMessage.normalize(text, paths) == want
+        }
     }
 
     static func stripWrapper(_ s: String) -> String {

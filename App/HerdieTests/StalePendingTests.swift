@@ -31,6 +31,32 @@ import Synchronization
     #expect(model.queueNote == "Sent")
 }
 
+@MainActor @Test func aShellSendResolvesFromItsBashInputRecord() async throws {
+    let sent = Mutex<[String]>([])
+    let (model, src, path, _) = try composerModelWithTranscript(mac: FakeMac([claudeScreen("")]),
+                                                                send: { _, text in sent.withLock { $0.append(text) } })
+    model.draft = "!pwd"
+    await model.send()
+    src.set(path, #"{"type":"user","uuid":"u1","message":{"content":"<bash-input>pwd</bash-input>"}}"# + "\n")
+    await model.refresh()
+    #expect(model.pendingItems.isEmpty)
+    #expect(sent.withLock { $0 } == ["!pwd"])
+}
+
+@MainActor @Test func retryNeverRerunsADeliveredShellCommand() async throws {
+    let sent = Mutex<[String]>([])
+    let (model, src, path, _) = try composerModelWithTranscript(mac: FakeMac([claudeScreen("")]),
+                                                                send: { _, text in sent.withLock { $0.append(text) } })
+    model.draft = "!git  status"
+    await model.send()
+    model.markStalePending(now: .now + .seconds(31))
+    let id = try #require(model.pendingItems.first?.id)
+    src.set(path, #"{"type":"user","uuid":"u1","message":{"content":"<bash-input>git status\n</bash-input>"}}"# + "\n")
+    await model.retryPending(id)
+    #expect(sent.withLock { $0 } == ["!git  status"])
+    #expect(model.pendingItems.isEmpty)
+}
+
 @MainActor @Test func retryResendsWhenNothingArrived() async throws {
     let sent = Mutex<[String]>([])
     let model = try composerModel(mac: FakeMac([claudeScreen("")]), send: { _, text in sent.withLock { $0.append(text) } })
