@@ -31,7 +31,7 @@ struct SubagentChatView: View {
             }
             .padding(.horizontal, 16)
         }
-        .background(AppBackground())
+        .background(ChatBackground())
         // Opens on the end, and stays there as it grows; a short conversation sits at the top, under its header.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)

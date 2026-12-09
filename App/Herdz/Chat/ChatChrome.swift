@@ -27,7 +27,7 @@ struct ContextRing: View {
     let meter: ContextMeter
     let open: (() -> Void)?
 
-    static func isHigh(_ percent: Int) -> Bool { percent >= 80 }
+    nonisolated static func isHigh(_ percent: Int) -> Bool { percent >= 80 }
 
     var body: some View {
         let percent = min(100, max(0, meter.percent))

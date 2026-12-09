@@ -13,7 +13,6 @@ struct RelayComposer: View {
     /// "Sent" for a few seconds after a message went.
     @State private var sentAt: Date?
     @FocusState private var focused: Bool
-    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var isOnline: Bool { app.connectionState?.isOnline ?? false }
@@ -28,39 +27,43 @@ struct RelayComposer: View {
                 Text(note)
             }
             .font(.caption).foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 10).padding(.top, 4)
             .accessibilityElement(children: .combine)
             if let error = main.error, error != ActionError.offline.message {
                 Text(error).font(.caption).foregroundStyle(.orange).lineLimit(2)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 TextField(main.isBlocked ? "Waiting for approval" : "Message subagent", text: $text, axis: .vertical)
-                    .lineLimit(1...5).padding(10)
-                    .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+                    .lineLimit(1...5).padding(.vertical, 11).padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .focused($focused)
                     .disabled(main.isBlocked)
                     .accessibilityLabel("Message subagent")
                     .accessibilityHint("Sent via the main agent")
                     .accessibilityAction(named: "Hide keyboard") { focused = false }
                 Button { Task { await send() } } label: {
-                    Group {
+                    // The chat composer's Send: a bronze circle with a white arrow, dimmed until there is something to send.
+                    ZStack {
+                        Circle().fill(Color.accentFill)
                         if sending {
-                            ProgressView().controlSize(.small)
+                            ProgressView().controlSize(.small).tint(.white)
                         } else {
-                            Image(systemName: "arrow.up.circle.fill").resizable().scaledToFit()
-                                .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.4))
+                            Image(systemName: "arrow.up").font(.body.weight(.semibold)).foregroundStyle(.white)
                         }
                     }
-                    .frame(width: line + 20, height: line + 20)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
+                    .frame(width: 44, height: 44)
+                    .opacity(canSend || sending ? 1 : 0.45)
+                    .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
                 .accessibilityLabel(sending ? "Sending" : "Send via the main agent")
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(8)
+        // The chat composer's floating glass card.
+        .glassEffect(.regular, in: .rect(cornerRadius: ComposerStyle.cardRadius, style: .continuous))
+        .padding(.horizontal, 12).padding(.bottom, 4)
         .task(id: sentAt) {
             guard sentAt != nil else { return }
             try? await Task.sleep(for: .seconds(4))

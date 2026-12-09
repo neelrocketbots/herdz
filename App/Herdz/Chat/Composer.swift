@@ -465,7 +465,7 @@ struct TrailingButton: View {
                   hasSuggestion: model.visibleSuggestion != nil, dictating: dictation.isRecording || gesture.phase != .idle)
     }
 
-    static func mode(sending: Bool, draft: String, hasAttachments: Bool = false, hasSuggestion: Bool = false, dictating: Bool = false) -> Mode {
+    nonisolated static func mode(sending: Bool, draft: String, hasAttachments: Bool = false, hasSuggestion: Bool = false, dictating: Bool = false) -> Mode {
         if dictating { return .mic }
         if sending { return .sending }
         if hasAttachments || hasSuggestion || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .send }
@@ -474,7 +474,7 @@ struct TrailingButton: View {
 
     /// Whether a change of mode swaps what the button does in a way a stray tap could regret (to or from the
     /// spinner). Mic and Send swap on the first character typed, so a quick tap then must still send.
-    static func armsTapGuard(from old: Mode, to new: Mode) -> Bool {
+    nonisolated static func armsTapGuard(from old: Mode, to new: Mode) -> Bool {
         old != new && [old, new].contains(.sending)
     }
 
