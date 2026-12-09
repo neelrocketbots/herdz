@@ -467,3 +467,18 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     #expect(macC.log.all.filter { $0 == "machine.exec" }.count > execs)
     await app.stopConnection()
 }
+
+@MainActor @Test func machineRowDetailSaysStateVersionAndPlace() {
+    let a = MacConfig(id: UUID(), name: "my-macbook-pro", target: SSHTarget(host: "my-macbook-pro", username: "neel"), pinnedHostKey: nil)
+    let b = MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio.local", username: "neel"), pinnedHostKey: nil)
+    #expect(MachineRow.detail(mac: a, status: .connected, others: [a, b], hcVersion: "0.1.23") == "Connected · hc 0.1.23")
+    #expect(MachineRow.detail(mac: a, status: .connecting, others: [a, b], hcVersion: "0.1.23") == "Connecting")
+    #expect(MachineRow.detail(mac: b, status: .other, others: [a, b], hcVersion: nil) == "studio.local")
+}
+
+@MainActor @Test func machineRowDetailShowsTheUserWhenTwoMacsShareAHost() {
+    let a = MacConfig(id: UUID(), name: "work", target: SSHTarget(host: "127.0.0.1", username: "neel"), pinnedHostKey: nil)
+    let b = MacConfig(id: UUID(), name: "test", target: SSHTarget(host: "127.0.0.1", username: "ci"), pinnedHostKey: nil)
+    #expect(MachineRow.detail(mac: b, status: .other, others: [a, b], hcVersion: nil) == "ci@127.0.0.1")
+    #expect(MachineRow.detail(mac: a, status: .failed, others: [a, b], hcVersion: nil) == "Can't connect · neel@127.0.0.1")
+}
