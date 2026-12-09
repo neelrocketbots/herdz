@@ -182,8 +182,33 @@ public enum HarnessTags {
     /// Notices without a summary (fork notes, internal bookkeeping) are hidden.
     private static func taskNotice(_ block: Block) -> HarnessContent? {
         guard let summary = nonEmpty(body(of: "summary", in: block.body)) else { return nil }
-        return .notice(title: "Background task finished: \(summary)", detail: nonEmpty(body(of: "result", in: block.body)),
+        return .notice(title: taskTitle(unescaped(summary), status: body(of: "status", in: block.body)),
+                       detail: nonEmpty(body(of: "result", in: block.body)),
                        taskID: nonEmpty(body(of: "task-id", in: block.body)))
+    }
+
+    /// `Background command "Run tests" completed (exit code 0)` reads "Run tests · done"; other summaries stay as they are.
+    static func taskTitle(_ summary: String, status: String?) -> String {
+        guard let open = summary.firstIndex(of: "\""), let close = summary.lastIndex(of: "\""), open < close,
+              summary.hasPrefix("Background command ") || summary.hasPrefix("Agent ")
+        else { return summary }
+        let name = String(summary[summary.index(after: open)..<close])
+        let rest = summary[summary.index(after: close)...]
+        let outcome: String
+        switch status?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "failed":
+            let code = rest.split(whereSeparator: { !$0.isNumber }).last.map(String.init)
+            outcome = code.map { "failed (exit \($0))" } ?? "failed"
+        case "killed", "stopped": outcome = "stopped"
+        default: outcome = "done"
+        }
+        return "\(name) · \(outcome)"
+    }
+
+    private static func unescaped(_ s: String) -> String {
+        s.replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     private static func nonEmpty(_ s: String?) -> String? {

@@ -118,7 +118,7 @@ private let dir = "/c/projects/-r/s1/subagents"
 
 @Test func taskNotificationCarriesItsTaskID() throws {
     let records = try Fixture.text("subagent-main.jsonl").split(separator: "\n").flatMap { TranscriptParser.parse(line: String($0)) }
-    #expect(records.last == .notice(uuid: "m-u3#h0", title: #"Background task finished: Agent "Run the tests" finished"#,
+    #expect(records.last == .notice(uuid: "m-u3#h0", title: "Run the tests · done",
                                     detail: "All 12 tests pass.", taskID: "a1"))
 }
 
