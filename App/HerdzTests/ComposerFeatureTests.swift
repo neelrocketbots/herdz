@@ -323,6 +323,28 @@ private func modelDialogScreen() -> String {
     #expect(model.dialog == nil)
 }
 
+/// A dialog seen when the chat opened, then closed on the Mac (Esc there, or it closed itself): Claude stays idle, so
+/// no status change clears it. The poll reads again while one is known, and the "dialog is open" chip goes.
+@MainActor @Test func aDialogClosedOnTheMacGoesWhileIdle() async throws {
+    let mac = FakeMac([dialogScreen(), dialogScreen(), claudeScreen("")])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    #expect(model.dialog != nil)
+    await model.recheckDialog()
+    #expect(model.dialog != nil)                             // still open on the Mac: stays
+    await model.recheckDialog()
+    #expect(model.dialog == nil)                             // the input box is back: the chip goes
+    #expect(mac.keys.withLock { $0 }.isEmpty)                // only reads, never a key
+}
+
+/// No dialog known: the poll doesn't read the screen for one (only a known dialog is re-checked).
+@MainActor @Test func noDialogKnownMeansNoRecheck() async throws {
+    let mac = FakeMac([dialogScreen()])
+    let model = try composerModel(mac: mac)
+    await model.recheckDialog()
+    #expect(model.dialog == nil)
+}
+
 @MainActor @Test func escapeClearsTheDialogOnceTheInputIsBack() async throws {
     let mac = FakeMac([dialogScreen(), dialogScreen(), claudeScreen("")])
     let model = try composerModel(mac: mac)

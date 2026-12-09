@@ -124,3 +124,31 @@ func claudeScreen(_ input: [String], above: [String] = []) -> String {
     #expect(ClaudeScreen.parse(claudeScreen([#"Try "a" and "b""#])).input == #"Try "a" and "b""#)
     #expect(ClaudeScreen.parse(claudeScreen([#"Try "how?""#])).hint == .example)
 }
+
+/// Idle after a reply that ends in a question (the "dialog is open" chip showed for one on a phone): what is in the
+/// reply never makes a dialog while the input box is there. A numbered list, a `❯` line, a table, a horizontal rule.
+@Test func aReplyEndingInAQuestionIsNotADialog() {
+    let reply = [
+        "⏺ I found four picks:", "  1. Bump swift-nio", "  2. Drop the old cache", "  3. Rename the scheme", "  4. Fix the lint",
+        "  ┌──────┬──────┐", "  │ pick │ size │", "  ├──────┼──────┤", "  │ 1    │ S    │", "  └──────┴──────┘",
+        "  " + String(repeating: "─", count: 60),
+        "  ❯ 1. Yes (as the Mac showed it)",
+        "  Shall I apply picks 1–4, and should I drop or keep the api-client bump?",
+    ]
+    for input in ["", "yes, apply 1–4 and drop the bump", "1. apply all"] {
+        let s = ClaudeScreen.parse(claudeScreen([input], above: reply))
+        #expect(s.input == input, "\(input)")
+        #expect(!s.hasDialog, "\(input)")
+        #expect(SendGate.verdict(screen: claudeScreen([input], above: reply)) == .send, "\(input)")
+    }
+}
+
+/// A narrow pane: the rules are short and a long suggestion wraps inside the box.
+@Test func aNarrowPaneStillHasItsInputBox() {
+    let narrow = String(repeating: "─", count: 40)
+    let screen = ["⏺ Shall I apply picks 1–4?", "", narrow, "❯ yes, apply picks 1–4 and drop the", "  api-client bump", narrow,
+                  "  _bench  ⏇ main", "  ⏸ manual mode on · ← 2 agents", "  ⏺ main", "  ◯ counter  counter      idle"].joined(separator: "\n")
+    let s = ClaudeScreen.parse(screen)
+    #expect(s.input == "yes, apply picks 1–4 and drop the\napi-client bump")
+    #expect(!s.hasDialog)
+}

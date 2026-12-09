@@ -177,4 +177,44 @@ final class LiveApproveTests: UIDriver {
         dumpTree("live_reconnect_back")
         XCTAssertFalse(later.exists, "the sheet came back after a reconnect, though you had put it off")
     }
+
+    /// A prompt that comes while the chat is covered by its Terminal: Back shows the sheet or the bar, and the bar opens it.
+    /// Send the prompt from the Mac while the Terminal is up (`HERDZ_LIVE_COVERED`).
+    func testLivePromptWhileCovered() throws {
+        guard let id = chat, ProcessInfo.processInfo.environment["HERDZ_LIVE_COVERED"] != nil else { throw XCTSkip("live only") }
+        launch(["-herdzDebugConnect", "127.0.0.1", "22", "neel", "-herdzDebugOpenChat", id])
+        XCTAssertTrue(app.textFields["Message"].waitForExistence(timeout: 30))
+        sleep(2)
+        app.buttons["More"].tap()
+        app.buttons["Terminal"].firstMatch.tap()
+        sleep(40)                                   // the prompt opens meanwhile
+        snap("live_covered_terminal")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(4)
+        snap("live_covered_back")
+        dumpTree("live_covered_back")
+        if !later.exists {
+            let bar = app.buttons["Needs your approval"]
+            XCTAssertTrue(bar.waitForExistence(timeout: 5))
+            bar.tap()
+            XCTAssertTrue(later.waitForExistence(timeout: 5), "the bar didn't open the sheet")
+        }
+        later.tap()
+        sleep(5)
+        snap("live_covered_later")
+        XCTAssertFalse(later.exists, "the sheet came back after Later")
+    }
+
+    /// A dialog open on the Mac when the chat opens shows the chip; closed on the Mac meanwhile, the chip goes too.
+    /// Open one on the Mac before (`HERDZ_LIVE_DIALOG`), close it there while this waits.
+    func testLiveDialogChipGoesWhenClosedOnTheMac() throws {
+        guard let id = chat, ProcessInfo.processInfo.environment["HERDZ_LIVE_DIALOG"] != nil else { throw XCTSkip("live only") }
+        launch(["-herdzDebugConnect", "127.0.0.1", "22", "neel", "-herdzDebugOpenChat", id])
+        let chip = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'open on your Mac'")).firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 30), "no dialog chip")
+        snap("live_dialog_chip")
+        sleep(40)                                   // closed on the Mac meanwhile
+        snap("live_dialog_after_close")
+        XCTAssertFalse(chip.exists, "the chip stayed after the dialog closed on the Mac")
+    }
 }

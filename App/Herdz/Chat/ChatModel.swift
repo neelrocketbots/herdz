@@ -611,6 +611,15 @@ final class ChatModel {
     /// Reads the screen and sets or clears `dialog`. A failed read changes nothing.
     func checkForDialog() async { _ = await readDialog() }
 
+    /// The poll's look at a dialog already known: closed on the Mac (or one that closed itself) while Claude stays
+    /// idle, nothing else would clear it, and the composer would say a dialog is open with none there. Not while a
+    /// dialog key or a prompt card is working the screen (they read it themselves).
+    func recheckDialog() async {
+        guard dialog != nil, deps.screen != nil, !isWorking, !isBlocked, !isPressingDialogKey, !isPressingKey,
+              !isRunningPromptCard else { return }
+        await checkForDialog()
+    }
+
     /// Presses `key` in the dialog, each press only after a fresh read still shows the dialog: once the input
     /// box is back, a key would go to Claude's input (Enter sends the Mac's draft, Esc clears it).
     /// After each press the screen is read until it differs from before (hc presses after ~3 s of quiet), for
@@ -1700,6 +1709,7 @@ final class ChatModel {
             wasWorking = isWorking
             updateSpaceID()
             if due { await refresh() }
+            await recheckDialog()
             // Subagents can run on while the main agent is idle; the repo is re-read once per turn.
             await refreshStatus(force: false)
             // Ten seconds on, a prompt still unread is given up even without a refresh.
