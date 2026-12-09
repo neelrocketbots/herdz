@@ -68,6 +68,8 @@ struct AddMacForm: View {
     /// One label column, so the fields line up (stacked at accessibility sizes).
     @ScaledMetric(relativeTo: .body) private var labelWidth = 84.0
 
+    private var badPort: Bool { !draft.port.trimmingCharacters(in: .whitespaces).isEmpty && draft.portNumber == nil }
+
     var body: some View {
         Form {
             Section {
@@ -91,6 +93,9 @@ struct AddMacForm: View {
                     .padding(.leading, -16).padding(.bottom, 8)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
+                    if badPort {
+                        Label("Port 1–65535.", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    }
                     Text("Tailscale name or IP.")
                     if hostEdited { TailscaleOnlyWarning(host: draft.target.host) }
                 }
@@ -104,6 +109,17 @@ struct AddMacForm: View {
         .navigationTitle("Connect a Mac")
         .onAppear { LocalNetworkPrompt.trigger() }
         .onChange(of: focus) { old, _ in if old == .host { hostEdited = true } }
+        .toolbar {
+            // The number pad has no return key.
+            if focus == .port {
+                ToolbarItem(placement: .keyboard) {
+                    HStack {
+                        Spacer()
+                        Button("Done") { focus = nil }.bold()
+                    }
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if !typeSize.isAccessibilitySize { connectButton.padding(.horizontal, 20).padding(.vertical, 8) }
         }
