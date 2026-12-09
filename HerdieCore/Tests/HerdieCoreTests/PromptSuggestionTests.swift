@@ -22,8 +22,21 @@ import Testing
     #expect(PromptSuggestion.pick(["", "", ""]) == nil)
 }
 
-@Test func readsLandAtTheSpikeOffsets() {
-    #expect(PromptSuggestion.reads == [.milliseconds(300), .milliseconds(1700), .milliseconds(1500)])
+@Test func readsLandAtTheSpikeOffsetsThenLookLater() {
+    // 0.3, 2 and 3.5 s as measured; then 5.5 and 8 s for a ghost that comes late.
+    #expect(PromptSuggestion.reads == [.milliseconds(300), .milliseconds(1700), .milliseconds(1500), .milliseconds(2000), .milliseconds(2500)])
+}
+
+@Test func aLateGhostCountsOnlyWhenItAppearsFromEmpty() {
+    #expect(PromptSuggestion.pick(["", "", "", "commit this", "commit this"]) == "commit this")
+    // Text that grew there (typing) is not a ghost, however long it then sits.
+    #expect(PromptSuggestion.pick(["", "", "fix", "fix it", "fix it"]) == nil)
+    #expect(PromptSuggestion.pick(["", "a", "b", "b", "b"]) == nil)
+}
+
+@Test func aFoundSuggestionNeedsNoMoreReads() {
+    #expect(PromptSuggestion.pick(["", "go on", "go on"]) == "go on")
+    #expect(PromptSuggestion.pick(["", "", "go on"]) == nil)
 }
 
 @Test func staticHintIsEmptyNotASuggestion() {

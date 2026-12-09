@@ -47,6 +47,14 @@ public struct KeyCombo: Hashable, Sendable {
         selects || Self.arrows.contains(base.split(separator: "+").last.map(String.init) ?? "")
     }
     static let arrows: Set<String> = ["up", "down", "left", "right"]
+
+    /// Could leave text in Claude Code's input: Up and Down recall history, Tab takes the suggestion, a digit or
+    /// letter types, ctrl+r searches. Interrupts, cursor moves, mode switches, clears and view toggles don't.
+    public var mayLeaveInputText: Bool { !Self.leavesNoText.contains(hcName) }
+    static let leavesNoText: Set<String> = [
+        "esc", "ctrl+c", "left", "right", "alt+left", "alt+right", "home", "end", "shift+tab",
+        "ctrl+l", "ctrl+o", "ctrl+t", "ctrl+u", "backspace", "enter", "pageup", "pagedown",
+    ]
 }
 
 /// ctrl and alt from the key row. Armed, they apply to the next key or typed character, then let go.

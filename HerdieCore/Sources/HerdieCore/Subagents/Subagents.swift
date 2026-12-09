@@ -124,7 +124,7 @@ public struct SubagentState: Equatable, Sendable, Identifiable {
             switch item {
             case .assistant(_, let text):
                 if let line = text.split(separator: "\n").first(where: { !$0.allSatisfy(\.isWhitespace) }) { return String(line) }
-            case .tool(let call):
+            case .tool(let call) where !Transcript.internalTools.contains(call.name):
                 let s = ToolSummary(call)
                 return [s.title, s.target].compactMap { $0 }.joined(separator: " · ")
             default: continue

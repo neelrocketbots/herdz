@@ -86,6 +86,20 @@ private func foregroundSubagent(_ src: MemorySource, _ runner: StatusRunner) {
     #expect(m.repo == RepoStatus(branch: "main", pullRequest: PullRequest(number: 108, state: "OPEN", url: "https://github.com/o/r/pull/108")))
 }
 
+@MainActor @Test func contextPercentUsesTheAccountsWindow() async throws {
+    // A subscription's `.claude.json` gives Opus 5.5 a 400K window: the strip says what the Mac's statusline says.
+    let src = MemorySource()
+    let runner = StatusRunner()
+    src.set(path, toolUse("m1", [("toolu_1", "Bash")], usage: true))
+    src.set("/c/.claude.json", #"{"cachedGrowthBookFeatures":{"tengu_glimmering_blanket":{"windows":{"claude-opus-5-5":400000}}}}"#)
+    let (m, _) = try model(src, runner: runner, state: "idle")
+    await m.refresh()
+    let table = try #require(m.contextMeter?.percent)
+    await m.loadContextWindows()
+    #expect(m.contextMeter?.windowTokens == 400_000)
+    #expect((m.contextMeter?.percent ?? 0) > table)
+}
+
 @MainActor @Test func repoIsReadOncePerTurn() async throws {
     let src = MemorySource()
     let runner = StatusRunner()

@@ -6,6 +6,8 @@ extension EnvironmentValues {
     @Entry var agentWorking = false
     /// The tool call the blocked agent is asking about; its row waits for you rather than looking interrupted.
     @Entry var awaitingToolID: String? = nil
+    /// Tool calls whose command still runs in the background: shown running, not done.
+    @Entry var backgroundToolIDs: Set<String> = []
 }
 
 /// Which disclosure rows are open, by item id, so a recycled row keeps its state. `set` also tells the list
@@ -87,17 +89,17 @@ struct NoticeRow: View {
     @Environment(\.openSubagent) private var openSubagent
     var body: some View {
         if let id = NoticeLink.target(taskID: taskID, in: subagents) {
-            // The disclosure keeps the detail (with its own chevron); a separate 44 pt button opens the subagent,
-            // with the subagent symbol so the row never shows two chevrons.
-            HStack(alignment: .top, spacing: 0) {
-                notice.frame(maxWidth: .infinity, alignment: .leading)
-                Button { openSubagent(id) } label: {
-                    Image(systemName: "person.2.circle").font(.body).foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44).contentShape(.rect)
+            // One control with one chevron: the subagent's own chat holds the report the detail would show.
+            Button { openSubagent(id) } label: {
+                HStack(spacing: 8) {
+                    label.frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open subagent")
+                .frame(minHeight: 44).contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the subagent")
         } else {
             notice
         }
@@ -124,7 +126,10 @@ struct ToolRow: View {
     @Environment(\.openFile) private var openFile
     @Environment(\.agentWorking) private var agentWorking
     @Environment(\.awaitingToolID) private var awaitingToolID
-    private var state: ToolState { ToolState(call, agentWorking: agentWorking, awaitingApproval: call.id == awaitingToolID) }
+    @Environment(\.backgroundToolIDs) private var backgroundToolIDs
+    private var state: ToolState {
+        ToolState(call, agentWorking: agentWorking, awaitingApproval: call.id == awaitingToolID, inBackground: backgroundToolIDs.contains(call.id))
+    }
     var body: some View {
         // The collapsed row needs no diff; a Write's diff splits the whole file, so build it only when open.
         let s = ToolSummary(call, includeDiff: false)
@@ -150,6 +155,10 @@ struct ToolRow: View {
                         .accessibilityAddTraits(.isLink)
                     } else if let target = s.target {
                         Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    // Your answer, the plan's approval or feedback, or the note sent with a deny.
+                    if let outcome = s.outcome {
+                        Text(outcome).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(4)
                     }
                 }
                 Spacer()

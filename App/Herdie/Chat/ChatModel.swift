@@ -86,6 +86,9 @@ final class ChatModel {
         var stale = false
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
         var baseline: Set<String>
+        /// The session file read at send time; nil when none was known yet. Only that file's earlier pages
+        /// hold records older than the send.
+        var sessionPath: String?
     }
     /// True while a send call is in flight (the network write), not until the transcript echoes it.
     var isSending: Bool { sendsInFlight > 0 }
@@ -271,7 +274,43 @@ final class ChatModel {
     func previewDialogCommand(_ command: String) { dialogCommand = command }
     #endif
 
-    var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
+    var contextMeter: ContextMeter? { usage.map { ContextMeter($0, windows: contextWindows) } }
+    /// Claude Code's per-model windows for the session's account (its statusline's `ctx %` uses them).
+    private(set) var contextWindows: [String: Int] = [:]
+    @ObservationIgnored private var windowsConfigDir: String?
+
+    /// Reads the account's windows from the config's `.claude.json`, once per config dir. Quiet on failure:
+    /// the table applies.
+    func loadContextWindows() async {
+        guard let configDir = session?.configDir, configDir != windowsConfigDir else { return }
+        windowsConfigDir = configDir
+        let path = ModelContext.configFile(configDir: configDir, home: FilePaths.home(configDir: configDir))
+        guard let text = try? await deps.source.read(path: path, offset: 1, limit: nil).text,
+              configDir == session?.configDir else { return }
+        let windows = ModelContext.windows(configJSON: text)
+        if windows != contextWindows { contextWindows = windows }
+    }
+
+    /// Background commands Claude started, running first (`BackgroundCommands`). Derived again only when the
+    /// transcript changed.
+    var backgroundTasks: [BackgroundCommand] {
+        let key = (transcript.items.count, transcript.items.last?.id)
+        if let cached = backgroundCache, cached.count == key.0, cached.last == key.1 { return cached.tasks }
+        let tasks = BackgroundCommands.derive(transcript.items)
+        backgroundCache = (key.0, key.1, tasks)
+        return tasks
+    }
+    @ObservationIgnored private var backgroundCache: (count: Int, last: String?, tasks: [BackgroundCommand])?
+    /// Tool rows whose command still runs in the background.
+    var backgroundToolIDs: Set<String> { Set(backgroundTasks.filter(\.isRunning).map(\.toolUseID)) }
+
+    /// The last `lines` lines of a background command's output file. Only Claude's own `.output` files.
+    func backgroundOutput(_ task: BackgroundCommand, lines: Int = 200) async throws -> String {
+        guard let path = task.outputPath, path.hasSuffix(".output"), path.contains("/tasks/") else { return "" }
+        let head = try await deps.source.read(path: path, offset: 1, limit: 1)
+        let start = max(1, head.lines - lines + 1)
+        return try await deps.source.read(path: path, offset: start, limit: lines).text
+    }
 
     /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
     var pendingApproval: ApprovalTarget? { approvalTarget(for: isBlocked ? blockedPrompt : nil) }
@@ -394,6 +433,7 @@ final class ChatModel {
             await refreshSubagents(tails: isBlocked ? .unfinished : .running)
         }
         await refreshRepo()
+        await loadContextWindows()
     }
 
     /// Blocked with no call named, and no subagent listing from after the block began (none landed, or each failed):
@@ -449,7 +489,7 @@ final class ChatModel {
 
     // MARK: Prompt suggestion
 
-    /// Reads the Mac's input box at `PromptSuggestion.reads` (three reads, then nothing) and keeps what looks like
+    /// Reads the Mac's input box at `PromptSuggestion.reads` (until one is found, then nothing) and keeps what looks like
     /// Claude Code's suggestion. Skips when something else is going on or in the composer.
     func lookForSuggestion() async {
         guard let c = deps.composer, deps.screen != nil, draft.isEmpty, attachments.isEmpty, dialog == nil,
@@ -459,7 +499,11 @@ final class ChatModel {
             do { try await c.pause(delay) } catch { return }
             if Task.isCancelled || isWorking || isBlocked || !draft.isEmpty { return }
             guard let text = await readScreen() else { inputs.append(nil); continue }
-            inputs.append(ClaudeScreen.parse(text).input)
+            let input = ClaudeScreen.parse(text).input
+            // The Mac's input shows empty: whatever a key or queue action may have left there is gone.
+            if input == "", macInputSuspect { clearMacInputFlag() }
+            inputs.append(input)
+            if PromptSuggestion.pick(inputs) != nil { break }
         }
         guard !Task.isCancelled, !isWorking, !isBlocked, draft.isEmpty, attachments.isEmpty, dialog == nil,
               !pending.contains(where: \.queued) else { return }
@@ -544,10 +588,19 @@ final class ChatModel {
     /// about 4 s. Esc is pressed again (up to `SendGate.maxEscapes`) while the dialog stays: Config's first Esc
     /// only goes back. A screen that never changed gets no second press: the sheet shows it instead.
     func pressDialogKey(_ key: TerminalKey) async {
+        await pressDialogKey(hcName: key.hcName, spoken: key.spokenName, escape: key == .esc)
+    }
+
+    /// A letter or digit the dialog asks for (`DialogHints`), pressed like any dialog key.
+    func pressDialogKey(named name: String) async {
+        await pressDialogKey(hcName: name, spoken: name, escape: false)
+    }
+
+    private func pressDialogKey(hcName: String, spoken: String, escape: Bool) async {
         guard let composer = deps.composer, !isPressingDialogKey, !isPressingKey, !isRunningPromptCard else { return }
         isPressingDialogKey = true
         defer { isPressingDialogKey = false }
-        let presses = key == .esc ? SendGate.maxEscapes : 1
+        let presses = escape ? SendGate.maxEscapes : 1
         guard var before = await readDialogScreen() else { error = "Couldn't read the screen."; return }
         for _ in 0..<presses {
             guard before.open else { return }
@@ -561,8 +614,8 @@ final class ChatModel {
                 error = now == nil ? "Couldn't check the Mac." : "Claude's status changed."
                 return
             }
-            do { _ = try await composer.keys(terminalID, [key.hcName]) } catch {
-                if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(key.spokenName)." }
+            do { _ = try await composer.keys(terminalID, [hcName]) } catch {
+                if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(spoken)." }
                 return
             }
             var after: DialogRead?
@@ -720,6 +773,11 @@ final class ChatModel {
                 let earlier = await reader.hasEarlier
                 let restoredUsage = await reader.usage
                 if reader === self.reader {
+                    // A saved copy holds only records from before this run: none of them is a send still pending.
+                    let old = Set(restored.items.compactMap { item -> String? in
+                        switch item { case .user(let id, _, _), .command(let id, _): id; default: nil }
+                    })
+                    for i in pending.indices { pending[i].baseline.formUnion(old) }
                     // Published together (no await between): a view update must not see the items with the old phase.
                     transcript = restored
                     hasEarlier = earlier
@@ -776,7 +834,7 @@ final class ChatModel {
         var claimed = Set<String>()
         var remaining: [Pending] = []
         for p in pending {
-            let match = userRecords().first { (p.paths.isEmpty ? $0.text == p.sent : AttachmentMessage.matches(sent: p.sent, paths: p.paths, record: $0.text)) && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
+            let match = userRecords().first { SendMatch.exact(sent: p.sent, paths: p.paths, record: $0.text) && !p.baseline.contains($0.id) && !claimed.contains($0.id) }
             if let match { claimed.insert(match.id) } else { remaining.append(p) }
         }
         for i in remaining.indices { remaining[i].baseline.formUnion(claimed) }
@@ -845,9 +903,16 @@ final class ChatModel {
             transcript = page.transcript
             hasEarlier = earlier
             // Older records revealed by paging are not new sends. Only the items this page inserted count:
-            // a new tail record that arrived meanwhile must still match its pending send.
+            // a new tail record that arrived meanwhile must still match its pending send. And only for sends made
+            // while this file was already read: a send into a session found later (a new session's first message)
+            // can be on its first page, when the file outgrew the first read's window before it was found.
             let added = Set(userRecords().map(\.id)).intersection(page.inserted)
-            for i in pending.indices { pending[i].baseline.formUnion(added) }
+            let path = session?.transcriptPath
+            for i in pending.indices where pending[i].sessionPath != nil && pending[i].sessionPath == path {
+                pending[i].baseline.formUnion(added)
+            }
+            // A send this page holds goes now, in the same update as its record.
+            resolvePending()
             return true
         } catch is CancellationError {
             return false
@@ -943,7 +1008,8 @@ final class ChatModel {
     /// A Retry's failure (`restoring`) puts its stale bubble back where it was instead.
     private func deliver(text: String, files: [ComposerAttachment], mayQueue: Bool, merging: Bool = false,
                          restoring stale: (entry: Pending, index: Int)? = nil) async {
-        let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)))
+        let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)),
+                            sessionPath: session?.transcriptPath)
         pending.append(entry)
         func putBack() {
             pending.removeAll { $0.token == entry.token }
@@ -1058,8 +1124,11 @@ final class ChatModel {
         do {
             guard try await mayPress(since: shown, c, combo: combo) else { error = "Claude's status changed."; return }
             // Before the call: it may land and still throw, and a later send must read the Mac's input first.
-            macInputSuspect = true
-            ghostSinceFlag = nil
+            // Only a key that can put text there (not esc, ^C, a cursor move): the warning would never clear.
+            if combo.mayLeaveInputText {
+                macInputSuspect = true
+                ghostSinceFlag = nil
+            }
             // hc pressed into a prompt that opened after the check: say so, the approval bar follows.
             if try await c.keys(terminalID, [combo.hcName]).isBlocked { error = "Claude needs your approval." }
         } catch is CancellationError {
@@ -1482,6 +1551,8 @@ final class ChatModel {
         // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()
+        // A dialog left open on the Mac (`/model`, `/config`) writes nothing to the transcript: look once.
+        if deps.screen != nil, !isBlocked, !isWorking { await checkForDialog() }
         await markSeen()
         await refreshStatus(force: true)
         await withTaskGroup(of: Void.self) { group in

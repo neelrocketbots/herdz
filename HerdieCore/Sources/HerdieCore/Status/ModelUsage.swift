@@ -46,11 +46,36 @@ public enum ModelContext {
         "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-4-6",
     ]
 
-    /// The window for `model`. A `[1m]` suffix, or more tokens used than the table allows, means 1M.
-    public static func window(for model: String, used: Int = 0) -> Int {
+    /// The window for `model`. A `[1m]` suffix means 1M. Else the account's window from `windows` (see
+    /// `windows(configJSON:)`), else the table; more tokens used than either allows means 1M.
+    public static func window(for model: String, used: Int = 0, windows: [String: Int] = [:]) -> Int {
         let id = model.lowercased()
-        if id.hasSuffix("[1m]") || longPrefixes.contains(where: id.hasPrefix) { return longWindow }
+        if id.hasSuffix("[1m]") { return longWindow }
+        if let w = windows[id], w > 0 { return used > w ? longWindow : w }
+        if longPrefixes.contains(where: id.hasPrefix) { return longWindow }
         return used > standardWindow ? longWindow : standardWindow
+    }
+
+    /// Claude Code's own per-model windows for this account, cached in the config's `.claude.json` (a
+    /// subscription gets Opus 5.5 at 400K where the API gives 1M). Its statusline's `ctx %` uses these, so the
+    /// phone must too. Empty when the file has none (an API key or gateway account: the table applies).
+    public static func windows(configJSON text: String) -> [String: Int] {
+        guard text.contains(windowsFlag), let root = try? JSONValue(parsing: text) else { return [:] }
+        for cache in ["cachedGrowthBookFeatures", "cachedFeatureFlags"] {
+            guard case .object(let map)? = root[cache]?[windowsFlag]?["windows"] else { continue }
+            var out: [String: Int] = [:]
+            for (model, value) in map { if let n = value.int64Value, n > 0 { out[model.lowercased()] = Int(n) } }
+            if !out.isEmpty { return out }
+        }
+        return [:]
+    }
+
+    static let windowsFlag = "tengu_glimmering_blanket"
+
+    /// The config's `.claude.json`: `~/.claude.json` for the default `~/.claude`, else inside the config dir.
+    public static func configFile(configDir: String, home: String) -> String {
+        let dir = configDir.hasSuffix("/") ? String(configDir.dropLast()) : configDir
+        return dir == home + "/.claude" ? home + "/.claude.json" : dir + "/.claude.json"
     }
 
     /// `claude-opus-5-5` → "Opus 5.5", `claude-sonnet-4-5-20250929` → "Sonnet 4.5", `claude-fable-5` → "Fable 5".
@@ -72,14 +97,15 @@ public struct ContextMeter: Equatable, Sendable {
     public var modelName: String
     public var usedTokens: Int
     public var windowTokens: Int
-    /// 0…100, rounded down; 100 when the window is full or overfull.
+    /// 0…100, rounded like Claude Code's statusline `used_percentage`; 100 when the window is full or overfull.
     public var percent: Int
 
-    public init(_ usage: ModelUsage) {
+    /// `windows`: the account's own windows (`ModelContext.windows(configJSON:)`).
+    public init(_ usage: ModelUsage, windows: [String: Int] = [:]) {
         modelName = ModelContext.displayName(usage.model)
         usedTokens = usage.contextTokens
-        windowTokens = ModelContext.window(for: usage.model, used: usage.contextTokens)
-        percent = min(100, usage.contextTokens * 100 / windowTokens)
+        windowTokens = ModelContext.window(for: usage.model, used: usage.contextTokens, windows: windows)
+        percent = min(100, Int((Double(usage.contextTokens) * 100 / Double(windowTokens)).rounded()))
     }
 
     /// "12K" / "1.2M" style token counts for the strip.

@@ -1,24 +1,21 @@
 import SwiftUI
 
-/// Under a queued message: Send now and Edit (back into the draft). Icons only.
-/// Send now interrupts Claude's running turn, so it asks first, in words.
+/// Under a queued message: one menu with Send now and Edit (back into the draft), named in words.
+/// Send now interrupts Claude's running turn, so it asks first.
 struct QueuedActions: View {
     @Bindable var model: ChatModel
     @State private var confirmSendNow = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button { confirmSendNow = true } label: {
-                Image(systemName: "paperplane.circle").font(.title3).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Send now")
-            .accessibilityHint("Interrupts Claude")
-            Button { Task { await model.editQueued() } } label: {
-                Image(systemName: "pencil.circle").font(.title3).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Edit")
-            .accessibilityHint("Moves it back to your draft")
+        Menu {
+            Button("Send now", systemImage: "paperplane") { confirmSendNow = true }
+                .accessibilityHint("Interrupts Claude")
+            Button("Edit", systemImage: "pencil") { Task { await model.editQueued() } }
+                .accessibilityHint("Moves it back to your draft")
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
         }
+        .accessibilityLabel("Queued message actions")
         .buttonStyle(.plain)
         .foregroundStyle(.blue)
         .disabled(model.isQueueActionBusy || model.isRetrying)

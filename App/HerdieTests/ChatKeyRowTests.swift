@@ -141,6 +141,20 @@ import Synchronization
     #expect(model.draft == "hi")
 }
 
+@MainActor @Test func escLeavesNoMacInputWarning() async throws {
+    // Esc interrupts; it puts nothing in the Mac's input, so no orange line and no read before the next send.
+    let mac = FakeMac([claudeScreen("")])
+    let sent = Mutex<[String]>([])
+    let model = try keyModel(mac, send: { _, text in sent.withLock { $0.append(text) } })
+    await model.pressKey(KeyCombo(.esc))
+    #expect(mac.keys.withLock { $0 } == [["esc"]])
+    await model.refresh()
+    #expect(model.error == nil)
+    model.draft = "hi"
+    await model.send()
+    #expect(sent.withLock { $0 } == ["hi"])
+}
+
 @MainActor @Test func keyRefusedWhenTheShownStatusHasNoTime() async throws {
     // The store has no `status_ms` for the terminal: there is nothing to bind to, so nothing goes.
     let mac = FakeMac([claudeScreen("")])
@@ -304,4 +318,15 @@ private func queueKeyScreen() -> String {
     await model.pressKey(KeyCombo(.esc))
     #expect(mac.keys.withLock { $0 } == [["esc"]])
     #expect(model.error == "Claude needs your approval.")
+}
+
+@MainActor @Test func aDialogAlreadyOpenShowsWhenTheChatOpens() async throws {
+    // `/model` left open on the Mac: no transcript record says so, so the chat reads the screen once on open.
+    let mac = FakeMac([dialogScreen()])
+    let model = try keyModel(mac)
+    let run = Task { await model.run() }
+    for _ in 0..<200 where model.dialog == nil { try await Task.sleep(for: .milliseconds(10)) }
+    run.cancel()
+    await run.value
+    #expect(model.dialog != nil)
 }

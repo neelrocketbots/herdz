@@ -118,7 +118,7 @@ private let dir = "/c/projects/-r/s1/subagents"
 
 @Test func taskNotificationCarriesItsTaskID() throws {
     let records = try Fixture.text("subagent-main.jsonl").split(separator: "\n").flatMap { TranscriptParser.parse(line: String($0)) }
-    #expect(records.last == .notice(uuid: "m-u3#h0", title: #"Background task finished: Agent "Run the tests" finished"#,
+    #expect(records.last == .notice(uuid: "m-u3#h0", title: "Run the tests · done",
                                     detail: "All 12 tests pass.", taskID: "a1"))
 }
 
@@ -211,6 +211,10 @@ private let dir = "/c/projects/-r/s1/subagents"
     #expect(state([.assistantText(uuid: "1", text: "\n  \nFirst line\nsecond")]).lastLine == "First line")
     #expect(state([.assistantText(uuid: "1", text: "said"), bash]).lastLine == "Bash · ls")
     #expect(state([bash, .assistantText(uuid: "2", text: "done")]).lastLine == "done")
+    // Claude Code's internal report hand-back is not activity: the line before it shows.
+    let handback = TranscriptRecord.toolUse(id: "h", name: "SubagentHandback", input: .object([:]))
+    #expect(state([.assistantText(uuid: "1", text: "Counted 12 files"), handback]).lastLine == "Counted 12 files")
+    #expect(state([handback]).lastLine == nil)
 }
 
 @Test func noticeWithTaskIDRoundTrips() throws {

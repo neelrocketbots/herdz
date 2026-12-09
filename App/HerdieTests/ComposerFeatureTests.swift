@@ -334,6 +334,16 @@ private func modelDialogScreen() -> String {
     #expect(model.dialog == nil)
 }
 
+@MainActor @Test func aHintedKeyIsPressedOnceInTheDialog() async throws {
+    // `/model` asks for `s` (this session only) and digits: pressed like any dialog key, once.
+    let mac = FakeMac([modelDialogScreen(), modelDialogScreen(), claudeScreen("")])
+    let model = try composerModel(mac: mac)
+    await model.checkForDialog()
+    #expect(DialogHints.keys(in: model.dialog ?? []) == ["1", "2"])
+    await model.pressDialogKey(named: "2")
+    #expect(mac.keys.withLock { $0 } == [["2"]])
+}
+
 @MainActor @Test func escapeIsPressedAgainWhileTheDialogStays() async throws {
     // Config: the first Esc only leaves the search field (the screen changes, the dialog stays).
     let mac = FakeMac([dialogScreen(), dialogScreen(), dialogScreen(1), dialogScreen(1), claudeScreen("")])

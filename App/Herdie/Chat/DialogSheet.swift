@@ -18,7 +18,17 @@ struct DialogSheet: View {
                 if let lines = model.dialog { DialogText(lines: lines) } else { Spacer() }
                 VStack(spacing: 6) {
                     if let error = model.error { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
-                    KeyBar(keys: KeyBar.dialogKeys, escapeSymbol: true) { key in
+                    // The letters and digits this dialog names (`s to use this session only`, `2. Opus`), then the
+                    // usual keys. Esc as "esc": the escape symbol read as refresh.
+                    let hinted = DialogHints.keys(in: model.dialog ?? [])
+                    if !hinted.isEmpty {
+                        HintKeys(keys: hinted) { name in
+                            activeSince = .now
+                            Task { await model.pressDialogKey(named: name) }
+                        }
+                        .disabled(model.isPressingDialogKey)
+                    }
+                    KeyBar(keys: KeyBar.dialogKeys) { key in
                         activeSince = .now
                         Task { await model.pressDialogKey(key) }
                     }
@@ -52,6 +62,29 @@ struct DialogSheet: View {
 }
 
 private struct RereadKey: Equatable { let active: Bool; let since: ContinuousClock.Instant }
+
+/// Single-character keys a dialog asks for, drawn like the key bar's caps.
+private struct HintKeys: View {
+    let keys: [String]
+    let press: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(keys, id: \.self) { key in
+                    Button { press(key) } label: {
+                        Text(key).font(.system(.body, design: .monospaced).weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44).contentShape(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .accessibilityLabel(key.first?.isNumber == true ? "Option \(key)" : "Key \(key)")
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+}
 
 /// The dialog's lines, monospaced, shrunk as one (down to 0.6) so the widest line fits; the columns stay
 /// lined up. Wider still: it scrolls sideways.

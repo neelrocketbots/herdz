@@ -13,11 +13,16 @@ struct ChatView: View {
     @State private var showApprove = false
     /// Pushed once the approve sheet is gone (its Terminal button).
     @State private var routeAfterApprove: Route?
+    /// The prompt whose sheet Terminal closed: coming Back to it opens the sheet again.
+    @State private var reopenApproveFor: PromptStamp?
     @State private var openFile: FileRef?
     @State private var showFooter = false
     /// The sheet for a dialog open on the Mac (`/model`, `/config`, …).
     @State private var showDialog = false
     @State private var openSubagentID: String?
+    /// Subagents and background commands; a subagent picked there opens once the sheet is gone.
+    @State private var showActivity = false
+    @State private var subagentAfterActivity: String?
     /// The delayed approve-sheet presentation after a file preview is closed for an approval.
     @State private var handoff: Task<Void, Never>?
     /// The top-most visible row. Tracking it makes the scroll view keep that row in place when
@@ -193,6 +198,11 @@ struct ChatView: View {
             StatusStrip(meter: model.contextMeter, repo: model.repo, openFooter: model.canReadFooter ? { showFooter = true } : nil)
         }
         .sheet(isPresented: $showFooter) { TerminalFooterSheet(model: model) }
+        .sheet(isPresented: $showActivity, onDismiss: {
+            if let id = subagentAfterActivity { subagentAfterActivity = nil; openSubagentID = id }
+        }) {
+            ActivitySheet(model: model) { id in subagentAfterActivity = id; showActivity = false }
+        }
         #if DEBUG
         .onAppear {
             // Screenshot hooks: `-herdiePreviewFooter` opens the footer, `-herdiePreviewSubagentChat` the first subagent.
@@ -208,6 +218,7 @@ struct ChatView: View {
         .environment(\.githubRepo, model.githubRepo)
         .environment(\.agentWorking, model.isWorking)
         .environment(\.awaitingToolID, model.awaitingToolID)
+        .environment(\.backgroundToolIDs, model.backgroundToolIDs)
         .environment(\.pastedImages, model.pastedImages)
         .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
         .herdieLinks(openFile: OpenFileAction { openFile = $0 })
@@ -216,7 +227,9 @@ struct ChatView: View {
         // Typing `/` refreshes a stale list in the background; the cached one shows meanwhile.
         .onChange(of: model.draft.hasPrefix("/")) { _, slash in if slash { Task { await model.loadCommands() } } }
         .sheet(item: $openFile) { ref in FilePreviewSheet(model: model.previewModel(for: ref)) }
-        .safeAreaInset(edge: .bottom) {
+        // A bar, like the top: the scroll edge effect fades text scrolling under the composer and key row
+        // the same way it does under the title, with no band of its own.
+        .safeAreaBar(edge: .bottom) {
             VStack(spacing: 0) {
                 if let note = model.answerNote {
                     Label(note.text, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -237,17 +250,20 @@ struct ChatView: View {
                 }
                 if model.dialog != nil, !model.isBlocked {
                     DialogChip(open: { showDialog = true }, escape: { Task { await model.pressDialogKey(.esc) } },
-                               busy: model.isPressingDialogKey)
+                               busy: model.isPressingDialogKey, command: model.dialogCommand)
                 }
                 Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
             // Just above the inset, so it shows over the replies whichever part of a tall one was tapped.
             .overlay(alignment: .top) { CopiedCapsule(flash: copied).alignmentGuide(.top) { $0[.bottom] + 8 } }
         }
-        .navigationTitle(model.title)
+        .navigationTitle(model.name)
+        // What Claude is doing, then where the chat is when the title is the session's name.
+        .navigationSubtitle([model.agent.statusText, model.subtitle].compactMap { $0 }.joined(separator: " · "))
         .navigationBarTitleDisplayMode(.inline)
         // No band behind the title: a top inset (the connection banner) otherwise turns the bar's edge hard.
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .safeAreaInset(edge: .top) {
             ConnectionBanner(notice: ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true)) {
                 Task { await app.restartConnection() }
@@ -257,26 +273,14 @@ struct ChatView: View {
         .onChange(of: app.connectionState?.isOnline, initial: true) { _, online in
             model.setOnline(online ?? false)
             if online == true { Task { await model.refresh() } }
+            // A prompt that came while offline opens now (still once per prompt).
+            if online == true, model.isBlocked { blockedChanged(true) }
         }
         .toolbar {
-            // A small spinner before the title, only while Claude works.
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    if model.isWorking { ProgressView().controlSize(.mini).accessibilityHidden(true) }
-                    Text(model.title).font(.headline).lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                // The spinner's meaning, and the other states, for VoiceOver only: no visible subtitle.
-                .accessibilityValue(model.agent.statusText ?? "")
-            }
-            .sharedBackgroundVisibility(.hidden)
-            if model.subagents.runningCount > 0 {
+            let tasks = model.backgroundTasks
+            if !model.subagents.agents.isEmpty || !tasks.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Label("\(model.subagents.runningCount)", systemImage: "person.2.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.footnote.monospacedDigit())
-                        .accessibilityLabel(SubagentLabels.running(model.subagents.runningCount))
+                    ActivityButton(subagents: model.subagents, tasks: tasks) { showActivity = true }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -315,6 +319,8 @@ struct ChatView: View {
         .onAppear {
             app.banners.appeared(model.terminalID)
             if model.isBlocked, model.takeReviewRequest() { showApprove = true }
+            if let p = reopenApproveFor, model.isBlocked, model.blockedPrompt == p, online, !otherSheetOpen { showApprove = true }
+            reopenApproveFor = nil
         }
         .onDisappear { app.banners.disappeared(model.terminalID) }
         .sheet(isPresented: $showApprove, onDismiss: {
@@ -322,6 +328,7 @@ struct ChatView: View {
         }) {
             ApproveSheet(model: model, openTerminal: {
                 routeAfterApprove = .terminal(model.terminalID)
+                reopenApproveFor = model.blockedPrompt
                 showApprove = false
             })
         }
@@ -345,6 +352,7 @@ struct ChatView: View {
             openFile = nil
             showDialog = false
             showFooter = false
+            showActivity = false
             handoff = Task {
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
@@ -361,7 +369,7 @@ struct ChatView: View {
     private func claimAutoPresent() -> Bool { prefs.autoOpenApprove && model.claimAutoPresent(online: online) }
 
     /// A sheet that would block the approve sheet's presentation.
-    private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter }
+    private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter || showActivity }
 
     private var typingAllowsPresent: Bool {
         ApprovalPresentation.autoPresents(composerFocused: composerFocused, focusLostAt: focusLostAt)

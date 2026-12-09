@@ -39,12 +39,44 @@ struct PreviewTranscriptSource: TranscriptSource {
         of: #""command":"rm -rf build""#,
         with: #""command":"rm -rf build dist .cache node_modules/.vite && \\\n  git clean -fdx -e .env -e .env.local && \\\n  npm ci --prefer-offline --no-audit && \\\n  npm run build -- --mode production --sourcemap""#)
 
+    /// `withImage` plus two background commands: "Run tests" (its notice says done) and `npm run dev`, still running
+    /// (`-herdiePreviewBackground`). Their `.output` files read as a few lines of log.
+    static let withBackground: String = {
+        let bg = [
+            #"{"type":"assistant","uuid":"b1","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_bg1","name":"Bash","input":{"command":"npm test","description":"Run tests","run_in_background":true}}]}}"#,
+            #"{"type":"user","uuid":"b1r","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg1","content":"Command running in background with ID: bgq1. Output is being written to: /private/tmp/claude/tasks/bgq1.output."}]}}"#,
+            #"{"type":"assistant","uuid":"b2","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_bg2","name":"Bash","input":{"command":"npm run dev","run_in_background":true}}]}}"#,
+            #"{"type":"user","uuid":"b2r","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg2","content":"Command running in background with ID: bgd2. Output is being written to: /private/tmp/claude/tasks/bgd2.output."}]}}"#,
+        ].joined(separator: "\n")
+        let notice = #"{"type":"user","uuid":"h2","#
+        return withImage
+            .replacingOccurrences(of: notice, with: bg + "\n" + notice)
+            .replacingOccurrences(of: #"<task-notification>\n<status>"#, with: #"<task-notification>\n<task-id>bgq1</task-id>\n<status>"#)
+    }()
+    /// `withImage` plus an answered question, an approved plan and a Bash denied with a note (`-herdiePreviewAnswers`).
+    static let withAnswers: String = {
+        let denied = #"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\nUse ls instead\n\nNote: The user's next message may contain a correction or preference."#
+        let rows = [
+            #"{"type":"assistant","uuid":"q1","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_q","name":"AskUserQuestion","input":{"questions":[{"question":"Which colour?","header":"Colour","multiSelect":false,"options":[{"label":"Red"},{"label":"Blue"}]},{"question":"Which toppings?","header":"Toppings","multiSelect":true,"options":[{"label":"Ham"},{"label":"Mushroom"}]}]}}]}}"#,
+            #"{"type":"user","uuid":"q1r","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_q","content":"User has answered your questions: \"Which colour?\"=\"Red\", \"Which toppings?\"=\"Ham, Mushroom\". You can now continue with the user's answers in mind."}]}}"#,
+            ##"{"type":"assistant","uuid":"p1","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_p","name":"ExitPlanMode","input":{"plan":"# Plan: create plan-out.txt\n\n1. Write it."}}]}}"##,
+            #"{"type":"user","uuid":"p1r","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_p","content":"User has approved your plan. You can now start coding."}]}}"#,
+            #"{"type":"assistant","uuid":"d1","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_d","name":"Bash","input":{"command":"find . -name '*.log'"}}]}}"#,
+            #"{"type":"user","uuid":"d1r","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_d","is_error":true,"content":"\#(denied)"}]}}"#,
+            #"{"type":"user","uuid":"d1i","sessionId":"s1","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#,
+        ].joined(separator: "\n")
+        let anchor = #"{"type":"assistant","uuid":"a4""#
+        return withImage.replacingOccurrences(of: anchor, with: rows + "\n" + anchor)
+    }()
+    static let outputLog = (1...40).map { "  VITE ready · line \($0)" }.joined(separator: "\n")
+
     var text = PreviewTranscriptSource.withImage
     /// Per-read delay, like a slow link.
     var delay: Duration = .zero
 
     func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
         if delay > .zero { try await Task.sleep(for: delay) }
+        let text = path.hasSuffix(".output") ? Self.outputLog : text
         let lines = text.split(separator: "\n").map { String($0) + "\n" }
         let first = max(offset, 1)
         let end = limit.map { min(lines.count, first - 1 + $0) } ?? lines.count
@@ -128,7 +160,8 @@ enum ChatPreviewData {
     nonisolated static let transcriptPath = "/preview.jsonl"
 
     static func model(blocked: Bool = true, slow: Bool = false, longPrompt: Bool = false, slash: Bool = false, attachments: Bool = false,
-                      dialog: Bool = false, queued: Bool = false, suggestion: Bool = false, stale: Bool = false) -> ChatModel {
+                      dialog: Bool = false, queued: Bool = false, suggestion: Bool = false, stale: Bool = false,
+                      background: Bool = false, answers: Bool = false) -> ChatModel {
         let store = HerdrStore()
         store.applySnapshot(seq: 1, terminals: [
             .object([
@@ -145,7 +178,9 @@ enum ChatPreviewData {
         var deps = ChatDeps(
             locate: { _ in session },
             source: slow ? PreviewTranscriptSource(text: PreviewTranscriptSource.long, delay: .seconds(1))
-                : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt : PreviewTranscriptSource.withImage),
+                : PreviewTranscriptSource(text: longPrompt ? PreviewTranscriptSource.longPrompt
+                                          : background ? PreviewTranscriptSource.withBackground
+                                          : answers ? PreviewTranscriptSource.withAnswers : PreviewTranscriptSource.withImage),
             send: { _, _ in nil },
             stop: { _ in "" },
             approve: { _, _, _, _ in },
@@ -219,6 +254,8 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewQueued`: Claude works and one message waits in its queue (`-herdiePreviewQueuedConfirm`: Send now asks).
     /// `-herdiePreviewSuggestion`: the Mac shows a prompt suggestion, so the placeholder carries it.
     /// `-herdiePreviewStale`: a sent message no record matched, so its bubble offers Retry and Remove.
+    /// `-herdiePreviewAnswers`: an answered question, an approved plan and a Bash denied with a note.
+    /// `-herdiePreviewBackground`: one background command done, one still running (the toolbar's Activity sheet).
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
     /// `-herdiePreviewPrompt <kind>`: the approve sheet on one prompt kind (see `PromptPreviewData`).
     @State private var model = PromptPreviewData.model() ?? (ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
@@ -232,7 +269,9 @@ struct ChatPreviewScreen: View {
             dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"),
             queued: ProcessInfo.processInfo.arguments.contains("-herdiePreviewQueued"),
             suggestion: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSuggestion"),
-            stale: ProcessInfo.processInfo.arguments.contains("-herdiePreviewStale")))
+            stale: ProcessInfo.processInfo.arguments.contains("-herdiePreviewStale"),
+            background: ProcessInfo.processInfo.arguments.contains("-herdiePreviewBackground"),
+            answers: ProcessInfo.processInfo.arguments.contains("-herdiePreviewAnswers")))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.

@@ -31,6 +31,32 @@ import Synchronization
     #expect(model.queueNote == "Sent")
 }
 
+@MainActor @Test func aShellSendResolvesFromItsBashInputRecord() async throws {
+    let sent = Mutex<[String]>([])
+    let (model, src, path, _) = try composerModelWithTranscript(mac: FakeMac([claudeScreen("")]),
+                                                                send: { _, text in sent.withLock { $0.append(text) } })
+    model.draft = "!pwd"
+    await model.send()
+    src.set(path, #"{"type":"user","uuid":"u1","message":{"content":"<bash-input>pwd</bash-input>"}}"# + "\n")
+    await model.refresh()
+    #expect(model.pendingItems.isEmpty)
+    #expect(sent.withLock { $0 } == ["!pwd"])
+}
+
+@MainActor @Test func retryNeverRerunsADeliveredShellCommand() async throws {
+    let sent = Mutex<[String]>([])
+    let (model, src, path, _) = try composerModelWithTranscript(mac: FakeMac([claudeScreen("")]),
+                                                                send: { _, text in sent.withLock { $0.append(text) } })
+    model.draft = "!git  status"
+    await model.send()
+    model.markStalePending(now: .now + .seconds(31))
+    let id = try #require(model.pendingItems.first?.id)
+    src.set(path, #"{"type":"user","uuid":"u1","message":{"content":"<bash-input>git status\n</bash-input>"}}"# + "\n")
+    await model.retryPending(id)
+    #expect(sent.withLock { $0 } == ["!git  status"])
+    #expect(model.pendingItems.isEmpty)
+}
+
 @MainActor @Test func retryResendsWhenNothingArrived() async throws {
     let sent = Mutex<[String]>([])
     let model = try composerModel(mac: FakeMac([claudeScreen("")]), send: { _, text in sent.withLock { $0.append(text) } })
@@ -224,4 +250,34 @@ private final class ModelBox: @unchecked Sendable { var model: ChatModel?; var s
     #expect(model.draft == "")
     #expect(model.pendingItems.map(\.text) == ["hello world"])
     #expect(model.pendingItems.first?.stale == true)
+}
+
+@MainActor @Test func aNewSessionsFirstSendResolvesFromAnEarlierPage() async throws {
+    // Sent before the session file existed. By the time it is found, Claude Code has written 40 more lines after
+    // the user record (attachments, the reply), so the first read (the last 30 lines) misses it and the backfill
+    // page brings it in. That page must still resolve the send, not mark the record as older than it.
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let found = Mutex(false)
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: composerT1JSON)])
+    let mac = FakeMac([claudeScreen("")])
+    var deps = ChatDeps(
+        locate: { _ in found.withLock { $0 } ? SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) : nil },
+        source: src, send: { _, _ in nil }, stop: { _ in "stopped" }, approve: { _, _, _, _ in })
+    deps.screen = mac.screen
+    deps.composer = mac.deps()
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps)
+    await model.refresh()
+    #expect(model.phase == .noSession)
+    model.draft = "first words"
+    await model.send()
+    var lines = [#"{"type":"user","uuid":"u1","message":{"content":"first words"}}"#]
+    for i in 0..<40 { lines.append(#"{"type":"attachment","uuid":"x\#(i)","attachment":{"type":"date"}}"#) }
+    src.set(path, lines.joined(separator: "\n") + "\n")
+    found.withLock { $0 = true }
+    await model.refresh()
+    #expect(model.pendingItems.count == 1)            // not in the first window
+    await model.loadEarlier()
+    #expect(model.pendingItems.isEmpty)
 }

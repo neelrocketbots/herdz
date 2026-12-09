@@ -30,16 +30,28 @@ extension View {
 private struct MessageActions: ViewModifier {
     let text: String?
     @State private var selecting = false
+    @State private var copies = 0
+    @Environment(\.copiedFlash) private var flash
 
     @ViewBuilder func body(content: Content) -> some View {
+        // Read here, in the row's body: the menu's actions run in the menu's own host, outside this environment.
+        let flash = flash
         if let text, !text.isEmpty {
             content
                 .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                    // The same "Copied" capsule, haptic and announcement as inline code.
+                    Button("Copy", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = text
+                        copies += 1
+                        // After the menu has closed: shown during its dismissal, most of the second is spent behind it.
+                        Task { try? await Task.sleep(for: .milliseconds(400)); flash?.show() }
+                    }
                     ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
                     Button("Select", systemImage: "selection.pin.in.out") { selecting = true }
                 }
                 .sheet(isPresented: $selecting) { SelectableTextSheet(text: text) }
+                .haptic(.success, trigger: copies)
+                .onChange(of: copies) { AccessibilityNotification.Announcement("Copied").post() }
         } else {
             content
         }

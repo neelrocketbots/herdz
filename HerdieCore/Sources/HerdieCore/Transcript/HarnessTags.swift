@@ -20,6 +20,11 @@ public enum HarnessTags {
     public static func classify(_ raw: String) -> [HarnessContent] {
         let text = clean(raw)
         if text.isEmpty || text.hasPrefix("<local-command-stdout>") { return [] }
+        // Esc mid-turn: Claude Code's own line, with any message queued meanwhile after it in the same record.
+        // After Deny or Skip it says "for tool use": the tool row already shows that, so no row of its own.
+        if let rest = afterInterrupt(text) {
+            return (text.hasPrefix(interruptPrefix + " for tool use]") ? [] : [.notice(title: "Interrupted", detail: nil)]) + classify(rest)
+        }
         if text.hasPrefix("<command-"), let name = body(of: "command-name", in: text), onlyCommandBlocks(text) {
             return [.command(commandLine(name: name, args: body(of: "command-args", in: text)))]
         }
@@ -37,6 +42,17 @@ public enum HarnessTags {
         }
         return [.text(text)]
     }
+
+    /// `[Request interrupted by user]` (or `… for tool use]`) at the start of `text`: what follows it, else nil.
+    static func afterInterrupt(_ text: String) -> String? {
+        guard text.hasPrefix(interruptPrefix), let close = text.firstIndex(of: "]") else { return nil }
+        let tail = text[text.index(after: close)...]
+        let inside = text[text.index(text.startIndex, offsetBy: interruptPrefix.count)..<close]
+        guard inside.isEmpty || inside == " for tool use" else { return nil }
+        return String(tail)
+    }
+
+    static let interruptPrefix = "[Request interrupted by user"
 
     /// The text without reminder blocks and `hc` envelopes, trimmed.
     public static func clean(_ raw: String) -> String {
@@ -151,19 +167,51 @@ public enum HarnessTags {
         return a.isEmpty ? slash : slash + " " + a
     }
 
+    /// Lines of a `!` command's output shown without opening it.
+    static let shellPreviewLines = 2
+
+    /// The output itself, not a label: its first lines show at once (under the `! cmd` bubble), the rest opens.
     private static func shellOutput(_ text: String) -> HarnessContent {
         let out = nonEmpty(body(of: "bash-stdout", in: text))
         let err = nonEmpty(body(of: "bash-stderr", in: text))
-        guard out != nil || err != nil else { return .notice(title: "Shell command: no output", detail: nil) }
-        return .notice(title: out == nil ? "Shell error output" : "Shell output",
-                       detail: [out, err].compactMap { $0 }.joined(separator: "\n"))
+        guard out != nil || err != nil else { return .notice(title: "No output", detail: nil) }
+        let all = [out, err].compactMap { $0 }.joined(separator: "\n")
+        let lines = all.split(separator: "\n", omittingEmptySubsequences: false)
+        // Short enough to show whole in two lines: nothing to open.
+        guard lines.count > shellPreviewLines || all.count > 160 else { return .notice(title: all, detail: nil) }
+        return .notice(title: lines.prefix(shellPreviewLines).joined(separator: "\n"), detail: all)
     }
 
     /// Notices without a summary (fork notes, internal bookkeeping) are hidden.
     private static func taskNotice(_ block: Block) -> HarnessContent? {
         guard let summary = nonEmpty(body(of: "summary", in: block.body)) else { return nil }
-        return .notice(title: "Background task finished: \(summary)", detail: nonEmpty(body(of: "result", in: block.body)),
+        return .notice(title: taskTitle(unescaped(summary), status: body(of: "status", in: block.body)),
+                       detail: nonEmpty(body(of: "result", in: block.body)),
                        taskID: nonEmpty(body(of: "task-id", in: block.body)))
+    }
+
+    /// `Background command "Run tests" completed (exit code 0)` reads "Run tests · done"; other summaries stay as they are.
+    static func taskTitle(_ summary: String, status: String?) -> String {
+        guard let open = summary.firstIndex(of: "\""), let close = summary.lastIndex(of: "\""), open < close,
+              summary.hasPrefix("Background command ") || summary.hasPrefix("Agent ")
+        else { return summary }
+        let name = String(summary[summary.index(after: open)..<close])
+        let rest = summary[summary.index(after: close)...]
+        let outcome: String
+        switch status?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "failed":
+            let code = rest.split(whereSeparator: { !$0.isNumber }).last.map(String.init)
+            outcome = code.map { "failed (exit \($0))" } ?? "failed"
+        case "killed", "stopped": outcome = "stopped"
+        default: outcome = "done"
+        }
+        return "\(name) · \(outcome)"
+    }
+
+    private static func unescaped(_ s: String) -> String {
+        s.replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 
     private static func nonEmpty(_ s: String?) -> String? {

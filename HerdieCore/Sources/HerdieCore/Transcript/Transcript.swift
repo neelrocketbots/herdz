@@ -110,6 +110,8 @@ public struct Transcript: Equatable, Sendable, Codable {
 
     /// Tools that start a subagent. Their calls become subagent cards.
     public static let subagentTools: Set<String> = ["Task", "Agent"]
+    /// Claude Code's own bookkeeping calls (a subagent's report hand-back): not activity to show.
+    public static let internalTools: Set<String> = ["SubagentHandback"]
 
     public var lastAssistantText: String? {
         for item in items.reversed() { if case .assistant(_, let text) = item { return text } }
