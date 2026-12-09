@@ -218,6 +218,7 @@ final class AppModel {
             return m
         }
         let m = ChatModel(terminalID: terminalID, store: store, deps: chatDeps())
+        m.prompts.readFile = planFileReader()
         chatModels[terminalID] = m
         return m
     }
@@ -286,6 +287,13 @@ final class AppModel {
                 status: { t in try await TerminalActions(client: Self.require(client)).status(t) }
             )
         )
+    }
+
+    /// Reads a text file whole, for the plan card (the plan file, not the call's possibly stale `input.plan`).
+    private func planFileReader() -> @Sendable (String) async throws -> String {
+        let mac = configs.currentID
+        let source = LiveTranscriptSource(client: { [weak self] in await self?.requests(for: mac) })
+        return { path in try await source.read(path: path, offset: 1, limit: nil).text }
     }
 
     private static func require(_ client: @Sendable () async -> HCClient?) async throws -> HCClient {
