@@ -50,7 +50,7 @@ final class AgentBanners {
     }
 }
 
-/// The banner, over everything at the root. A tap pushes its chat on the tab in use; a swipe up dismisses it.
+/// The banner, at the root, just under the navigation bar. A tap pushes its chat on the tab in use; a swipe up dismisses it.
 /// It stays 4 s, or 10 s with VoiceOver, which announces it. Reduce Motion fades it instead of sliding it.
 struct AgentBannerOverlay: View {
     @Environment(AppModel.self) private var app
@@ -68,6 +68,8 @@ struct AgentBannerOverlay: View {
                 } label: { content(banner) }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 12)
+                // Below the navigation bar, so Back, Settings and + stay reachable while it shows.
+                .padding(.top, Self.navigationBarHeight)
                 .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height < -12 { banners.dismiss(banner.id) } })
                 .accessibilityLabel("\(banner.heading), \(Self.word(banner.alert)), \(banner.title)")
                 .accessibilityHint("Opens the chat")
@@ -99,6 +101,9 @@ struct AgentBannerOverlay: View {
         .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.75)).interactive(), in: .rect(cornerRadius: 20))
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
+
+    /// The inline navigation bar's height on iOS 26.
+    static let navigationBarHeight: CGFloat = 54
 
     static func word(_ alert: AgentAlert) -> String { if case .blocked = alert { "Needs you" } else { "Done" } }
     static func symbol(_ alert: AgentAlert) -> String { if case .blocked = alert { "hand.raised.fill" } else { "checkmark.circle.fill" } }
