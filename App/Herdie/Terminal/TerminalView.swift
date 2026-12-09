@@ -40,7 +40,7 @@ struct TerminalView: View {
         .animation(.default, value: model.error)
         .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) { controls }
-        .navigationTitle(model.terminal?.programName ?? "Terminal")
+        .navigationTitle(model.terminal?.paneTitle ?? "Terminal")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
         .task(id: model.terminalID) { await model.run() }

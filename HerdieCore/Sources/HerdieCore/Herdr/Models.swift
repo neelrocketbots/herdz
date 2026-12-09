@@ -54,12 +54,18 @@ public struct Terminal: Decodable, Sendable, Equatable, Identifiable {
     public var statusMs: UInt64?
     public var status: AgentStatus?
     public var foreground: Foreground?
+    /// The program hc started (the shell, for a plain pane).
+    public var pid: Int32?
+    /// How that program ended, once `state` is "finished". Neither when hc doesn't know.
+    public var exitCode: Int32?
+    public var signal: Int32?
 
     public var id: String { address }
 
     enum CodingKeys: String, CodingKey {
-        case address, argv, cwd, state, labels, name, title, turn, status, foreground
+        case address, argv, cwd, state, labels, name, title, turn, status, foreground, pid, signal
         case statusMs = "status_ms"
+        case exitCode = "exit_code"
     }
 
     public init(from decoder: Decoder) throws {
@@ -75,6 +81,9 @@ public struct Terminal: Decodable, Sendable, Equatable, Identifiable {
         statusMs = try c.decodeIfPresent(UInt64.self, forKey: .statusMs)
         status = try c.decodeIfPresent(AgentStatus.self, forKey: .status)
         foreground = try c.decodeIfPresent(Foreground.self, forKey: .foreground)
+        pid = try? c.decodeIfPresent(Int32.self, forKey: .pid)
+        exitCode = try? c.decodeIfPresent(Int32.self, forKey: .exitCode)
+        signal = try? c.decodeIfPresent(Int32.self, forKey: .signal)
     }
 
     public var isLive: Bool { state == "live" }
@@ -121,10 +130,60 @@ public struct Terminal: Decodable, Sendable, Equatable, Identifiable {
         return "Terminal"
     }
 
-    /// A pane card's title: Claude's session title, or the program name for anything else.
+    /// A pane card's title: Claude's session title; else the command that runs, the shell's name at its
+    /// prompt, or what the terminal was started with once it has finished.
     public var paneTitle: String {
         if isClaudeAgent { return title.isEmpty ? "Claude" : title }
-        return programName
+        switch shellActivity {
+        case .running(let command): return command
+        case .prompt: return programName
+        case .exited:
+            guard let first = argv.first else { return programName }
+            return ShellActivity.isShell(first) ? ShellActivity.base(first) : ShellActivity.commandLine(argv)
+        }
+    }
+
+    /// What a non-agent pane is doing. hc reports the foreground program and how the terminal's own program
+    /// ended; it has no exit code for a command run inside a shell.
+    public var shellActivity: ShellActivity {
+        guard isLive else { return .exited(code: exitCode, signal: signal) }
+        guard let fg = foreground, let first = fg.argv.first ?? (fg.name.isEmpty ? nil : fg.name) else { return .prompt }
+        // The shell itself is in front: its own pid, or (no pid to compare) a shell's name.
+        if ShellActivity.isShell(first), pid == nil || pid == fg.pid { return .prompt }
+        return .running(fg.argv.isEmpty ? fg.name : ShellActivity.commandLine(fg.argv))
+    }
+}
+
+public enum ShellActivity: Equatable, Sendable {
+    /// The shell waits for a command.
+    case prompt
+    /// This command line is in the foreground.
+    case running(String)
+    /// The terminal's program ended, with this code or signal when hc knows.
+    case exited(code: Int32?, signal: Int32?)
+
+    /// "exit 1", "signal 9"; nil while it runs or when hc doesn't know.
+    public var endText: String? {
+        guard case .exited(let code, let signal) = self else { return nil }
+        if let code { return "exit \(code)" }
+        if let signal { return "signal \(signal)" }
+        return nil
+    }
+
+    static let shells: Set<String> = ["sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh", "pwsh"]
+
+    /// A program path or login name ("-zsh") without its directory or dash.
+    static func base(_ program: String) -> String {
+        let b = (program as NSString).lastPathComponent
+        return b.hasPrefix("-") ? String(b.dropFirst()) : b
+    }
+
+    static func isShell(_ program: String) -> Bool { shells.contains(base(program)) }
+
+    /// "sleep 100": the program's base name, then its arguments.
+    static func commandLine(_ argv: [String]) -> String {
+        guard let first = argv.first else { return "" }
+        return ([base(first)] + argv.dropFirst()).joined(separator: " ")
     }
 }
 

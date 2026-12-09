@@ -120,3 +120,46 @@ private func terminal(_ json: String) throws -> Terminal { try JSONValue(parsing
     #expect(try terminal(#"{"address":"t1","state":"live","title":"","status":{"app":"claude-code","state":"idle"}}"#).paneTitle == "Claude")
     #expect(try Fixture.json("terminal-shell.json").decode(Terminal.self).paneTitle == "zsh")
 }
+
+@Test func decodesTheProgramsPidAndHowItEnded() throws {
+    let t = try terminal(#"{"address":"t1","state":"finished","pid":9,"exit_code":2,"signal":null}"#)
+    #expect(t.pid == 9)
+    #expect(t.exitCode == 2)
+    #expect(t.signal == nil)
+    let k = try terminal(#"{"address":"t1","state":"finished","signal":9}"#)
+    #expect(k.exitCode == nil && k.signal == 9)
+}
+
+@Test func aShellAtItsPromptIsWaiting() throws {
+    // The shell itself in the foreground: its own pid, or no pid to compare (older hc).
+    #expect(try terminal(#"{"address":"t1","state":"live","pid":40,"argv":["/bin/zsh","-l"],"foreground":{"pid":40,"argv":["-zsh"],"name":"zsh","cwd":"/"}}"#).shellActivity == .prompt)
+    #expect(try Fixture.json("terminal-shell.json").decode(Terminal.self).shellActivity == .prompt)
+}
+
+@Test func aCommandInTheForegroundIsRunning() throws {
+    let sleep = try terminal(#"{"address":"t1","state":"live","pid":40,"argv":["/bin/zsh","-l"],"foreground":{"pid":41,"argv":["/bin/sleep","100"],"name":"sleep","cwd":"/"}}"#)
+    #expect(sleep.shellActivity == .running("sleep 100"))
+    // A shell started inside the shell is a command too.
+    let sub = try terminal(#"{"address":"t1","state":"live","pid":40,"argv":["/bin/zsh","-l"],"foreground":{"pid":52,"argv":["bash"],"name":"bash","cwd":"/"}}"#)
+    #expect(sub.shellActivity == .running("bash"))
+    // A terminal started on a program, not a shell.
+    let vite = try terminal(#"{"address":"t1","state":"live","pid":40,"argv":["npm","run","dev"],"foreground":{"pid":40,"argv":["npm","run","dev"],"name":"node","cwd":"/"}}"#)
+    #expect(vite.shellActivity == .running("npm run dev"))
+}
+
+@Test func aFinishedTerminalSaysHowItEnded() throws {
+    let t = try terminal(#"{"address":"t1","state":"finished","argv":["/bin/sleep","5"],"exit_code":1}"#)
+    #expect(t.shellActivity == .exited(code: 1, signal: nil))
+    #expect(t.shellActivity.endText == "exit 1")
+    #expect(ShellActivity.exited(code: nil, signal: 9).endText == "signal 9")
+    #expect(ShellActivity.exited(code: nil, signal: nil).endText == nil)
+    #expect(ShellActivity.prompt.endText == nil)
+}
+
+@Test func aShellPaneIsTitledByWhatRuns() throws {
+    #expect(try terminal(#"{"address":"t1","state":"live","pid":40,"argv":["/bin/zsh","-l"],"foreground":{"pid":41,"argv":["/bin/sleep","100"],"name":"sleep","cwd":"/"}}"#).paneTitle == "sleep 100")
+    #expect(try terminal(#"{"address":"t1","state":"live","pid":40,"argv":["/bin/zsh","-l"],"foreground":{"pid":40,"argv":["-zsh"],"name":"zsh","cwd":"/"}}"#).paneTitle == "zsh")
+    // Finished: what it was started with, a shell by its name.
+    #expect(try terminal(#"{"address":"t1","state":"finished","argv":["/bin/sleep","5"],"exit_code":0}"#).paneTitle == "sleep 5")
+    #expect(try terminal(#"{"address":"t1","state":"finished","argv":["/bin/zsh","-l"],"exit_code":0}"#).paneTitle == "zsh")
+}

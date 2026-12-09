@@ -87,20 +87,34 @@ struct PaneCard: View {
         let live: Bool
     }
 
-    /// SF Symbol and VoiceOver word for the pane's state.
-    private var state: (symbol: String, word: String, tint: Color)? {
-        if !terminal.isLive { return ("power", "Exited", .secondary) }
-        switch terminal.status?.phase {
-        case .blocked: return ("hand.raised.fill", "Needs you", .orange)
-        case .working: return ("sparkles", "Working", .secondary)
-        case .done: return ("checkmark.circle", "Done", .secondary)
-        default: return nil
+    /// SF Symbol, VoiceOver word and short text (an exit code) for the pane's state.
+    private var state: (symbol: String, word: String, tint: Color, text: String?)? {
+        let activity = terminal.shellActivity
+        if !terminal.isLive {
+            let failed = activity != .exited(code: 0, signal: nil) && activity.endText != nil
+            return ("power", activity.endText.map { "Exited, \($0)" } ?? "Exited", failed ? .red : .secondary, activity.endText)
         }
+        switch terminal.status?.phase {
+        case .blocked: return ("hand.raised.fill", "Needs you", .orange, nil)
+        case .working: return ("sparkles", "Working", .secondary, nil)
+        case .done: return ("checkmark.circle", "Done", .secondary, nil)
+        default: break
+        }
+        if !terminal.isClaudeAgent, case .running = activity { return ("play.fill", "Running", .green, nil) }
+        return nil
     }
 
     @ViewBuilder private var stateIcon: some View {
         if let state {
-            Image(systemName: state.symbol).font(.caption).foregroundStyle(state.tint).accessibilityLabel(state.word)
+            HStack(spacing: 3) {
+                Image(systemName: state.symbol)
+                if let text = state.text { Text(text).monospacedDigit() }
+            }
+            .font(.caption)
+            .foregroundStyle(state.tint)
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.word)
         }
     }
 
