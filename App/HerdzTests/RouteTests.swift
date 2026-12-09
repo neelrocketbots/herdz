@@ -32,6 +32,24 @@ import Testing
     #expect(RootNavigation.apply(NavigationRequest(route: .terminal("t1")), to: s) == s)
 }
 
+@Test func terminalReviewGoesBackToTheChatBelow() {
+    // Chat → Approve → Terminal, then the Terminal's Review: back to that chat, not a second copy on top.
+    let s = RootNavigation.State(tab: .inbox, inbox: [.chat("t1"), .terminal("t1")], spaces: [])
+    #expect(RootNavigation.apply(NavigationRequest(route: .chat("t1")), to: s).inbox == [.chat("t1")])
+    let spaces = RootNavigation.State(tab: .spaces, inbox: [], spaces: [.space("s1"), .chat("t1"), .terminal("t1")])
+    #expect(RootNavigation.apply(NavigationRequest(route: .chat("t1")), to: spaces).spaces == [.space("s1"), .chat("t1")])
+}
+
+@Test func terminalReviewPushesTheChatWhenItIsNotBelow() {
+    // Opened from Spaces straight to the terminal, or a different chat below: the chat is pushed.
+    #expect(RootNavigation.push(.chat("t1"), on: [.space("s1"), .terminal("t1")]) == [.space("s1"), .terminal("t1"), .chat("t1")])
+    #expect(RootNavigation.push(.chat("t1"), on: [.chat("t2"), .terminal("t1")]) == [.chat("t2"), .terminal("t1"), .chat("t1")])
+    #expect(RootNavigation.push(.chat("t1"), on: [.terminal("t1")]) == [.terminal("t1"), .chat("t1")])
+    // Further down the stack is not "directly below": pushed.
+    #expect(RootNavigation.push(.chat("t1"), on: [.chat("t1"), .space("s1"), .terminal("t1")]).count == 4)
+    #expect(RootNavigation.push(.chat("t1"), on: []) == [.chat("t1")])
+}
+
 @MainActor @Test func appModelPublishesRequests() throws {
     let defaults = try #require(UserDefaults(suiteName: "herdz-tests-\(UUID())"))
     let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)

@@ -29,12 +29,20 @@ enum RootNavigation {
         var spaces: [Route]
     }
 
+    /// Pushes the route on the tab in use. Already on top: nothing. Directly below the top (Chat → Terminal,
+    /// then the Terminal's Review asks for that chat): goes back to it, so the stack never holds the chat twice.
     static func apply(_ request: NavigationRequest, to state: State) -> State {
         var s = state
         switch s.tab {
-        case .inbox: if s.inbox.last != request.route { s.inbox.append(request.route) }
-        case .spaces: if s.spaces.last != request.route { s.spaces.append(request.route) }
+        case .inbox: s.inbox = push(request.route, on: s.inbox)
+        case .spaces: s.spaces = push(request.route, on: s.spaces)
         }
         return s
+    }
+
+    static func push(_ route: Route, on path: [Route]) -> [Route] {
+        if path.last == route { return path }
+        if path.dropLast().last == route { return Array(path.dropLast()) }
+        return path + [route]
     }
 }
