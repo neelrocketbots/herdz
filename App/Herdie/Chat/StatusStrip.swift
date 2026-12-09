@@ -108,12 +108,10 @@ struct TerminalFooterSheet: View {
                     }
                 }
             }
-            .navigationTitle("Mac")
+            // Words, not a bare icon: what the sheet shows.
+            .navigationTitle("Status line")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Image(systemName: "terminal").accessibilityLabel("Mac")
-                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }

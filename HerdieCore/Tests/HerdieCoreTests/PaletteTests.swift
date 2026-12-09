@@ -21,3 +21,24 @@ import Testing
     #expect(Contrast.ratio(Palette.codeLineNumber, Palette.codeMarkedLine) >= 4.5)
     #expect(Contrast.ratio(Palette.codeComment, Palette.codeMarkedLine) >= 4.5)
 }
+
+@Test func inksPassAAOnEveryBackground() {
+    for ink in Palette.inks {
+        for bg in Palette.darkBackgrounds {
+            #expect(Contrast.ratio(ink.dark, bg) >= 4.5)
+            #expect(Contrast.ratio(ink.darkHigh, bg) >= Contrast.ratio(ink.dark, bg))
+        }
+        for bg in Palette.lightBackgrounds {
+            #expect(Contrast.ratio(ink.light, bg) >= 4.5)
+            #expect(Contrast.ratio(ink.lightHigh, bg) >= 6.5)
+        }
+    }
+}
+
+@Test func inkPicksItsShade() {
+    let ink = Palette.needsYou
+    #expect(ink.rgb(dark: true, highContrast: false) == ink.dark)
+    #expect(ink.rgb(dark: false, highContrast: false) == ink.light)
+    #expect(ink.rgb(dark: true, highContrast: true) == ink.darkHigh)
+    #expect(ink.rgb(dark: false, highContrast: true) == ink.lightHigh)
+}

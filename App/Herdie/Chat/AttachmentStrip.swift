@@ -33,8 +33,10 @@ struct AttachmentStrip: View {
             .accessibilityHidden(true)
             .padding(.top, 22).padding(.trailing, 22)
             Button { model.removeAttachment(a.id) } label: {
+                // A light disc with a dark glyph, ringed: visible on black and on white, and over any picture.
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.7)).font(.title3)
+                    .foregroundStyle(Color(uiColor: .systemBackground), Color(uiColor: .label)).font(.title3)
+                    .background(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 1.5).padding(-1))
                     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     .frame(width: 44, height: 44).contentShape(.rect)
             }

@@ -60,7 +60,7 @@ struct PaneGeometryTests {
         #expect(rows.map(\.name) == ["alpha", "Mobile"])
         #expect(rows.map(\.folder) == ["/Users/me/Dev/alpha", "/Users/me/Dev/beta"])
         #expect(rows.map(\.isWorking) == [true, false])
-        #expect(rows[0].tabs.map(\.title) == ["1", "review"])
+        #expect(rows[0].tabs.map(\.title) == ["Claude", "review"])   // unnamed: its first pane
         #expect(rows[0].tabs.map(\.isWorking) == [true, false])
         #expect(rows[0].tabs[0].rects.map(\.terminal) == ["t1", "t2"])
     }
