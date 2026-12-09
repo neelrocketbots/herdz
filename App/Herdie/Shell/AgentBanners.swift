@@ -101,7 +101,7 @@ struct AgentBannerOverlay: View {
     }
 
     static func word(_ alert: AgentAlert) -> String { if case .blocked = alert { "Needs you" } else { "Done" } }
-    static func symbol(_ alert: AgentAlert) -> String { if case .blocked = alert { "hand.raised.fill" } else { "checkmark.circle.fill" } }
-    static func tint(_ alert: AgentAlert) -> Color { if case .blocked = alert { .orange } else { .green } }
+    static func symbol(_ alert: AgentAlert) -> String { if case .blocked = alert { StateSymbol.needsYou.symbol } else { StateSymbol.done.symbol } }
+    static func tint(_ alert: AgentAlert) -> Color { if case .blocked = alert { .needsYou } else { .done } }
     static func feedback(_ alert: AgentAlert) -> SensoryFeedback { if case .blocked = alert { .warning } else { .success } }
 }

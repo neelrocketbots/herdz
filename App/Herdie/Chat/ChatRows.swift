@@ -136,7 +136,7 @@ struct ToolRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: Self.icon(state)).foregroundStyle(call.result?.isError == true ? .red : .secondary)
+                StateIcon(state: StateSymbol(state)).accessibilityHidden(true).frame(minWidth: 20)
                 VStack(alignment: .leading) {
                     Text(s.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                     if let ref = ToolSummary.fileRef(call), let target = s.target {
@@ -151,21 +151,11 @@ struct ToolRow: View {
                     }
                 }
                 Spacer()
-                if call.result == nil, agentWorking { ProgressView().controlSize(.mini) }
             }
         }
         .tint(.secondary)
         .padding(10).card()
         .accessibilityValue(state.spoken)
-    }
-    static func icon(_ state: ToolState) -> String {
-        switch state {
-        case .running: "hourglass"
-        case .waitingForYou: "hand.raised"
-        case .noResult: "minus.circle"
-        case .failed: "xmark.circle"
-        case .done: "checkmark.circle"
-        }
     }
 }
 
