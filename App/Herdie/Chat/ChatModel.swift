@@ -580,6 +580,16 @@ final class ChatModel {
         }
     }
 
+    /// The Inbox's Review asked for the approve sheet; the chat opens it once, whatever Settings › Open Approve says.
+    @ObservationIgnored private var reviewRequested = false
+    func requestReview() { reviewRequested = true }
+    /// True once after `requestReview()`, while blocked.
+    func takeReviewRequest() -> Bool {
+        guard reviewRequested, isBlocked else { return false }
+        reviewRequested = false
+        return true
+    }
+
     /// The prompt (`blockedPrompt`) the approve sheet last opened for by itself.
     @ObservationIgnored private var autoPresented: PromptStamp?
 

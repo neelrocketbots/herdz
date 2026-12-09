@@ -17,7 +17,7 @@ struct InboxView: View {
                     ProgressView().accessibilityLabel("Connecting").frame(maxWidth: .infinity)
                 }
                 failureCard
-                section("Needs you", .orange, sections.needsYou)
+                needsYouSection(sections.needsYou)
                 section("Working", .blue, sections.working)
                 section("Done", .green, sections.done)
                 section("Idle", .secondary, idle.shown)
@@ -72,9 +72,66 @@ struct InboxView: View {
         }
     }
 
+    /// Each blocked agent on its own orange card: what it asks, and Review (the chat with its approve sheet open).
+    @ViewBuilder
+    private func needsYouSection(_ rows: [InboxRow]) -> some View {
+        if !rows.isEmpty {
+            Text("Needs you").font(.footnote.weight(.semibold)).foregroundStyle(.orange).padding(.horizontal, 6)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(rows) { row in
+                NavigationLink(value: Route.chat(row.id)) {
+                    NeedsYouCard(row: row) {
+                        model.chatModel(for: row.id).requestReview()
+                        model.push(.chat(row.id))
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     /// A fatal error stops retrying; the card offers the ways out.
     @ViewBuilder private var failureCard: some View {
         if case .failed(let error) = model.connectionState { ConnectionFailureCard(error: error) }
+    }
+}
+
+/// A blocked agent: **space / N** and age, what it asks for, and a full-width Review button.
+struct NeedsYouCard: View {
+    let row: InboxRow
+    let review: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let large = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                LetterTile(name: row.spaceName, colorKey: row.spaceKey)
+                Text(row.heading).font(.subheadline.weight(.semibold)).lineLimit(large ? 3 : 1)
+                Spacer(minLength: 8)
+                if let ms = row.statusMs {
+                    TimelineView(.everyMinute) { context in
+                        Text(CompactAge.text(since: Date(timeIntervalSince1970: Double(ms) / 1000), now: context.date))
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+            }
+            if !row.title.isEmpty {
+                Text(row.title).font(.subheadline).lineLimit(large ? 6 : 3)
+            }
+            Button(action: review) {
+                Text("Review").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 32)
+                    .foregroundStyle(Color(rgb: Palette.needsYouText))
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Color(rgb: Palette.needsYouFill))
+            .accessibilityHint("Opens the approval")
+        }
+        .padding(14)
+        .background(Color(rgb: Palette.needsYouFill).opacity(0.14), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
