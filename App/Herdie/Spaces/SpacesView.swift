@@ -1,7 +1,7 @@
 import SwiftUI
 import HerdieCore
 
-/// The Mac's spaces: tile, name, one thumbnail per tab, a spinner while anything works.
+/// The Mac's spaces: tile, name, one thumbnail per tab, a hand while an agent needs you, a spinner while anything works.
 struct SpacesView: View {
     @Environment(AppModel.self) private var model
     @State private var showNewSpace = false
@@ -65,6 +65,9 @@ struct SpaceRowView: View {
                     Text("+\(row.tabs.count - Self.maxThumbnails)").font(.caption2).foregroundStyle(.secondary)
                 }
             }
+            if row.needsYou {
+                Image(systemName: "hand.raised.fill").font(.footnote).foregroundStyle(.orange).accessibilityHidden(true)
+            }
             if row.isWorking { ProgressView().controlSize(.small).tint(.space(row.id)) }
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
@@ -72,7 +75,7 @@ struct SpaceRowView: View {
         .frame(minHeight: 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.name), \(row.tabs.count) tab\(row.tabs.count == 1 ? "" : "s")\(row.isWorking ? ", working" : "")")
+        .accessibilityLabel("\(row.name), \(row.tabs.count) tab\(row.tabs.count == 1 ? "" : "s")\(row.needsYou ? ", needs you" : "")\(row.isWorking ? ", working" : "")")
         .accessibilityAddTraits(.isButton)
     }
 }

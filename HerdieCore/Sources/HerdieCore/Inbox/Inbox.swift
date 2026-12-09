@@ -101,6 +101,9 @@ public enum Inbox {
         return InboxSections(needsYou: rows(groups.needsYou), working: rows(groups.working), done: rows(groups.done), idle: rows(groups.idle), terminals: shells)
     }
 
+    /// Agents blocked on you: the Inbox tab's badge.
+    public static func needsYouCount(_ terminals: [Terminal]) -> Int { terminals.count { $0.isClaudeAgent && $0.status?.phase == .blocked } }
+
     /// The last path component of a cwd; "" for "/" or an empty path.
     static func cwdName(_ cwd: String) -> String {
         let last = (cwd as NSString).lastPathComponent

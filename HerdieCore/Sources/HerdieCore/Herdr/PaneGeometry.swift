@@ -57,11 +57,14 @@ public struct SpaceRow: Equatable, Sendable, Identifiable {
     public var tabs: [TabThumbnail]
     /// Anything in the space is working: the row shows a spinner.
     public var isWorking: Bool
+    /// An agent in the space is blocked on you: the row shows a hand.
+    public var needsYou: Bool
 }
 
 public enum SpacesList {
     public static func rows(layout: HerdrLayout, terminals: [Terminal]) -> [SpaceRow] {
         let working = Set(terminals.filter { $0.status?.phase == .working }.map(\.address))
+        let blocked = Set(terminals.filter { $0.isClaudeAgent && $0.status?.phase == .blocked }.map(\.address))
         return layout.spaces.map { space in
             let tabs = space.tabs.enumerated().map { i, tab in
                 TabThumbnail(
@@ -76,7 +79,8 @@ public enum SpacesList {
                 name: SpaceNames.name(of: space, terminals: terminals),
                 folder: space.folder,
                 tabs: tabs,
-                isWorking: tabs.contains(where: \.isWorking)
+                isWorking: tabs.contains(where: \.isWorking),
+                needsYou: space.terminalIDs.contains(where: blocked.contains)
             )
         }
     }

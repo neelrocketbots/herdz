@@ -64,4 +64,13 @@ struct PaneGeometryTests {
         #expect(rows[0].tabs.map(\.isWorking) == [true, false])
         #expect(rows[0].tabs[0].rects.map(\.terminal) == ["t1", "t2"])
     }
+
+    @Test func aSpaceWithABlockedAgentNeedsYou() throws {
+        let rows = SpacesList.rows(layout: try TestTerminals.layout(), terminals: [
+            TestTerminals.agent("t3", "blocked"),
+            TestTerminals.agent("t4", "working"),
+        ])
+        #expect(rows.map(\.needsYou) == [true, false])
+        #expect(rows.map(\.isWorking) == [false, true])
+    }
 }

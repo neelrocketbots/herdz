@@ -175,3 +175,12 @@ private func shellRunning(_ address: String, _ argv: [String], cwd: String, name
     let agentIn = try JSONValue(parsing: #"{"address":"t9","state":"live","cwd":"/Users/me/herdie","status":{"app":"claude-code","state":"idle"},"foreground":{"pid":1,"argv":["claude"]}}"#).decode(Terminal.self)
     #expect(Inbox.sections(terminals: [agentIn], layout: .empty, query: "herdie").idle.map(\.id) == ["t9"])
 }
+
+@Test func needsYouCountsBlockedAgents() throws {
+    let all = [
+        TestTerminals.agent("t1", "blocked"), TestTerminals.agent("t2", "blocked"),
+        TestTerminals.agent("t3", "working"), TestTerminals.shell("t4"),
+    ]
+    #expect(Inbox.needsYouCount(all) == 2)
+    #expect(Inbox.needsYouCount([]) == 0)
+}
