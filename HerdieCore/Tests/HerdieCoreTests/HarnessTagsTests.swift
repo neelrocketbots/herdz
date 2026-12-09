@@ -87,7 +87,9 @@ import Testing
 
 @Test func anInterruptIsANoticeAndWhatFollowsKeepsItsOwnKind() {
     #expect(HarnessTags.classify("[Request interrupted by user]") == [.notice(title: "Interrupted", detail: nil)])
-    #expect(HarnessTags.classify("[Request interrupted by user for tool use]") == [.notice(title: "Interrupted", detail: nil)])
+    // After Deny or Skip: the tool row already says it.
+    #expect(HarnessTags.classify("[Request interrupted by user for tool use]") == [])
+    #expect(HarnessTags.classify("[Request interrupted by user for tool use]\n\nuse ls") == [.text("use ls")])
     // A queued message taken with the interrupt lands in the same record.
     #expect(HarnessTags.classify("[Request interrupted by user]\n\n<hc from=\"t4\">after that, say bye</hc>")
             == [.notice(title: "Interrupted", detail: nil), .text("after that, say bye")])
@@ -118,4 +120,9 @@ import Testing
     #expect(title("completed", #"Background command "a &gt; b.log" completed (exit code 0)"#) == "a > b.log · done")
     // Anything else keeps its summary.
     #expect(title("completed", "Gate passed") == "Gate passed")
+}
+
+@Test func aDenyLeavesNoInterruptRow() {
+    let line = #"{"type":"user","uuid":"u8","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#
+    #expect(TranscriptParser.parse(line: line) == [])
 }

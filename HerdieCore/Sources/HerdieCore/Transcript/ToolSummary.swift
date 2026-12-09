@@ -12,11 +12,14 @@ public struct ToolSummary: Equatable, Sendable {
     public var title: String
     public var target: String?
     public var diff: [DiffLine]
+    /// What you answered: a question's answers ("Which colour? → Red"), a plan's approval or feedback, a deny's note.
+    public var outcome: String?
 
     /// `includeDiff: false` skips building the diff (it splits whole files): for a collapsed chat row.
     public init(_ call: ToolCall, includeDiff: Bool = true) {
         self.init(full: call)
         if !includeDiff { diff = [] }
+        outcome = Self.outcome(call)
     }
 
     private init(full call: ToolCall) {
@@ -40,10 +43,81 @@ public struct ToolSummary: Equatable, Sendable {
             diff = Self.lines(input["new_source"]?.stringValue ?? "").map { DiffLine(kind: .added, text: $0) }
         case "Bash":
             title = "Bash"; target = input["command"]?.stringValue; diff = []
+        case "AskUserQuestion":
+            let questions = (input["questions"]?.arrayValue ?? []).compactMap { $0["question"]?.stringValue }
+            title = questions.count == 1 ? questions[0] : questions.isEmpty ? "Question" : "\(questions.count) questions"
+            target = nil; diff = []
+        case "ExitPlanMode":
+            title = Self.planTitle(input["plan"]?.stringValue ?? ""); target = nil; diff = []
         default:
             title = file.map { "\(call.name) \($0)" } ?? call.name
             target = path ?? input["pattern"]?.stringValue ?? input["url"]?.stringValue
             diff = []
+        }
+    }
+
+    /// "Plan: …" from the plan's first heading; "Plan" without one.
+    static func planTitle(_ plan: String) -> String {
+        guard let heading = plan.split(separator: "\n").first(where: { $0.hasPrefix("#") }) else { return "Plan" }
+        let text = heading.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+        if text.isEmpty { return "Plan" }
+        return text.lowercased().hasPrefix("plan") ? text : "Plan: \(text)"
+    }
+
+    static let deniedPrefix = "The user doesn't want to proceed with this tool use."
+    static let notePrefix = "the user said:\n"
+
+    /// The note typed with a deny, up to Claude Code's own "Note:" paragraph.
+    static func denyNote(_ text: String) -> String? {
+        guard let start = text.range(of: notePrefix) else { return nil }
+        var note = String(text[start.upperBound...])
+        if let end = note.range(of: "\n\nNote: ") { note = String(note[..<end.lowerBound]) }
+        note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return note.isEmpty ? nil : note
+    }
+
+    static func outcome(_ call: ToolCall) -> String? {
+        guard let result = call.result else { return nil }
+        let denied = result.isError && result.text.hasPrefix(deniedPrefix)
+        let note = denied ? denyNote(result.text) : nil
+        switch call.name {
+        case "AskUserQuestion":
+            if denied { return note.map { "Skipped: \($0)" } ?? "Skipped" }
+            let questions = (call.input["questions"]?.arrayValue ?? []).compactMap { $0["question"]?.stringValue }
+            let pairs = answers(result.text, questions: questions)
+            return pairs.isEmpty ? nil : pairs.map { "\($0.question) → \($0.answer)" }.joined(separator: "\n")
+        case "ExitPlanMode":
+            if denied { return note.map { "Feedback: \($0)" } ?? "Not approved" }
+            return result.text.hasPrefix("User has approved") ? "Approved" : nil
+        default:
+            guard denied else { return nil }
+            return note.map { "Denied: \($0)" } ?? "Denied"
+        }
+    }
+
+    /// `"Which colour?"="Red", "Which toppings?"="Ham, Mushroom"` from Claude Code's answer result ("The user
+    /// answered: …", "Your questions have been answered: …"). Found by the call's own questions, which may hold
+    /// quotes; by pattern when none match.
+    static func answers(_ text: String, questions: [String]) -> [(question: String, answer: String)] {
+        let marks = questions.compactMap { q in text.range(of: "\"\(q)\"=\"").map { (q, $0) } }
+            .sorted { $0.1.lowerBound < $1.1.lowerBound }
+        guard !marks.isEmpty else { return answers(text) }
+        return marks.enumerated().map { i, mark in
+            let rest = text[mark.1.upperBound...]
+            let end: String.Index
+            if i + 1 < marks.count { end = marks[i + 1].1.lowerBound }
+            else { end = rest.range(of: "\". ")?.lowerBound ?? rest.lastIndex(of: "\"") ?? rest.endIndex }
+            var answer = String(text[mark.1.upperBound..<end])
+            if i + 1 < marks.count, answer.hasSuffix("\", ") { answer.removeLast(3) }
+            return (mark.0, answer)
+        }
+    }
+
+    static func answers(_ text: String) -> [(question: String, answer: String)] {
+        guard let regex = try? NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)""#) else { return [] }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map {
+            (ns.substring(with: $0.range(at: 1)), ns.substring(with: $0.range(at: 2)))
         }
     }
 

@@ -21,7 +21,10 @@ public enum HarnessTags {
         let text = clean(raw)
         if text.isEmpty || text.hasPrefix("<local-command-stdout>") { return [] }
         // Esc mid-turn: Claude Code's own line, with any message queued meanwhile after it in the same record.
-        if let rest = afterInterrupt(text) { return [.notice(title: "Interrupted", detail: nil)] + classify(rest) }
+        // After Deny or Skip it says "for tool use": the tool row already shows that, so no row of its own.
+        if let rest = afterInterrupt(text) {
+            return (text.hasPrefix(interruptPrefix + " for tool use]") ? [] : [.notice(title: "Interrupted", detail: nil)]) + classify(rest)
+        }
         if text.hasPrefix("<command-"), let name = body(of: "command-name", in: text), onlyCommandBlocks(text) {
             return [.command(commandLine(name: name, args: body(of: "command-args", in: text)))]
         }
