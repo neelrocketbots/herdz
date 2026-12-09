@@ -17,6 +17,31 @@ struct TerminalView: View {
     @FocusState private var commandFocused: Bool
 
     var body: some View {
+        // The controls sit under the screen, not over it: terminal text never shows through their clear glass,
+        // and they need no fill of their own (the theme's background runs behind both).
+        VStack(spacing: 0) {
+            screen
+                .overlay(alignment: .bottom) { errorBanner }
+                .animation(.default, value: model.error)
+            controls
+        }
+        .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
+        .navigationTitle(model.terminal?.paneTitle ?? "Terminal")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
+        .task(id: model.terminalID) { await model.run() }
+        // An agent's raw terminal is its chat too: no banner about what's on screen.
+        .onAppear { app.banners.appeared(model.terminalID) }
+        .onDisappear { app.banners.disappeared(model.terminalID) }
+        .onChange(of: model.draft) { old, new in
+            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
+        }
+        .onChange(of: model.error) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+    }
+
+    private var screen: some View {
         ScrollViewReader { proxy in
             ScrollView([.vertical, .horizontal]) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -36,23 +61,6 @@ struct TerminalView: View {
             .onChange(of: model.lines) {
                 if atBottom { proxy.scrollTo("bottom", anchor: .bottomLeading) }
             }
-        }
-        .overlay(alignment: .bottom) { errorBanner }
-        .animation(.default, value: model.error)
-        .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) { controls }
-        .navigationTitle(model.terminal?.paneTitle ?? "Terminal")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
-        .task(id: model.terminalID) { await model.run() }
-        // An agent's raw terminal is its chat too: no banner about what's on screen.
-        .onAppear { app.banners.appeared(model.terminalID) }
-        .onDisappear { app.banners.disappeared(model.terminalID) }
-        .onChange(of: model.draft) { old, new in
-            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
-        }
-        .onChange(of: model.error) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
         }
     }
 
