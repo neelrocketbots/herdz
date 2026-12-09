@@ -125,3 +125,17 @@ private func titled(_ title: String, msg: String) throws -> Terminal {
     #expect(a != b)
     #expect(Inbox.sections(a).working.first?.title == "Reading a.swift")
 }
+
+@Test func aBlockedRowShowsWhatItAsksFor() throws {
+    let blocked = TestTerminals.agent("t1", "blocked", title: "Fix login", msg: "approve Bash: rm -rf build")
+    let s = Inbox.sections(Inbox.inputs(terminals: [blocked], layout: .empty))
+    #expect(s.needsYou.first?.title == "approve Bash: rm -rf build")
+    // Without a message, the session title.
+    #expect(Inbox.sections(terminals: [TestTerminals.agent("t1", "blocked", title: "Fix login")], layout: .empty).needsYou.first?.title == "Fix login")
+}
+
+@Test func inputsKeepABlockedAgentsRequest() throws {
+    let a = Inbox.inputs(terminals: [TestTerminals.agent("t1", "blocked", title: "Fix", msg: "approve Write: a")], layout: .empty)
+    let b = Inbox.inputs(terminals: [TestTerminals.agent("t1", "blocked", title: "Fix", msg: "approve Write: b")], layout: .empty)
+    #expect(a != b)
+}

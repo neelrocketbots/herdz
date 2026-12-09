@@ -7,7 +7,7 @@ public struct InboxRow: Equatable, Sendable, Identifiable {
     public var spaceName: String
     /// "/ N": the agent's position among its space's agents, only when the space has more than one.
     public var ordinal: Int?
-    /// Claude's session title, else Herdr's status message.
+    /// What a blocked agent asks for; else Claude's session title, else Herdr's status message.
     public var title: String
     public var isWorking: Bool
     public var statusMs: UInt64?
@@ -52,6 +52,7 @@ public enum Inbox {
         }
 
         func row(_ t: Terminal) -> InboxRow {
+            let request = t.status?.phase == .blocked ? t.status?.msg.flatMap { $0.isEmpty ? nil : $0 } : nil
             let location = layout.location(of: t)
             let name = location.flatMap { names[$0.spaceID] }
                 ?? SpaceNames.wherePrefix(t.labels["where"])
@@ -61,7 +62,7 @@ public enum Inbox {
                 spaceKey: location?.spaceID ?? name,
                 spaceName: name,
                 ordinal: ordinals[t.address],
-                title: t.title.isEmpty ? (t.status?.msg ?? "") : t.title,
+                title: request ?? (t.title.isEmpty ? (t.status?.msg ?? "") : t.title),
                 isWorking: t.status?.phase == .working,
                 statusMs: t.statusMs
             )
@@ -92,7 +93,7 @@ public enum Inbox {
 }
 
 /// What the inbox shows depends on: the terminals, with a titled agent's progress message blanked (it changes on
-/// nearly every event and isn't shown), and the layout. Equal inputs mean equal sections.
+/// nearly every event and isn't shown; a blocked agent's request is kept), and the layout. Equal inputs mean equal sections.
 public struct InboxInputs: Equatable, Sendable {
     public var terminals: [Terminal]
     public var layout: HerdrLayout
@@ -103,7 +104,8 @@ extension Inbox {
     public static func inputs(terminals: [Terminal], layout: HerdrLayout) -> InboxInputs {
         InboxInputs(terminals: terminals.map { t in
             var t = t
-            if !t.title.isEmpty { t.status?.msg = nil }
+            // A blocked agent's message is its request, which the row shows.
+            if !t.title.isEmpty, t.status?.phase != .blocked { t.status?.msg = nil }
             return t
         }, layout: layout)
     }
