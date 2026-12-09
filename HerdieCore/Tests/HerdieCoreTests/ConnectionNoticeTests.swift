@@ -8,7 +8,7 @@ import Testing
 
 @Test func reconnectingShowsTheLastErrorAndRetry() {
     let n = ConnectionNotice.make(for: .reconnecting(attempt: 3, lastError: .unreachable), includeConnecting: false, includeFailure: false)
-    #expect(n == ConnectionNotice(title: "Offline. Reconnecting…", detail: "Can't reach Mac. Is Tailscale on?", offersRetry: true))
+    #expect(n == ConnectionNotice(title: "Reconnecting…", detail: "Can't reach Mac. Is Tailscale on?", offersRetry: true))
     #expect(ConnectionNotice.make(for: .reconnecting(attempt: 1, lastError: nil), includeConnecting: false, includeFailure: false)?.detail == nil)
 }
 
@@ -28,7 +28,7 @@ import Testing
 
 @Test func spokenNoticeKeepsTheReason() {
     let reconnecting = ConnectionNotice.make(for: .reconnecting(attempt: 3, lastError: .unreachable), includeConnecting: true, includeFailure: true)
-    #expect(reconnecting?.spoken == "Offline. Reconnecting… Can't reach Mac. Is Tailscale on?")
+    #expect(reconnecting?.spoken == "Reconnecting… Can't reach Mac. Is Tailscale on?")
     let failed = ConnectionNotice.make(for: .failed(.authRefused), includeConnecting: true, includeFailure: true)
     #expect(failed?.spoken == "Not connected. Your Mac didn't accept this iPhone's key.")
     #expect(ConnectionNotice.make(for: .connecting, includeConnecting: true, includeFailure: true)?.spoken == "Connecting…")
