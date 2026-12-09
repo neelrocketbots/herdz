@@ -687,8 +687,14 @@ final class ChatModel {
         return true
     }
 
-    /// The prompt (`blockedPrompt`) the approve sheet last opened for by itself.
+    /// The prompt (`blockedPrompt`) the approve sheet last showed, by itself or by hand.
     @ObservationIgnored private var autoPresented: PromptStamp?
+
+    /// The sheet is up for the current prompt, however it opened (the bar, Review, Back from Terminal): the prompt has
+    /// been shown, so a later chance to open by itself (back online, a reconnect) leaves it shut once put off.
+    func approveSheetShown() {
+        if isBlocked, let prompt = blockedPrompt { autoPresented = prompt }
+    }
 
     /// Whether the approve sheet may open by itself now; true at most once per prompt (its `status_ms` and
     /// message), so coming back to the chat doesn't pop it again. Never offline: the answer couldn't go.

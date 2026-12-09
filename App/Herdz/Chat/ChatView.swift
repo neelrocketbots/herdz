@@ -309,6 +309,8 @@ struct ChatView: View {
             reopenApproveFor = nil
         }
         .onDisappear { app.banners.disappeared(model.terminalID) }
+        // Opened by hand counts too: put off with Later, a reconnect or Back mustn't pop it again for this prompt.
+        .onChange(of: showApprove) { _, shown in if shown { model.approveSheetShown() } }
         .sheet(isPresented: $showApprove, onDismiss: {
             if let route = routeAfterApprove { routeAfterApprove = nil; app.push(route) }
         }) {

@@ -946,6 +946,19 @@ private func blockedJSON(statusMs: Int, msg: String = "approve Bash: ls") -> Str
     #expect(!model.claimAutoPresent(online: true))
 }
 
+/// A prompt that came while you typed doesn't open the sheet; you open it with the bar (or Review) and put it off with
+/// Later. That counts as shown: a reconnect (back from the background) or Back must not pop it again. The next prompt does.
+@MainActor @Test func openingTheSheetByHandSpendsTheAutoPresent() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    model.approveSheetShown()                                // the bar, then Later
+    #expect(!model.claimAutoPresent(online: true))           // back online after the app was away
+    store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 2_000))])
+    model.syncAgent()
+    #expect(model.claimAutoPresent(online: true))            // a new prompt still opens it
+}
+
 @MainActor @Test func reviewFromTheInboxOpensTheSheetOnce() async throws {
     let store = HerdrStore()
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])
