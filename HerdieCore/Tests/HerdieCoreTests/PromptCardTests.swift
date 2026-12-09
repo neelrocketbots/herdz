@@ -92,6 +92,8 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
     #expect(m.answer(for: multi) == .multi([1, 3], other: nil))
     m.other = "mush"
     #expect(m.answer(for: multi) == .multi([1, 3], other: "mush"))
+    m.other = "Mush"                                   // a capital first letter is lowercased, not refused
+    #expect(m.answer(for: multi) == .multi([1, 3], other: "mush"))
     m.other = "Mush!"
     #expect(m.answer(for: multi) == nil)
     m.other = "why?"
@@ -218,4 +220,14 @@ private func set(_ json: String) throws -> QuestionSet? { QuestionSet(call: try 
                                screen: nil, planFile: "# From the file")
     guard case .plan(let plan) = card else { Issue.record("not a plan: \(card)"); return }
     #expect(plan.markdown == "# From the file")
+}
+
+@Test func untypableTextSaysWhyInAFewWords() {
+    #expect(TypedKeys.problem(in: "Mush") == nil)
+    #expect(TypedKeys.problem(in: "mush and ham") == nil)
+    #expect(TypedKeys.problem(in: "") == nil)
+    #expect(TypedKeys.problem(in: "why?") == "Can’t type “?”")
+    #expect(TypedKeys.problem(in: "Mush!") == "Can’t type “!”")
+    #expect(TypedKeys.problem(in: "2 slices") == "Start with a letter")
+    #expect(TypedKeys.problem(in: "café") == "Can’t type “é”")
 }

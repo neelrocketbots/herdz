@@ -128,8 +128,8 @@ struct QuestionCard: View {
                 .disabled(text.isEmpty || (tapSends && !enabled))
             }
         }
-        if q.multiSelect, !text.isEmpty, TypedKeys.names(for: text) == nil {
-            Label("Lowercase letters, digits and spaces", systemImage: "exclamationmark.triangle")
+        if q.multiSelect, let problem = TypedKeys.problem(in: text) {
+            Label(problem, systemImage: "exclamationmark.triangle")
                 .font(.footnote).foregroundStyle(.orange)
         }
     }
