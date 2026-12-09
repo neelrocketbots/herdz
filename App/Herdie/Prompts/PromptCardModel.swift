@@ -154,9 +154,10 @@ final class PromptCardModel {
             return false
         } catch let failure as PromptDriveError {
             switch failure {
-            case .mismatch:
-                // Cancellation after a key arrives here too: the prompt may be half answered.
-                stuck = Stuck(prompt: prompt)
+            case .mismatch(let sent):
+                // Cancellation after a key arrives here too: the prompt may be half answered. Before any key the card
+                // stays: nothing was pressed, and a fresh screen read decides what it offers.
+                if sent > 0 { stuck = Stuck(prompt: prompt) }
             case .planChanged(let current):
                 // Nothing was sent. Show the plan as it reads now; one that can't be read is answered on the Mac.
                 if let current, let target = Self.planFileTarget(chat.pendingApproval), target.callID == callID {

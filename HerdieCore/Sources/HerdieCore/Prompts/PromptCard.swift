@@ -51,6 +51,8 @@ public enum PromptCard: Equatable, Sendable {
         }
     }
 
+    public var isFallback: Bool { if case .fallback = self { true } else { false } }
+
     /// The call-less prompt a screen-bound permission card is for; nil for every other card.
     public var unwritten: UnwrittenCall? {
         if case .permission(let prompt, _) = self { prompt.unwritten } else { nil }

@@ -111,9 +111,21 @@ private func plan(_ screen: PromptScreen) throws -> PromptCard {
 }
 
 @Test func chatAboutThisIsTheFirstQuestionsLastRow() throws {
-    let steps = try #require(PromptSteps.make(.chatAboutQuestion, card: try question(PromptJSON.colour), screen: nil))
+    let screen = try promptScreen("ask-single")
+    let steps = try #require(PromptSteps.make(.chatAboutQuestion, card: try question(PromptJSON.colour), screen: screen))
     #expect(steps.map(\.input) == [.keys(["5"])])
-    #expect(try promptScreen("ask-single").satisfies(steps[0].check))
+    #expect(screen.satisfies(steps[0].check))
+}
+
+@Test func chatAboutThisIsOfferedOnlyWhereTheScreenHasTheRow() throws {
+    // 2.1.339+ has no "Chat about this" row: offering it could only fail ("Nothing was sent").
+    let card = try question(PromptJSON.colour)
+    #expect(PromptSteps.make(.chatAboutQuestion, card: card, screen: nil) == nil)
+    let without = try Fixture.text("prompt-ask-single.txt").replacingOccurrences(of: "  5. Chat about this", with: "")
+    #expect(PromptSteps.make(.chatAboutQuestion, card: card, screen: PromptScreen.parse(without)) == nil)
+    // Another question's screen with a row 5 of that name doesn't count.
+    let other = try Fixture.text("prompt-ask-single.txt").replacingOccurrences(of: "Which colour?", with: "Which size?")
+    #expect(PromptSteps.make(.chatAboutQuestion, card: card, screen: PromptScreen.parse(other)) == nil)
 }
 
 @Test func threeQuestionsThenReview() throws {

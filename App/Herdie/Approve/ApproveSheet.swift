@@ -66,6 +66,10 @@ struct ApproveSheet: View {
                     }
                     if let error = model.approveError ?? model.prompts.error {
                         Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                        // A card that refused keeps its buttons; the Mac is one tap away (the fallback has its own).
+                        if !card.isFallback, let openTerminal {
+                            PromptButton(title: "Terminal", symbol: "apple.terminal", spoken: "Open terminal", action: openTerminal)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -147,7 +147,8 @@ private final class Runs: @unchecked Sendable {
     let m = try await planModel(runs)
     #expect(!(await m.prompts.perform(.approvePlan)))
     #expect(m.prompts.error == "Nothing was sent.")
-    guard case .fallback = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
+    // Nothing was pressed: the card stays as it was, not stranded in the read-only fallback.
+    guard case .plan = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
 }
 
 // MARK: The plan file (a Revise edits it in parallel with ExitPlanMode: `input.plan` is stale)
@@ -218,6 +219,17 @@ private let newerPlan = "# Plan\n\n1. Write hi.txt\n2. Read it back\n3. Delete i
     #expect(await m.prompts.perform(.answer([.option(2)])))
     #expect(runs.runs.first?.statusKind == "question")
     #expect(runs.runs.first?.steps.map(\.input) == [.keys(["2"])])
+}
+
+@MainActor @Test func aQuestionWithoutAChatRowOffersNoChat() async throws {
+    // 2.1.339+: no "Chat about this" row. Not offered, and a stale tap sends nothing and strands nothing.
+    let runs = Runs()
+    let m = try await model(kind: "question", msg: "answer: Which colour? (Red · Green)", line: toolLine("toolu_q", "AskUserQuestion", colourInput),
+                            screen: " ☐ Colour\nWhich colour?\n❯ 1. Red\n  2. Green\n  3. Type something.\n", runs: runs)
+    #expect(PromptSteps.make(.chatAboutQuestion, card: m.prompts.card, screen: m.prompts.currentScreen) == nil)
+    #expect(!(await m.prompts.perform(.chatAboutQuestion)))
+    #expect(runs.runs.isEmpty)
+    guard case .question = m.prompts.card else { Issue.record("\(m.prompts.card)"); return }
 }
 
 @MainActor @Test func unknownPromptOffersNoKeys() async throws {
