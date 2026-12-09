@@ -30,7 +30,7 @@ struct AddMacSheet: View {
     var body: some View {
         @Bindable var draft = draft
         NavigationStack(path: $path) {
-            AddMacForm(draft: $draft.value, title: editing == nil ? "Connect a Mac" : "Edit Mac", taken: taken) {
+            AddMacForm(draft: $draft.value, title: editing == nil ? "Add Mac" : "Edit Mac", taken: taken) {
                 // Same host: the same host key is expected (only the user or port changed).
                 let pin = editing.flatMap { $0.target.host == draft.value.target.host ? $0.pinnedHostKey : nil }
                 let r = model.draftMac(for: draft.value.target, pinning: pin)
@@ -79,11 +79,11 @@ extension View {
     }
 }
 
-/// "Connect a Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
-/// The one address form: first run, Add Mac and Edit.
+/// "Add Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
+/// The one address form: first run ("Connect a Mac"), Add Mac and Edit.
 struct AddMacForm: View {
     @Binding var draft: MacDraft
-    var title = "Connect a Mac"
+    var title = "Add Mac"
     /// Another saved Mac has this address (Edit).
     var taken = false
     let connect: () -> Void

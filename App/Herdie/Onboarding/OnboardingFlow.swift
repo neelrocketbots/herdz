@@ -17,7 +17,7 @@ struct OnboardingFlow: View {
                     switch step {
                     // The same form as Settings › Add Mac.
                     case .findMac:
-                        AddMacForm(draft: $draft.value) { path.append(.key) }
+                        AddMacForm(draft: $draft.value, title: "Connect a Mac") { path.append(.key) }
                             .scrollContentBackground(.hidden).background(AppBackground())
                     case .key: KeyView(draft: draft.value) { path.append(.checking) }
                     case .checking: CheckingView(draft: draft.value, onEdit: { path = [.findMac] })

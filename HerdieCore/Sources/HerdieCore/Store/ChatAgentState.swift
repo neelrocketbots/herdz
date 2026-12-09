@@ -3,6 +3,8 @@
 public struct ChatAgentState: Equatable, Sendable {
     public var exists: Bool
     public var title: String
+    /// Claude's session title ("Reply box polish"); "" without one. The chat's name (`AgentNaming`).
+    public var sessionTitle: String
     /// `status.state` ("working", "blocked", …); nil without a status.
     public var state: String?
     public var turn: UInt64?
@@ -13,6 +15,7 @@ public struct ChatAgentState: Equatable, Sendable {
     public init(_ terminal: Terminal?) {
         exists = terminal != nil
         title = terminal?.displayName ?? ""
+        sessionTitle = terminal?.title ?? ""
         state = terminal?.status?.state
         turn = terminal?.turn
         pid = terminal?.foreground?.pid

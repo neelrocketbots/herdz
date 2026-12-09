@@ -16,7 +16,7 @@ private func terminals() -> [Terminal] {
 struct InboxTests {
     @Test func rowsCarrySpaceTitleOrdinalAndSection() throws {
         let s = Inbox.sections(terminals: terminals(), layout: try T.layout())
-        #expect(s.needsYou == [InboxRow(id: "t1", spaceKey: "spA", spaceName: "alpha", ordinal: 1, title: "Fix login", isWorking: false, statusMs: 100)])
+        #expect(s.needsYou == [InboxRow(id: "t1", spaceKey: "spA", spaceName: "alpha", ordinal: 1, title: "Fix login", isWorking: false, statusMs: 100, isSessionTitle: true)])
         #expect(s.working.isEmpty)
         // Done only while unseen; the title falls back to the status message.
         #expect(s.done == [InboxRow(id: "t3", spaceKey: "spA", spaceName: "alpha", ordinal: 2, title: "Opened PR #12", isWorking: false, statusMs: 300)])
