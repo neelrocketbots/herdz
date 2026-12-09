@@ -26,12 +26,10 @@ struct DialogSheet: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            .navigationTitle("Dialog")
+            // Named by its command ("/cost"); a bare icon said nothing.
+            .navigationTitle(model.dialogCommand ?? "Dialog")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Image(systemName: "macwindow").accessibilityLabel("Dialog on your Mac")
-                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
@@ -103,6 +101,8 @@ struct DialogChip: View {
     let open: () -> Void
     let escape: () -> Void
     var busy = false
+    /// The dialog's command ("/cost"), shown instead of "Dialog" when known.
+    var command: String? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -111,9 +111,9 @@ struct DialogChip: View {
         let style = typeSize.isAccessibilitySize ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon)
         HStack(spacing: 8) {
             Button(action: open) {
-                Label("Dialog", systemImage: "macwindow").labelStyle(style).frame(minWidth: 44, minHeight: 44)
+                Label(command ?? "Dialog", systemImage: "macwindow").labelStyle(style).frame(minWidth: 44, minHeight: 44)
             }
-            .accessibilityLabel("Show dialog on your Mac")
+            .accessibilityLabel(command.map { "Show \($0) on your Mac" } ?? "Show dialog on your Mac")
             Button(action: escape) {
                 Label("Dismiss", systemImage: "xmark.circle").labelStyle(style).frame(minWidth: 44, minHeight: 44)
             }

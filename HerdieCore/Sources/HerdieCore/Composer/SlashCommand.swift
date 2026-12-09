@@ -86,3 +86,13 @@ public enum DraftInput {
         draft.hasPrefix("!") || draft.hasPrefix("/")
     }
 }
+
+public enum DialogTitle {
+    /// "/cost" from a sent "/cost" or "/model opus": the command a dialog opened for names its sheet and chip.
+    /// Nil for anything that isn't a slash command.
+    public static func command(sent: String) -> String? {
+        let text = sent.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("/"), let word = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).first, word.count > 1 else { return nil }
+        return String(word)
+    }
+}

@@ -57,3 +57,68 @@ struct MapFiles: RemoteFileReader {
     #expect(try await reader.readText("/yes") == "hi\n")
     #expect(try await reader.readText("/no") == nil)
 }
+
+private func sessionJSON(pid: Int32, id: String, procStart: String? = nil, startedAt: Int64? = nil, updatedAt: Int64? = nil) -> String {
+    var o: [String: JSONValue] = ["pid": .int(Int64(pid)), "sessionId": .string(id), "cwd": .string("/r")]
+    if let procStart { o["procStart"] = .string(procStart) }
+    if let startedAt { o["startedAt"] = .int(startedAt) }
+    if let updatedAt { o["updatedAt"] = .int(updatedAt) }
+    return try! JSONValue.object(o).serialized()
+}
+
+/// `ps -o lstart=` for pid 7, in UTC: the running process started then.
+private let running = "Wed Dec  9 03:09:40 2026"
+/// 2026-12-09 03:09:40 UTC in ms.
+private let runningMs: Int64 = 1_796_785_780_000
+
+@Test func newestSessionWinsAcrossConfigDirs() async throws {
+    // A crashed claude left /a's file; the live one (same pid) wrote /b's later.
+    let files = MapFiles(files: [
+        "/a/sessions/7.json": sessionJSON(pid: 7, id: "old", updatedAt: 100),
+        "/b/sessions/7.json": sessionJSON(pid: 7, id: "new", updatedAt: 200),
+    ])
+    #expect(try await SessionLocator(configDirs: ["/a", "/b"], files: files).locate(pid: 7)?.sessionID == "new")
+    let swapped = MapFiles(files: [
+        "/a/sessions/7.json": sessionJSON(pid: 7, id: "new", updatedAt: 200),
+        "/b/sessions/7.json": sessionJSON(pid: 7, id: "old", updatedAt: 100),
+    ])
+    #expect(try await SessionLocator(configDirs: ["/a", "/b"], files: swapped).locate(pid: 7)?.sessionID == "new")
+}
+
+@Test func aFileForAnotherProcessStartIsStale() async throws {
+    // pid 7 was reused: /a's file is from a process that started another time.
+    let files = MapFiles(files: [
+        "/a/sessions/7.json": sessionJSON(pid: 7, id: "stale", procStart: "Mon Dec  7 09:00:00 2026", updatedAt: 900),
+        "/b/sessions/7.json": sessionJSON(pid: 7, id: "live", procStart: running, updatedAt: 100),
+    ])
+    let locator = SessionLocator(configDirs: ["/a", "/b"], files: files, processStart: { _ in running + "    \n" })
+    #expect(try await locator.locate(pid: 7)?.sessionID == "live")
+    let onlyStale = MapFiles(files: ["/a/sessions/7.json": sessionJSON(pid: 7, id: "stale", procStart: "Mon Dec  7 09:00:00 2026")])
+    #expect(try await SessionLocator(configDirs: ["/a"], files: onlyStale, processStart: { _ in running }).locate(pid: 7) == nil)
+}
+
+@Test func withoutProcStartAFileStartedBeforeTheProcessIsStale() async throws {
+    let files = MapFiles(files: [
+        "/a/sessions/7.json": sessionJSON(pid: 7, id: "stale", startedAt: runningMs - 86_400_000, updatedAt: 900),
+        "/b/sessions/7.json": sessionJSON(pid: 7, id: "live", startedAt: runningMs + 1_500, updatedAt: 100),
+    ])
+    let locator = SessionLocator(configDirs: ["/a", "/b"], files: files, processStart: { _ in running })
+    #expect(try await locator.locate(pid: 7)?.sessionID == "live")
+}
+
+@Test func aFileNamingAnotherPidIsIgnored() async throws {
+    let files = MapFiles(files: ["/a/sessions/7.json": sessionJSON(pid: 8, id: "x")])
+    #expect(try await SessionLocator(configDirs: ["/a"], files: files).locate(pid: 7) == nil)
+}
+
+@Test func anUncheckableStartKeepsTheFiles() async throws {
+    // The process start couldn't be read: nothing to compare, so the newest file still wins.
+    let files = MapFiles(files: ["/a/sessions/7.json": sessionJSON(pid: 7, id: "s", procStart: "Mon Dec  7 09:00:00 2026")])
+    struct Boom: Error {}
+    #expect(try await SessionLocator(configDirs: ["/a"], files: files, processStart: { _ in throw Boom() }).locate(pid: 7)?.sessionID == "s")
+    #expect(try await SessionLocator(configDirs: ["/a"], files: files, processStart: { _ in "" }).locate(pid: 7)?.sessionID == "s")
+}
+
+@Test func processStartAsksPsInUTC() {
+    #expect(SessionLocator.processStartLine(pid: 42) == "TZ=UTC LC_ALL=C ps -o lstart= -p 42")
+}

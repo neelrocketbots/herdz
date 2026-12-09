@@ -17,6 +17,26 @@ public enum Palette {
     public static let codeLineNumber: UInt32 = 0x9399A3
     /// A marked line in the file preview: green at 10% over the code background (about #1C2B25).
     public static let codeMarkedLine: UInt32 = 0x1C2B25
+
+    /// State and link text on the app's backgrounds: black (dark) or white and grouped grey #F2F2F7 (light).
+    /// System orange, green and the old link blue drop to about 2.2-2.6:1 on white, so light mode uses darker
+    /// shades; Increase Contrast goes darker (light) or brighter (dark) still.
+    public struct Ink: Equatable, Sendable {
+        public var dark: UInt32, light: UInt32, darkHigh: UInt32, lightHigh: UInt32
+        public func rgb(dark isDark: Bool, highContrast: Bool) -> UInt32 {
+            isDark ? (highContrast ? darkHigh : dark) : (highContrast ? lightHigh : light)
+        }
+    }
+    /// Needs you (blocked).
+    public static let needsYou = Ink(dark: 0xFF9F0A, light: 0xB04600, darkHigh: 0xFFB340, lightHigh: 0x8F3700)
+    /// Done, connected.
+    public static let done = Ink(dark: 0x30D158, light: 0x1A7530, darkHigh: 0x30DB5B, lightHigh: 0x135E25)
+    /// File paths and links in chat.
+    public static let link = Ink(dark: 0x5AA2FF, light: 0x0A63C9, darkHigh: 0x8CBFFF, lightHigh: 0x004A9E)
+    public static let inks = [needsYou, done, link]
+    /// The backgrounds inks sit on.
+    public static let darkBackgrounds: [UInt32] = [0x000000, 0x1C1C1E]
+    public static let lightBackgrounds: [UInt32] = [0xFFFFFF, 0xF2F2F7]
 }
 
 /// WCAG 2 contrast.

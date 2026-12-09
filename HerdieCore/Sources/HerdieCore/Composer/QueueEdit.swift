@@ -80,6 +80,33 @@ public struct LiveStatus: Equatable, Sendable {
     public func canPress(since read: LiveStatus) -> Bool {
         isKnown && read.isKnown && !isBlocked && self == read
     }
+
+    /// Idle or done: nothing is running that could open a prompt before hc presses (it waits ~3 s of quiet).
+    public var isSettled: Bool {
+        switch state.map({ AgentStatus(state: $0).phase }) {
+        case .idle?, .done?: true
+        default: false
+        }
+    }
+
+    /// `canPress(since:)`, and a key that could answer a prompt (`KeyCombo.answersPrompt`) only while settled:
+    /// pressed while Claude works, it may land on a permission prompt that opens meanwhile (Enter approves).
+    public func allows(_ combo: KeyCombo, since read: LiveStatus) -> Bool {
+        canPress(since: read) && (!combo.answersPrompt || isSettled)
+    }
+
+    /// The Terminal screen's rule (this is a fresh `terminal.get`): the raw screen is the escape hatch, so a key
+    /// that could answer a prompt goes unless the agent is working (a prompt may open before hc presses), or
+    /// blocked on a prompt the screen on display (read while the store showed `seen`) doesn't show yet.
+    /// No agent status: a shell, no prompt to answer.
+    public func allowsOnScreen(_ combo: KeyCombo, seen: LiveStatus?) -> Bool {
+        guard combo.answersPrompt, let state else { return true }
+        switch AgentStatus(state: state).phase {
+        case .working: return false
+        case .blocked: return isKnown && seen == self
+        default: return true
+        }
+    }
 }
 
 extension LiveStatus {

@@ -7,21 +7,34 @@ public struct InboxRow: Equatable, Sendable, Identifiable {
     public var spaceName: String
     /// "/ N": the agent's position among its space's agents, only when the space has more than one.
     public var ordinal: Int?
-    /// What a blocked agent asks for; else Claude's session title, else Herdr's status message.
+    /// Claude's session title, else Herdr's status message.
     /// A shell (search only): the command that runs, or the shell's name.
     public var title: String
     public var isWorking: Bool
     public var statusMs: UInt64?
+    /// `title` names the row (Claude's session title, a shell's command), not a status message.
+    public var isSessionTitle: Bool
     /// A Claude agent (opens its chat); false for a shell found by search (opens its terminal).
     public var isAgent: Bool
+    /// What a blocked agent asks for ("approve Bash: …"); nil otherwise.
+    public var ask: String?
 
-    public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?, isAgent: Bool = true) {
+    public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?,
+                isSessionTitle: Bool = false, isAgent: Bool = true, ask: String? = nil) {
         self.id = id; self.spaceKey = spaceKey; self.spaceName = spaceName; self.ordinal = ordinal
-        self.title = title; self.isWorking = isWorking; self.statusMs = statusMs; self.isAgent = isAgent
+        self.title = title; self.isWorking = isWorking; self.statusMs = statusMs; self.isSessionTitle = isSessionTitle
+        self.isAgent = isAgent; self.ask = ask
     }
 
     /// "acme-web / 2": the number only when the space has more than one agent.
     public var heading: String { ordinal.map { "\(spaceName) / \($0)" } ?? spaceName }
+
+    /// "acme-web · 2" (`AgentNaming`).
+    public var place: String { AgentNaming.place(space: spaceName, ordinal: ordinal) }
+    /// The agent's name on every screen: its session title, else its place.
+    public var name: String { isSessionTitle && !title.isEmpty ? title : place }
+    /// The line under the name: the place under a session title, else the status message.
+    public var detail: String { isSessionTitle && !title.isEmpty ? place : title }
 }
 
 public struct InboxSections: Equatable, Sendable {
@@ -45,43 +58,32 @@ public enum Inbox {
 
     public static func sections(terminals: [Terminal], layout: HerdrLayout, query: String = "") -> InboxSections {
         let groups = AgentGroups.make(from: terminals)
-        let agentIDs = Set(terminals.filter(\.isClaudeAgent).map(\.address))
-        var names: [String: String] = [:]
-        var ordinals: [String: Int] = [:]
-        for space in layout.spaces {
-            names[space.id] = SpaceNames.name(of: space, terminals: terminals)
-            let agents = space.terminalIDs.filter { agentIDs.contains($0) }
-            if agents.count > 1 {
-                for (i, id) in agents.enumerated() { ordinals[id] = i + 1 }
-            }
-        }
+        let places = AgentNaming.places(terminals: terminals, layout: layout)
 
-        func spaceName(_ t: Terminal) -> (key: String, name: String) {
-            let location = layout.location(of: t)
-            let name = location.flatMap { names[$0.spaceID] }
-                ?? SpaceNames.wherePrefix(t.labels["where"])
-                ?? Self.cwdName(t.cwd)
-            return (location?.spaceID ?? name, name)
+        func place(_ t: Terminal) -> AgentPlace {
+            places[t.address] ?? AgentPlace(spaceKey: "", spaceName: Self.cwdName(t.cwd), ordinal: nil)
         }
 
         func row(_ t: Terminal) -> InboxRow {
-            let space = spaceName(t)
-            let request = t.status?.phase == .blocked ? t.status?.msg.flatMap { $0.isEmpty ? nil : $0 } : nil
+            let place = place(t)
+            let ask = t.status?.phase == .blocked ? t.status?.msg.flatMap { $0.isEmpty ? nil : $0 } : nil
             return InboxRow(
                 id: t.address,
-                spaceKey: space.key,
-                spaceName: space.name,
-                ordinal: ordinals[t.address],
-                title: request ?? (t.title.isEmpty ? (t.status?.msg ?? "") : t.title),
+                spaceKey: place.spaceKey,
+                spaceName: place.spaceName,
+                ordinal: place.ordinal,
+                title: t.title.isEmpty ? (t.status?.msg ?? "") : t.title,
                 isWorking: t.status?.phase == .working,
-                statusMs: t.statusMs
+                statusMs: t.statusMs,
+                isSessionTitle: !t.title.isEmpty,
+                ask: ask
             )
         }
 
         func shellRow(_ t: Terminal) -> InboxRow {
-            let space = spaceName(t)
-            return InboxRow(id: t.address, spaceKey: space.key, spaceName: space.name, ordinal: nil,
-                            title: t.paneTitle, isWorking: false, statusMs: nil, isAgent: false)
+            let place = place(t)
+            return InboxRow(id: t.address, spaceKey: place.spaceKey, spaceName: place.spaceName, ordinal: nil,
+                            title: t.paneTitle, isWorking: false, statusMs: nil, isSessionTitle: true, isAgent: false)
         }
 
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)

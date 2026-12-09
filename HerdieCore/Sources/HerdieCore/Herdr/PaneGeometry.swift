@@ -95,7 +95,7 @@ public enum SpacesList {
             let tabs = space.tabs.enumerated().map { i, tab in
                 TabThumbnail(
                     id: tab.id,
-                    title: tab.title(at: i),
+                    title: tab.title(at: i, terminals: terminals),
                     rects: PaneGeometry.rects(tab.root),
                     isWorking: tab.root.terminalIDs.contains(where: working.contains)
                 )

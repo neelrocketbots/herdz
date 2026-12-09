@@ -55,7 +55,7 @@ struct AddMacSheet: View {
     }
 }
 
-/// "Connect a Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
+/// "Add Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
 struct AddMacForm: View {
     @Binding var draft: MacDraft
     let connect: () -> Void
@@ -100,7 +100,7 @@ struct AddMacForm: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Connect a Mac")
+        .navigationTitle("Add Mac")
         .onAppear { LocalNetworkPrompt.trigger() }
         .onChange(of: focus) { old, _ in if old == .host { hostEdited = true } }
         .safeAreaInset(edge: .bottom) {

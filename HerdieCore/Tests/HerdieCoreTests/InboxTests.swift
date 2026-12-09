@@ -16,7 +16,7 @@ private func terminals() -> [Terminal] {
 struct InboxTests {
     @Test func rowsCarrySpaceTitleOrdinalAndSection() throws {
         let s = Inbox.sections(terminals: terminals(), layout: try T.layout())
-        #expect(s.needsYou == [InboxRow(id: "t1", spaceKey: "spA", spaceName: "alpha", ordinal: 1, title: "Fix login", isWorking: false, statusMs: 100)])
+        #expect(s.needsYou == [InboxRow(id: "t1", spaceKey: "spA", spaceName: "alpha", ordinal: 1, title: "Fix login", isWorking: false, statusMs: 100, isSessionTitle: true)])
         #expect(s.working.isEmpty)
         // Done only while unseen; the title falls back to the status message.
         #expect(s.done == [InboxRow(id: "t3", spaceKey: "spA", spaceName: "alpha", ordinal: 2, title: "Opened PR #12", isWorking: false, statusMs: 300)])
@@ -129,9 +129,12 @@ private func titled(_ title: String, msg: String) throws -> Terminal {
 @Test func aBlockedRowShowsWhatItAsksFor() throws {
     let blocked = TestTerminals.agent("t1", "blocked", title: "Fix login", msg: "approve Bash: rm -rf build")
     let s = Inbox.sections(Inbox.inputs(terminals: [blocked], layout: .empty))
-    #expect(s.needsYou.first?.title == "approve Bash: rm -rf build")
-    // Without a message, the session title.
-    #expect(Inbox.sections(terminals: [TestTerminals.agent("t1", "blocked", title: "Fix login")], layout: .empty).needsYou.first?.title == "Fix login")
+    #expect(s.needsYou.first?.ask == "approve Bash: rm -rf build")
+    #expect(s.needsYou.first?.name == "Fix login")          // still named by its session title
+    // Without a message, nothing to ask.
+    #expect(Inbox.sections(terminals: [TestTerminals.agent("t1", "blocked", title: "Fix login")], layout: .empty).needsYou.first?.ask == nil)
+    // Only a blocked agent asks.
+    #expect(Inbox.sections(terminals: [TestTerminals.agent("t1", "idle", msg: "approve Bash: x")], layout: .empty).idle.first?.ask == nil)
 }
 
 @Test func inputsKeepABlockedAgentsRequest() throws {
@@ -162,7 +165,8 @@ private func shellRunning(_ address: String, _ argv: [String], cwd: String, name
     #expect(Inbox.sections(terminals: all, layout: l).terminals.isEmpty)
     let npm = Inbox.sections(terminals: all, layout: l, query: "npm")
     #expect(npm.terminals.map(\.id) == ["t2"])
-    #expect(npm.terminals.first?.title == "npm run dev")
+    #expect(npm.terminals.first?.name == "npm run dev")
+    #expect(npm.terminals.first?.detail == "alpha")
     #expect(npm.terminals.first?.isAgent == false)
     #expect(npm.terminals.first?.spaceName == "alpha")
     #expect(!npm.isEmpty)

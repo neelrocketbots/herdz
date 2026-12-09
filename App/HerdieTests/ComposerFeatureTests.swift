@@ -752,7 +752,7 @@ private func userLine(_ uuid: String, _ text: String) -> String {
     let gate = AsyncStream<Void>.makeStream()
     let mac = FakeMac([queueScreen()])
     var deps = mac.deps()
-    deps.keys = { _, _ in for await _ in gate.stream { break } }          // hold the keys call open
+    deps.keys = { _, _ in for await _ in gate.stream { break }; return KeysOutcome() }          // hold the keys call open
     let model = try composerModel(composer: deps, screen: mac.screen, working: true)
     model.draft = "q"
     await model.send()

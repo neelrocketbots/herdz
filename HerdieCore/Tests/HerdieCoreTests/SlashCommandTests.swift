@@ -52,3 +52,10 @@ private func cmd(_ name: String, _ summary: String = "", _ source: SlashCommand.
     #expect(!DraftInput.isLiteral("fix the build"))
     #expect(!DraftInput.isLiteral("see /tmp and !x"))
 }
+
+@Test func dialogTitleIsTheSentCommand() {
+    #expect(DialogTitle.command(sent: "/cost") == "/cost")
+    #expect(DialogTitle.command(sent: " /model opus\n") == "/model")
+    #expect(DialogTitle.command(sent: "fix the bug") == nil)
+    #expect(DialogTitle.command(sent: "/") == nil)
+}

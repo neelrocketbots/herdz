@@ -5,7 +5,8 @@ import HerdieCore
 /// What the composer needs beyond the chat: keys and uploads to the terminal, and the slash catalog.
 /// The screen read is `ChatDeps.screen`.
 struct ComposerDeps: Sendable {
-    var keys: @Sendable (String, [String]) async throws -> Void
+    /// Presses hc key names; returns what hc saw (blocked: they went to a prompt).
+    var keys: @Sendable (String, [String]) async throws -> KeysOutcome
     var put: @Sendable (String, String, Data) async throws -> String = { _, _, _ in throw ActionError.unavailable }
     var catalog: SlashCatalog?
     /// Waits between screen reads; tests pass `{ _ in }`.
@@ -165,6 +166,8 @@ final class ChatModel {
     }
     /// The dialog open in the terminal (`/model`, `/config`, …), as its screen lines; nil when none is known.
     private(set) var dialog: [String]?
+    /// The `/` command last sent from here ("/cost"): what an open dialog is called. Nil when none was sent.
+    private(set) var dialogCommand: String?
     /// Bumped to ask the view to present the dialog sheet.
     private(set) var dialogShown = 0
     /// True while `pressDialogKey` runs; the sheet's keys wait for it.
@@ -245,7 +248,15 @@ final class ChatModel {
     private func updateSpaceID() {
         let id = terminal.flatMap { store.layout.location(of: $0)?.spaceID }
         if id != spaceID { spaceID = id }
+        let place = AgentNaming.places(terminals: store.terminals, layout: store.layout)[terminalID]?.text
+        if place != self.place { self.place = place }
     }
+    /// "acme-web · 1" (`AgentNaming`), kept with `spaceID`.
+    private(set) var place: String?
+    /// The chat's name, as on every screen: the session title, else the place.
+    var name: String { agent.sessionTitle.isEmpty ? (place ?? title) : agent.sessionTitle }
+    /// Under the name: the place, when the name is the session title.
+    var subtitle: String? { agent.sessionTitle.isEmpty ? nil : place }
     /// The tool call the blocked agent is asking about, if it is in the transcript.
     /// Only a call the approval target names as the main agent's. With no target, the main agent's single open
     /// call counts only when no unfinished subagent could be the one asking.
@@ -255,6 +266,10 @@ final class ChatModel {
         return subagents.agents.contains { $0.phase != .done } ? nil : transcript.pendingToolUse?.id
     }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
+
+    #if DEBUG
+    func previewDialogCommand(_ command: String) { dialogCommand = command }
+    #endif
 
     var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
 
@@ -546,7 +561,7 @@ final class ChatModel {
                 error = now == nil ? "Couldn't check the Mac." : "Claude's status changed."
                 return
             }
-            do { try await composer.keys(terminalID, [key.hcName]) } catch {
+            do { _ = try await composer.keys(terminalID, [key.hcName]) } catch {
                 if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(key.spokenName)." }
                 return
             }
@@ -956,7 +971,10 @@ final class ChatModel {
                 pending[i].paths = paths
                 pending[i].sent = sent
             }
-            if text.hasPrefix("/") { lastSlashSendAt = .now }
+            if text.hasPrefix("/") {
+                lastSlashSendAt = .now
+                if let c = DialogTitle.command(sent: text), c != dialogCommand { dialogCommand = c }
+            }
             let started = try await deps.send(terminalID, sent)
             error = nil
             // Still in a turn (working, or blocked mid-turn) when it returned: Claude Code queued it.
@@ -1015,7 +1033,9 @@ final class ChatModel {
 
     /// One key from the key row, bound to the status the phone shows, like the queue keys:
     /// never while blocked (by the store or a fresh `terminal.get`), and only while `terminal.get` still says
-    /// what the store says (state and `status_ms`; unknown refuses). A plain Enter or digit picks an option in a
+    /// what the store says (state and `status_ms`; unknown refuses). Enter, digits and arrows only while idle or
+    /// done (`LiveStatus.allows`): hc presses after ~3 s of quiet, and a prompt that opens meanwhile would take
+    /// them (Enter approves). esc, ^C, tab and ⇧tab go while working. A plain Enter or digit picks an option in a
     /// picker, so with a dialog open (known, or seen by a fresh read) the dialog sheet opens instead; a failed or
     /// impossible read refuses. After a press the Mac's input may hold text (Up recalls history, Tab takes the
     /// suggestion): the next send reads it first.
@@ -1029,17 +1049,19 @@ final class ChatModel {
         guard !isBlocked else { return }
         let shown = LiveStatus(stored: terminal)
         guard shown.isKnown else { error = "Couldn't check the Mac."; return }
+        if combo.answersPrompt, !shown.isSettled { error = "Claude is working."; return }
         if combo.selects {
             if dialog != nil { dialogShown += 1; return }
             guard let read = await readDialogScreen() else { error = "Couldn't check the Mac."; return }
             if read.open { dialogShown += 1; return }
         }
         do {
-            guard try await mayPress(since: shown, c) else { error = "Claude's status changed."; return }
+            guard try await mayPress(since: shown, c, combo: combo) else { error = "Claude's status changed."; return }
             // Before the call: it may land and still throw, and a later send must read the Mac's input first.
             macInputSuspect = true
             ghostSinceFlag = nil
-            try await c.keys(terminalID, [combo.hcName])
+            // hc pressed into a prompt that opened after the check: say so, the approval bar follows.
+            if try await c.keys(terminalID, [combo.hcName]).isBlocked { error = "Claude needs your approval." }
         } catch is CancellationError {
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't press that key."
@@ -1123,12 +1145,14 @@ final class ChatModel {
 
     /// The one status check before any key: not blocked by the store (before and after the call) or a fresh
     /// `terminal.get`, and that call still says `shown` (state and `status_ms`, both known).
-    private func mayPress(since shown: LiveStatus, _ c: ComposerDeps) async throws -> Bool {
+    /// With `combo`, also `LiveStatus.allows`: a key that could answer a prompt only while idle or done.
+    private func mayPress(since shown: LiveStatus, _ c: ComposerDeps, combo: KeyCombo? = nil) async throws -> Bool {
         syncAgent()
         guard !isBlocked else { return false }
         let now = try await c.status(terminalID)
         syncAgent()
-        return !isBlocked && now.canPress(since: shown)
+        guard !isBlocked else { return false }
+        return combo.map { now.allows($0, since: shown) } ?? now.canPress(since: shown)
     }
 
     /// A queue action failed after Up: what it pulled may be in the Mac's input, or still queued. The bubbles stay
@@ -1175,7 +1199,7 @@ final class ChatModel {
         if QueueEdit.queuedOnMacToo(screen: before.screen, phoneQueued: entries.count) { error = "Queued on the Mac too."; return .handled }
         guard try await mayPress(after: before, c) else { error = "Claude's status changed."; return .handled }
         upSent = true                                           // before the call: it may land and still throw
-        try await c.keys(terminalID, ["up"])
+        _ = try await c.keys(terminalID, ["up"])
         // hc presses after ~3 s of quiet: read until the input fills.
         var after: QueueRead?
         for _ in 0..<QueueEdit.maxReads {
@@ -1315,7 +1339,7 @@ final class ChatModel {
             if input.isEmpty { return true }
             if round == 0, input != shown { return false }        // changed under us: not ours to clear
             guard try await mayPress(after: r, c) else { return false }
-            try await c.keys(terminalID, QueueEdit.clearKeys(for: input))
+            _ = try await c.keys(terminalID, QueueEdit.clearKeys(for: input))
             var next: QueueRead?
             for _ in 0..<QueueEdit.maxReads {
                 try await c.pause(QueueEdit.readInterval)
@@ -1440,6 +1464,16 @@ final class ChatModel {
     func markSeen() async {
         guard !isWorking, let t = terminal, TerminalCalls.markSeen(t) != nil else { return }
         try? await deps.markSeen(t)
+    }
+
+    /// A view's `run` is active.
+    var isOnScreen: Bool { activeRuns > 0 }
+
+    /// Dropping this model would lose something: it is on screen, or holds a draft, attachments, sends not yet
+    /// seen in the transcript, or work in flight. The transcript cache restores only the conversation.
+    var mustKeep: Bool {
+        isOnScreen || !draft.isEmpty || !attachments.isEmpty || !pending.isEmpty || isSending || isPressingKey
+            || isPressingDialogKey || isQueueActionBusy || isRetrying || isRunningPromptCard
     }
 
     /// While on screen: refresh when the terminal's turn, status or process changes; poll every 1.5 s while working.

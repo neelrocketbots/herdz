@@ -10,7 +10,7 @@ public struct ConnectionNotice: Equatable, Sendable {
         self.title = title; self.detail = detail; self.offersRetry = offersRetry
     }
 
-    /// What VoiceOver reads: the title, then why ("Offline. Reconnecting… Can't reach Mac. Is Tailscale on?").
+    /// What VoiceOver reads: the title, then why ("Reconnecting… Can't reach Mac. Is Tailscale on?").
     public var spoken: String {
         guard let detail else { return title }
         let ended = title.last.map { ".…!?".contains($0) } ?? true
@@ -27,7 +27,7 @@ public struct ConnectionNotice: Equatable, Sendable {
         case .connecting, .none:
             return includeConnecting ? ConnectionNotice(title: "Connecting…", detail: nil, offersRetry: false) : nil
         case .reconnecting(_, let lastError):
-            return ConnectionNotice(title: "Offline. Reconnecting…", detail: lastError?.message, offersRetry: true)
+            return ConnectionNotice(title: "Reconnecting…", detail: lastError?.message, offersRetry: true)
         case .failed(let error):
             return includeFailure ? ConnectionNotice(title: "Not connected", detail: error.message, offersRetry: false) : nil
         }

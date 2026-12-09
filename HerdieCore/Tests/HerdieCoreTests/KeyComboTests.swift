@@ -122,3 +122,50 @@ import Testing
     #expect(LiveStatus(stored: t) == LiveStatus(state: "idle", statusMs: 7))
     #expect(!LiveStatus(stored: nil).isKnown)
 }
+
+@Test func enterDigitsAndArrowsCanAnswerAPrompt() {
+    for key in [TerminalKey.enter, .one, .two, .three, .up, .down, .left, .right] {
+        #expect(KeyCombo(key).answersPrompt, "\(key)")
+        #expect(KeyCombo(key, ctrl: true).answersPrompt, "ctrl+\(key)")
+    }
+    #expect(KeyCombo(typed: "2", ctrl: false, alt: true)?.answersPrompt == true)
+    #expect(KeyCombo(typed: "m", ctrl: true, alt: false)?.answersPrompt == true)     // ctrl+m is CR
+    // Interrupts and mode keys stay usable while Claude works.
+    for key in [TerminalKey.esc, .ctrlC, .tab, .shiftTab, .ctrlR, .backspace] {
+        #expect(!KeyCombo(key).answersPrompt, "\(key)")
+    }
+}
+
+@Test func promptAnsweringKeysGoOnlyWhileIdleOrDone() {
+    let idle = LiveStatus(state: "idle", statusMs: 5)
+    let done = LiveStatus(state: "done", statusMs: 5)
+    let working = LiveStatus(state: "working", statusMs: 5)
+    #expect(idle.isSettled && done.isSettled && !working.isSettled)
+    #expect(!LiveStatus(state: "blocked", statusMs: 5).isSettled && !LiveStatus(state: nil, statusMs: 5).isSettled)
+    #expect(idle.allows(KeyCombo(.enter), since: idle))
+    #expect(done.allows(KeyCombo(.two), since: done))
+    #expect(!working.allows(KeyCombo(.enter), since: working))
+    #expect(!working.allows(KeyCombo(.up), since: working))
+    #expect(!working.allows(KeyCombo(.one), since: working))
+    // esc, ^C, tab and ⇧tab still go while working: interrupting is the point.
+    for key in [TerminalKey.esc, .ctrlC, .tab, .shiftTab] { #expect(working.allows(KeyCombo(key), since: working)) }
+    // Still bound to the read: a changed status refuses any key.
+    #expect(!idle.allows(KeyCombo(.esc), since: LiveStatus(state: "idle", statusMs: 4)))
+}
+
+@Test func rawTerminalKeysFollowWhatTheScreenShows() {
+    let blocked = LiveStatus(state: "blocked", statusMs: 9)
+    let enter = KeyCombo(.enter)
+    // Not an agent: no prompt to answer.
+    #expect(LiveStatus(state: nil, statusMs: nil).allowsOnScreen(enter, seen: nil))
+    #expect(LiveStatus(state: "idle", statusMs: 3).allowsOnScreen(enter, seen: nil))
+    // Working: a prompt may open before hc presses.
+    #expect(!LiveStatus(state: "working", statusMs: 3).allowsOnScreen(enter, seen: nil))
+    #expect(LiveStatus(state: "working", statusMs: 3).allowsOnScreen(KeyCombo(.esc), seen: nil))
+    // Blocked: only once a screen read after this prompt appeared is on display.
+    #expect(blocked.allowsOnScreen(enter, seen: blocked))
+    #expect(!blocked.allowsOnScreen(enter, seen: LiveStatus(state: "working", statusMs: 3)))
+    #expect(!blocked.allowsOnScreen(enter, seen: LiveStatus(state: "blocked", statusMs: 8)))
+    #expect(!blocked.allowsOnScreen(enter, seen: nil))
+    #expect(blocked.allowsOnScreen(KeyCombo(.esc), seen: nil))
+}

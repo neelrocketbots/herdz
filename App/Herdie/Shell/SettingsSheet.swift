@@ -30,30 +30,30 @@ struct SettingsSheet: View {
                         NavigationLink { MacDetailView(macID: mac.id) } label: {
                             MachineRow(mac: mac,
                                        status: MachineStatus.of(macID: mac.id, currentID: model.configs.currentID, state: model.connectionState),
-                                       isCurrent: mac.id == model.configs.currentID)
+                                       isCurrent: mac.id == model.configs.currentID,
+                                       others: model.configs.macs,
+                                       hcVersion: model.hcVersion)
                         }
                     }
-                    Button { addingMac = true } label: { Label("Add Mac", systemImage: "plus") }
+                    Button { addingMac = true } label: { row("Add Mac", "plus") }
                 }
                 Section("Look") {
-                    Picker(selection: $prefs.appearance) {
-                        ForEach(Appearance.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                    } label: {
-                        Label("Appearance", systemImage: "circle.lefthalf.filled")
+                    // One icon: the row's own. The value is the choice's word.
+                    NavigationLink { AppearancePicker() } label: {
+                        LabeledContent { Text(prefs.appearance.title) } label: { row("Appearance", "circle.lefthalf.filled") }
                     }
-                    .pickerStyle(.navigationLink)
                     NavigationLink { ThemePicker() } label: {
-                        LabeledContent { Text(prefs.terminalTheme.name) } label: { Label("Terminal theme", systemImage: "apple.terminal") }
+                        LabeledContent { Text(prefs.terminalTheme.name) } label: { row("Terminal theme", "apple.terminal") }
                     }
                     NavigationLink { FontPicker() } label: {
                         LabeledContent {
                             Text("\(prefs.terminalFont.isEmpty ? "System" : prefs.terminalFont) \(Int(prefs.terminalFontSize))")
-                        } label: { Label("Font", systemImage: "textformat") }
+                        } label: { row("Font", "textformat") }
                     }
                 }
                 Section("Input") {
                     NavigationLink { KeyBarEditor() } label: {
-                        LabeledContent { Text("\(prefs.keyBar.count)") } label: { Label("Key bar", systemImage: "keyboard") }
+                        LabeledContent { Text("\(prefs.keyBar.count)") } label: { row("Key bar", "keyboard") }
                     }
                     .accessibilityValue("\(prefs.keyBar.count) keys")
                 }
@@ -63,12 +63,7 @@ struct SettingsSheet: View {
                     toggle("Thinking", "brain", $prefs.showThinking)
                 }
                 Section("More") {
-                    NavigationLink { PhoneKeyView() } label: { Label("This iPhone", systemImage: "key") }
-                    LabeledContent {
-                        Text("Soon")
-                    } label: {
-                        Label("Notifications", systemImage: "bell")
-                    }
+                    NavigationLink { PhoneKeyView() } label: { row("This iPhone", "key") }
                 }
                 Section("About") {
                     LabeledContent("Herdie", value: SettingsInfo.appVersion(Bundle.main.infoDictionary))
@@ -78,8 +73,9 @@ struct SettingsSheet: View {
             .navigationTitle("Settings")
             .sheet(isPresented: $addingMac) { AddMacSheet() }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Done")
+                // Leading, like every other sheet's close.
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
         }
@@ -87,12 +83,14 @@ struct SettingsSheet: View {
 }
 
 extension SettingsSheet {
-    /// At accessibility sizes the icon goes, so the label wraps at word boundaries.
+    /// At accessibility sizes the icon goes, so the label wraps at word boundaries instead of mid-word.
+    @ViewBuilder func row(_ title: LocalizedStringKey, _ icon: String) -> some View {
+        if typeSize.isAccessibilitySize { Text(title) } else { Label(title, systemImage: icon) }
+    }
+
     func toggle(_ title: LocalizedStringKey, _ icon: String, _ isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            if typeSize.isAccessibilitySize { Text(title) } else { Label(title, systemImage: icon) }
-        }
-        .accessibilityLabel(Text(title))
+        Toggle(isOn: isOn) { row(title, icon) }
+            .accessibilityLabel(Text(title))
     }
 }
 
