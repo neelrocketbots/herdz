@@ -969,6 +969,19 @@ private func blockedJSON(statusMs: Int, msg: String = "approve Bash: ls") -> Str
     #expect(!model.takeReviewRequest())
 }
 
+/// Review tapped for a prompt already answered on the Mac: the request goes with it, so the next prompt doesn't open
+/// the sheet as if Review had been tapped for it (Settings › Open Approve off, or while typing).
+@MainActor @Test func aReviewForAnAnsweredPromptDoesNotCarryOver() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: t1JSON)])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    model.requestReview()
+    #expect(!model.takeReviewRequest())                     // the chat came up: nothing to review
+    store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 2_000))])
+    model.syncAgent()
+    #expect(!model.takeReviewRequest())                     // a later prompt: not reviewed by that tap
+}
+
 @MainActor @Test func approveSheetNeverAutoPresentsOffline() async throws {
     let store = HerdrStore()
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])

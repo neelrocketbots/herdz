@@ -680,11 +680,11 @@ final class ChatModel {
     /// The Inbox's Review asked for the approve sheet; the chat opens it once, whatever Settings › Open Approve says.
     @ObservationIgnored private var reviewRequested = false
     func requestReview() { reviewRequested = true }
-    /// True once after `requestReview()`, while blocked.
+    /// True once after `requestReview()`, while blocked. Taken either way: a prompt answered on the Mac before the
+    /// chat came up takes its Review with it, so a later prompt isn't opened as if Review had been tapped for it.
     func takeReviewRequest() -> Bool {
-        guard reviewRequested, isBlocked else { return false }
-        reviewRequested = false
-        return true
+        defer { reviewRequested = false }
+        return reviewRequested && isBlocked
     }
 
     /// The prompt (`blockedPrompt`) the approve sheet last showed, by itself or by hand.

@@ -304,7 +304,8 @@ struct ChatView: View {
         .onDisappear { handoff?.cancel(); handoff = nil }
         .onAppear {
             app.banners.appeared(model.terminalID)
-            if model.isBlocked, model.takeReviewRequest() { showApprove = true }
+            // Taken even when not blocked: a Review for a prompt answered meanwhile goes with it.
+            if model.takeReviewRequest() { showApprove = true }
             if let p = reopenApproveFor, model.isBlocked, model.blockedPrompt == p, online, !otherSheetOpen { showApprove = true }
             reopenApproveFor = nil
         }
