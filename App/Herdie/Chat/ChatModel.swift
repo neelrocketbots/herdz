@@ -454,7 +454,7 @@ final class ChatModel {
 
     // MARK: Prompt suggestion
 
-    /// Reads the Mac's input box at `PromptSuggestion.reads` (three reads, then nothing) and keeps what looks like
+    /// Reads the Mac's input box at `PromptSuggestion.reads` (until one is found, then nothing) and keeps what looks like
     /// Claude Code's suggestion. Skips when something else is going on or in the composer.
     func lookForSuggestion() async {
         guard let c = deps.composer, deps.screen != nil, draft.isEmpty, attachments.isEmpty, dialog == nil,
@@ -468,6 +468,7 @@ final class ChatModel {
             // The Mac's input shows empty: whatever a key or queue action may have left there is gone.
             if input == "", macInputSuspect { clearMacInputFlag() }
             inputs.append(input)
+            if PromptSuggestion.pick(inputs) != nil { break }
         }
         guard !Task.isCancelled, !isWorking, !isBlocked, draft.isEmpty, attachments.isEmpty, dialog == nil,
               !pending.contains(where: \.queued) else { return }
