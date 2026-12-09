@@ -211,6 +211,10 @@ private let dir = "/c/projects/-r/s1/subagents"
     #expect(state([.assistantText(uuid: "1", text: "\n  \nFirst line\nsecond")]).lastLine == "First line")
     #expect(state([.assistantText(uuid: "1", text: "said"), bash]).lastLine == "Bash · ls")
     #expect(state([bash, .assistantText(uuid: "2", text: "done")]).lastLine == "done")
+    // Claude Code's internal report hand-back is not activity: the line before it shows.
+    let handback = TranscriptRecord.toolUse(id: "h", name: "SubagentHandback", input: .object([:]))
+    #expect(state([.assistantText(uuid: "1", text: "Counted 12 files"), handback]).lastLine == "Counted 12 files")
+    #expect(state([handback]).lastLine == nil)
 }
 
 @Test func noticeWithTaskIDRoundTrips() throws {
