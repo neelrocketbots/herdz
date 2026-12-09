@@ -62,6 +62,7 @@ struct SettingsSheet: View {
                     toggle("Open Approve", "hand.raised", $prefs.autoOpenApprove)
                     toggle("Thinking", "brain", $prefs.showThinking)
                     toggle("Tool calls", "wrench.and.screwdriver", $prefs.showTools)
+                    toggle("Send after dictation", "paperplane", $prefs.sendAfterDictation)
                 }
                 Section("More") {
                     NavigationLink { PhoneKeyView() } label: { row("This iPhone", "key") }

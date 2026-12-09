@@ -5,7 +5,7 @@ import UIKit
 
 /// How a touch on the mic turns into dictation. Hold to talk and let go to keep the text; while holding, slide
 /// left to cancel or up to lock (hands free; a tap then ends it). A quick tap starts it the same way as a lock, so
-/// one tap starts and the next tap ends (also what VoiceOver's double-tap does). Nothing here sends.
+/// one tap starts and the next tap ends (also what VoiceOver's double-tap does). Nothing here sends (see `DictationSend`).
 struct DictationGesture: Equatable {
     enum Phase: Equatable {
         case idle
@@ -76,6 +76,16 @@ struct DictationGesture: Equatable {
         case .idle: phase = .locked; return .start
         case .holding, .locked: phase = .idle; return .stop
         }
+    }
+}
+
+/// Settings › Chat › Send after dictation: a dictation that ended with `.stop` (let go, or the tap that ends a locked
+/// one) sends the draft through the usual send. Never a cancel, nothing heard, offline, or while a prompt blocks
+/// (the text stays in the draft); while Claude works the send queues like any other.
+enum DictationSend {
+    static func shouldSend(enabled: Bool, effect: DictationGesture.Effect, spoken: String, isOnline: Bool, isBlocked: Bool) -> Bool {
+        guard enabled, effect == .stop, isOnline, !isBlocked else { return false }
+        return !spoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 

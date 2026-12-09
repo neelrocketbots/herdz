@@ -143,7 +143,7 @@ struct Composer<Notices: View, Approve: View>: View {
     }
     #endif
 
-    /// What the mic's gesture asks for. Dictation only ever writes the draft; nothing here sends.
+    /// What the mic's gesture asks for. Dictation writes the draft; with Send after dictation on, a stop then sends it.
     private func handle(_ effect: DictationGesture.Effect) {
         switch effect {
         case .none: break
@@ -174,6 +174,11 @@ struct Composer<Notices: View, Approve: View>: View {
                 guard after != before else { return }
                 model.draft = after
                 undo = DictationUndo(before: before, after: after, duration: Date.now.timeIntervalSince(started))
+                // Checked after the last words: the link or a prompt may have changed while it listened.
+                if DictationSend.shouldSend(enabled: prefs.sendAfterDictation, effect: effect, spoken: spoken,
+                                            isOnline: isOnline, isBlocked: model.isBlocked) {
+                    await model.send()
+                }
             }
         }
     }
@@ -223,7 +228,8 @@ struct Composer<Notices: View, Approve: View>: View {
     private var placeholder: String {
         if model.isBlocked { return "Waiting for approval" }
         if let suggestion = model.visibleSuggestion { return suggestion }
-        return dictation.problem == nil ? "Reply to Claude or hold to talk" : "Reply to Claude"
+        guard dictation.problem == nil else { return "Reply to Claude" }
+        return prefs.sendAfterDictation ? "Reply or hold to talk and send" : "Reply to Claude or hold to talk"
     }
 
     private var field: some View {
@@ -519,6 +525,7 @@ struct TrailingButton: View {
 /// The gesture's effects run in `Composer.handle`.
 struct MicButton: View {
     @Bindable var model: ChatModel
+    @Environment(Preferences.self) private var prefs
     @Bindable var dictation: Dictation
     @Binding var gesture: DictationGesture
     let handle: (DictationGesture.Effect) -> Void
@@ -530,7 +537,8 @@ struct MicButton: View {
         let off = model.isBlocked || dictation.problem != nil
         ZStack {
             Circle().fill(phase == .idle ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Color.accentFill))
-            Image(systemName: phase == .locked ? "stop.fill" : off ? "mic.slash" : "mic")
+            // Locked, the next tap ends it: with Send after dictation, that tap sends.
+            Image(systemName: phase == .locked ? (prefs.sendAfterDictation ? "arrow.up" : "stop.fill") : off ? "mic.slash" : "mic")
                 .font(.title3.weight(.medium)).dynamicTypeSize(...ComposerStyle.iconSizeCap)
                 .foregroundStyle(phase == .idle ? (off ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary)) : AnyShapeStyle(.white))
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
@@ -575,8 +583,10 @@ struct MicButton: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(phase == .idle ? "Dictate" : "Stop dictating")
-        .accessibilityHint(phase == .idle ? (off ? "Unavailable" : "Hold to talk, or double-tap to start and again to stop") : "")
+        .accessibilityLabel(phase == .idle ? "Dictate" : prefs.sendAfterDictation ? "Stop dictating and send" : "Stop dictating")
+        .accessibilityHint(phase == .idle ? (off ? "Unavailable"
+            : prefs.sendAfterDictation ? "Hold to talk and let go to send, or double-tap to start and again to send"
+            : "Hold to talk, or double-tap to start and again to stop") : "")
         .accessibilityAction { guard !off || phase != .idle else { return }; handle(gesture.toggle()) }
         .accessibilityAction(named: "Cancel dictation") { handle(gesture.cancel()) }
     }

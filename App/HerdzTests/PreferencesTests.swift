@@ -18,6 +18,7 @@ import UIKit
     #expect(p.keyBar == KeyBarLayout.standard)
     #expect(p.haptics && p.autoOpenApprove && p.showThinking && p.showTools)
     #expect(!p.chatKeyRowShown)
+    #expect(!p.sendAfterDictation)
 }
 
 @MainActor @Test func preferencesPersist() throws {
@@ -33,6 +34,7 @@ import UIKit
     p.showThinking = false
     p.showTools = false
     p.chatKeyRowShown = true
+    p.sendAfterDictation = true
     let q = Preferences(defaults: d)
     #expect(q.appearance == .light)
     #expect(q.terminalTheme == .dracula)
@@ -41,6 +43,7 @@ import UIKit
     #expect(q.keyBar == [.key(.esc), .ctrl])
     #expect(!q.haptics && !q.autoOpenApprove && !q.showThinking && !q.showTools)
     #expect(q.chatKeyRowShown)
+    #expect(q.sendAfterDictation)
 }
 
 @MainActor @Test func fontSizeIsClamped() throws {

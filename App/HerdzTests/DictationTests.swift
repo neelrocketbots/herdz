@@ -94,3 +94,39 @@ import Foundation
         #expect(abs(Dictation.normalized(rms: 0.0562341) - 0.5) < 0.01)   // -25 dB
     }
 }
+
+@Suite struct DictationSendTests {
+    @Test func aStopSendsWhenTheSettingIsOn() {
+        #expect(DictationSend.shouldSend(enabled: true, effect: .stop, spoken: "run the tests", isOnline: true, isBlocked: false))
+        // Off (the default): the text only goes into the draft.
+        #expect(!DictationSend.shouldSend(enabled: false, effect: .stop, spoken: "run the tests", isOnline: true, isBlocked: false))
+    }
+
+    @Test func aLockedDictationEndedByTapSends() {
+        var g = DictationGesture()
+        _ = g.touchDown()
+        _ = g.drag(dx: 0, dy: -DictationGesture.lockDistance)
+        _ = g.touchUp(heldFor: 1)
+        _ = g.touchDown()
+        let effect = g.touchUp(heldFor: 0.1)
+        #expect(DictationSend.shouldSend(enabled: true, effect: effect, spoken: "yes", isOnline: true, isBlocked: false))
+    }
+
+    @Test func cancelNeverSends() {
+        var g = DictationGesture()
+        _ = g.touchDown()
+        let effect = g.drag(dx: -DictationGesture.cancelDistance, dy: 0)
+        #expect(effect == .cancel)
+        #expect(!DictationSend.shouldSend(enabled: true, effect: effect, spoken: "never mind", isOnline: true, isBlocked: false))
+        // A release after the slide is no stop either.
+        #expect(!DictationSend.shouldSend(enabled: true, effect: g.touchUp(heldFor: 2), spoken: "never mind", isOnline: true, isBlocked: false))
+        // Nor the Cancel button while locked.
+        #expect(!DictationSend.shouldSend(enabled: true, effect: .cancel, spoken: "never mind", isOnline: true, isBlocked: false))
+    }
+
+    @Test func blockedOfflineOrSilentKeepsTheDraft() {
+        #expect(!DictationSend.shouldSend(enabled: true, effect: .stop, spoken: "yes", isOnline: false, isBlocked: false))
+        #expect(!DictationSend.shouldSend(enabled: true, effect: .stop, spoken: "yes", isOnline: true, isBlocked: true))
+        #expect(!DictationSend.shouldSend(enabled: true, effect: .stop, spoken: "  \n", isOnline: true, isBlocked: false))
+    }
+}

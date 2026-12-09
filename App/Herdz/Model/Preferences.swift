@@ -44,6 +44,7 @@ final class Preferences {
         static let showThinking = "herdz.showThinking"
         static let showTools = "herdz.showTools"
         static let chatKeyRow = "herdz.chatKeyRow"
+        static let sendAfterDictation = "herdz.sendAfterDictation"
     }
 
     static let fontSizes: ClosedRange<Double> = 9...20
@@ -72,6 +73,8 @@ final class Preferences {
     var showTools: Bool { didSet { defaults.set(showTools, forKey: Key.showTools) } }
     /// The chat's key row; hidden until the keyboard button shows it.
     var chatKeyRowShown: Bool { didSet { defaults.set(chatKeyRowShown, forKey: Key.chatKeyRow) } }
+    /// On: letting go of the mic (or ending a locked dictation) sends the draft, as Send would (`DictationSend`).
+    var sendAfterDictation: Bool { didSet { defaults.set(sendAfterDictation, forKey: Key.sendAfterDictation) } }
 
     var terminalTheme: TerminalTheme { TerminalTheme.named(terminalThemeID) }
 
@@ -89,5 +92,6 @@ final class Preferences {
         showThinking = flag(Key.showThinking, true)
         showTools = flag(Key.showTools, true)
         chatKeyRowShown = flag(Key.chatKeyRow, false)
+        sendAfterDictation = flag(Key.sendAfterDictation, false)
     }
 }
