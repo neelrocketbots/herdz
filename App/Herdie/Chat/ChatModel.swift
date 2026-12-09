@@ -445,7 +445,10 @@ final class ChatModel {
             do { try await c.pause(delay) } catch { return }
             if Task.isCancelled || isWorking || isBlocked || !draft.isEmpty { return }
             guard let text = await readScreen() else { inputs.append(nil); continue }
-            inputs.append(ClaudeScreen.parse(text).input)
+            let input = ClaudeScreen.parse(text).input
+            // The Mac's input shows empty: whatever a key or queue action may have left there is gone.
+            if input == "", macInputSuspect { clearMacInputFlag() }
+            inputs.append(input)
         }
         guard !Task.isCancelled, !isWorking, !isBlocked, draft.isEmpty, attachments.isEmpty, dialog == nil,
               !pending.contains(where: \.queued) else { return }
@@ -1031,8 +1034,11 @@ final class ChatModel {
         do {
             guard try await mayPress(since: shown, c, combo: combo) else { error = "Claude's status changed."; return }
             // Before the call: it may land and still throw, and a later send must read the Mac's input first.
-            macInputSuspect = true
-            ghostSinceFlag = nil
+            // Only a key that can put text there (not esc, ^C, a cursor move): the warning would never clear.
+            if combo.mayLeaveInputText {
+                macInputSuspect = true
+                ghostSinceFlag = nil
+            }
             // hc pressed into a prompt that opened after the check: say so, the approval bar follows.
             if try await c.keys(terminalID, [combo.hcName]).isBlocked { error = "Claude needs your approval." }
         } catch is CancellationError {

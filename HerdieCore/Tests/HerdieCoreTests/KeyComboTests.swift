@@ -169,3 +169,17 @@ import Testing
     #expect(!blocked.allowsOnScreen(enter, seen: nil))
     #expect(blocked.allowsOnScreen(KeyCombo(.esc), seen: nil))
 }
+
+@Test func onlyKeysThatCanPutTextInTheInputFlagIt() {
+    // Interrupts, cursor moves, mode switches, clears and view toggles leave no text behind.
+    for key: TerminalKey in [.esc, .ctrlC, .left, .right, .shiftTab, .home, .end, .ctrlL, .ctrlO, .ctrlT, .ctrlU, .backspace, .enter] {
+        #expect(!KeyCombo(key).mayLeaveInputText, "\(key)")
+    }
+    #expect(!KeyCombo(.left, alt: true).mayLeaveInputText)
+    // History, the suggestion, search, digits and letters can.
+    for key: TerminalKey in [.up, .down, .tab, .ctrlR, .one] {
+        #expect(KeyCombo(key).mayLeaveInputText, "\(key)")
+    }
+    #expect(KeyCombo(typed: "y", ctrl: true, alt: false)!.mayLeaveInputText)
+    #expect(KeyCombo(.esc, ctrl: true).mayLeaveInputText)       // not a known combination: assume it can
+}
