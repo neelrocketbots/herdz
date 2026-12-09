@@ -92,7 +92,7 @@ struct SpaceView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(space.folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                     tabChips(space)
-                    if let notice { Text(notice).font(.footnote).foregroundStyle(.orange) }
+                    if let notice { Text(notice).font(.footnote).foregroundStyle(Color.needsYou) }
                     if let i = currentIndex(space) {
                         let tab = space.tabs[i]
                         let panes = tab.terminals(in: model.store.terminals)
@@ -150,7 +150,8 @@ struct SpaceView: View {
                 ForEach(Array(space.tabs.enumerated()), id: \.element.id) { i, tab in
                     let selected = i == currentIndex(space)
                     Button { selectedTab = tab.id } label: {
-                        Text(tab.title(at: i)).font(.subheadline.weight(selected ? .semibold : .regular)).padding(.horizontal, 4)
+                        Text(tab.title(at: i, terminals: model.store.terminals)).font(.subheadline.weight(selected ? .semibold : .regular))
+                            .lineLimit(1).frame(maxWidth: 200).padding(.horizontal, 4)
                     }
                     .buttonStyle(.glass)
                     .tint(selected ? Color.space(space.id) : nil)

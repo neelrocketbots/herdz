@@ -48,20 +48,16 @@ struct PaneCard: View {
     var body: some View {
         NavigationLink(value: Route.pane(terminal)) {
             VStack(alignment: .leading, spacing: 8) {
-                // At accessibility sizes the title wraps and the state goes under it.
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(3)
-                            .padding(.trailing, max(menuSize, 44) - 4)
-                        HStack(spacing: 8) { stateIcon; busyMark }
-                    }
-                } else {
+                // The title, with the state as its subtitle; at accessibility sizes the title wraps.
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        stateIcon
+                        Text(terminal.paneTitle).font(.subheadline.weight(.semibold))
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                         busyMark
-                        Spacer(minLength: max(menuSize, 44) - 4)   // room for the … menu
                     }
+                    .padding(.trailing, max(menuSize, 44) - 4)   // room for the … menu
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    subtitle
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(preview.lines.enumerated()), id: \.offset) { _, line in
@@ -72,7 +68,7 @@ struct PaneCard: View {
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
                 .padding(8)
                 .background(prefs.terminalTheme.backgroundColor, in: .rect(cornerRadius: 10))
-                if let notice { Text(notice).font(.footnote).foregroundStyle(.orange) }
+                if let notice { Text(notice).font(.footnote).foregroundStyle(Color.needsYou) }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,32 +95,52 @@ struct PaneCard: View {
         let agent: Bool
     }
 
-    /// SF Symbol, VoiceOver word and short text (an exit code) for the pane's state.
-    private var state: (symbol: String, word: String, tint: Color, text: String?)? {
+    /// The pane's state (`StateSymbol`), with what a shell adds: the exit code it ended with, or Running.
+    private enum PaneState: Equatable {
+        case agent(StateSymbol)
+        case exited(String?, failed: Bool)
+        case running
+
+        var word: String {
+            switch self {
+            case .agent(let s): s.spoken
+            case .exited(let text, _): text.map { "Exited, \($0)" } ?? "Exited"
+            case .running: "Running"
+            }
+        }
+    }
+
+    private var state: PaneState? {
         let activity = terminal.shellActivity
         if !terminal.isLive {
             let failed = activity != .exited(code: 0, signal: nil) && activity.endText != nil
-            return ("power", activity.endText.map { "Exited, \($0)" } ?? "Exited", failed ? .red : .secondary, activity.endText)
+            return .exited(activity.endText, failed: failed)
         }
-        switch terminal.status?.phase {
-        case .blocked: return ("hand.raised.fill", "Needs you", .orange, nil)
-        case .working: return ("sparkles", "Working", .secondary, nil)
-        case .done: return ("checkmark.circle", "Done", .secondary, nil)
-        default: break
-        }
-        if !terminal.isClaudeAgent, case .running = activity { return ("play.fill", "Running", .green, nil) }
+        if let s = StateSymbol(terminal) { return .agent(s) }
+        if !terminal.isClaudeAgent, case .running = activity { return .running }
         return nil
     }
 
-    @ViewBuilder private var stateIcon: some View {
+    @ViewBuilder private var subtitle: some View {
         if let state {
-            HStack(spacing: 3) {
-                Image(systemName: state.symbol)
-                if let text = state.text { Text(text).monospacedDigit() }
+            HStack(spacing: 4) {
+                switch state {
+                case .agent(let s):
+                    StateIcon(state: s)
+                    Text(s.spoken).foregroundStyle(s == .needsYou ? Color.needsYou : .secondary)
+                case .exited(let text, let failed):
+                    Group {
+                        Image(systemName: StateSymbol.exited.symbol)
+                        Text(text ?? StateSymbol.exited.spoken).monospacedDigit()
+                    }
+                    .foregroundStyle(failed ? .red : .secondary)
+                case .running:
+                    Image(systemName: "play.fill").foregroundStyle(Color.done)
+                    Text("Running").foregroundStyle(.secondary)
+                }
             }
             .font(.caption)
-            .foregroundStyle(state.tint)
-            .fixedSize()
+            .foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(state.word)
         }
