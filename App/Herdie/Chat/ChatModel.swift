@@ -291,6 +291,27 @@ final class ChatModel {
         if windows != contextWindows { contextWindows = windows }
     }
 
+    /// Background commands Claude started, running first (`BackgroundCommands`). Derived again only when the
+    /// transcript changed.
+    var backgroundTasks: [BackgroundCommand] {
+        let key = (transcript.items.count, transcript.items.last?.id)
+        if let cached = backgroundCache, cached.count == key.0, cached.last == key.1 { return cached.tasks }
+        let tasks = BackgroundCommands.derive(transcript.items)
+        backgroundCache = (key.0, key.1, tasks)
+        return tasks
+    }
+    @ObservationIgnored private var backgroundCache: (count: Int, last: String?, tasks: [BackgroundCommand])?
+    /// Tool rows whose command still runs in the background.
+    var backgroundToolIDs: Set<String> { Set(backgroundTasks.filter(\.isRunning).map(\.toolUseID)) }
+
+    /// The last `lines` lines of a background command's output file. Only Claude's own `.output` files.
+    func backgroundOutput(_ task: BackgroundCommand, lines: Int = 200) async throws -> String {
+        guard let path = task.outputPath, path.hasSuffix(".output"), path.contains("/tasks/") else { return "" }
+        let head = try await deps.source.read(path: path, offset: 1, limit: 1)
+        let start = max(1, head.lines - lines + 1)
+        return try await deps.source.read(path: path, offset: start, limit: lines).text
+    }
+
     /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
     var pendingApproval: ApprovalTarget? { approvalTarget(for: isBlocked ? blockedPrompt : nil) }
 

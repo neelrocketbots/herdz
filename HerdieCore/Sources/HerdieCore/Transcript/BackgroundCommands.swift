@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Bash command Claude started with `run_in_background`.
-public struct BackgroundTask: Equatable, Sendable, Identifiable {
+public struct BackgroundCommand: Equatable, Sendable, Identifiable {
     public enum State: Equatable, Sendable {
         case running, done, stopped
         case failed(exitCode: Int?)
@@ -25,10 +25,10 @@ public struct BackgroundTask: Equatable, Sendable, Identifiable {
 }
 
 /// Background commands read from the transcript: started by a Bash result, ended by a task notice or a `TaskStop`.
-public enum BackgroundTasks {
+public enum BackgroundCommands {
     /// Running first, then finished; newest first within each.
-    public static func derive(_ items: [ChatItem]) -> [BackgroundTask] {
-        var tasks: [BackgroundTask] = []
+    public static func derive(_ items: [ChatItem]) -> [BackgroundCommand] {
+        var tasks: [BackgroundCommand] = []
         var index: [String: Int] = [:]
         for item in items {
             switch item {
@@ -38,7 +38,7 @@ public enum BackgroundTasks {
                 let command = call.input["command"]?.stringValue ?? ""
                 let description = call.input["description"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
                 index[taskID] = tasks.count
-                tasks.append(BackgroundTask(id: taskID, toolUseID: call.id, label: description ?? command, command: command,
+                tasks.append(BackgroundCommand(id: taskID, toolUseID: call.id, label: description ?? command, command: command,
                                             outputPath: outputPath(result.text), state: .running))
             case .tool(let call) where call.name == "TaskStop":
                 if let taskID = call.input["task_id"]?.stringValue, let i = index[taskID], tasks[i].isRunning {
@@ -74,7 +74,7 @@ public enum BackgroundTasks {
     }
 
     /// Reads the titles `HarnessTags` gives task notices: "X · failed (exit N)", "X · stopped", else done.
-    static func state(fromNotice title: String) -> BackgroundTask.State {
+    static func state(fromNotice title: String) -> BackgroundCommand.State {
         if let r = title.range(of: " · failed", options: .backwards) {
             let code = title[r.upperBound...].split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) }
             return .failed(exitCode: code)

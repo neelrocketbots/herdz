@@ -84,7 +84,7 @@ public enum ToolState: Equatable, Sendable {
 
     /// A call with no result is running while the agent works, waiting while it is the request the blocked
     /// agent asks about (`awaitingApproval`), and otherwise was interrupted or denied. A call whose command still
-    /// runs in the background (`inBackground`, from `BackgroundTasks.runningToolIDs`) is running despite its result.
+    /// runs in the background (`inBackground`, from `BackgroundCommands.runningToolIDs`) is running despite its result.
     public init(_ call: ToolCall, agentWorking: Bool, awaitingApproval: Bool = false, inBackground: Bool = false) {
         if inBackground, call.result?.isError == false { self = .running }
         else if let result = call.result { self = result.isError ? .failed : .done }

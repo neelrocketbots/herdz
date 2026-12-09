@@ -6,6 +6,8 @@ extension EnvironmentValues {
     @Entry var agentWorking = false
     /// The tool call the blocked agent is asking about; its row waits for you rather than looking interrupted.
     @Entry var awaitingToolID: String? = nil
+    /// Tool calls whose command still runs in the background: shown running, not done.
+    @Entry var backgroundToolIDs: Set<String> = []
 }
 
 /// Which disclosure rows are open, by item id, so a recycled row keeps its state. `set` also tells the list
@@ -124,7 +126,10 @@ struct ToolRow: View {
     @Environment(\.openFile) private var openFile
     @Environment(\.agentWorking) private var agentWorking
     @Environment(\.awaitingToolID) private var awaitingToolID
-    private var state: ToolState { ToolState(call, agentWorking: agentWorking, awaitingApproval: call.id == awaitingToolID) }
+    @Environment(\.backgroundToolIDs) private var backgroundToolIDs
+    private var state: ToolState {
+        ToolState(call, agentWorking: agentWorking, awaitingApproval: call.id == awaitingToolID, inBackground: backgroundToolIDs.contains(call.id))
+    }
     var body: some View {
         // The collapsed row needs no diff; a Write's diff splits the whole file, so build it only when open.
         let s = ToolSummary(call, includeDiff: false)

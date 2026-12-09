@@ -23,10 +23,10 @@ private func transcript(_ records: [TranscriptRecord]) -> Transcript {
         bash("t1", "npm test", description: "Run tests", result: nil), started("t1", "b1"),
         bash("t2", "ls", background: false, result: nil), .toolResult(toolUseID: "t2", text: "a", isError: false),
     ])
-    let tasks = BackgroundTasks.derive(t.items)
-    #expect(tasks == [BackgroundTask(id: "b1", toolUseID: "t1", label: "Run tests", command: "npm test",
+    let tasks = BackgroundCommands.derive(t.items)
+    #expect(tasks == [BackgroundCommand(id: "b1", toolUseID: "t1", label: "Run tests", command: "npm test",
                                      outputPath: "/private/tmp/x/tasks/b1.output", state: .running)])
-    #expect(BackgroundTasks.runningToolIDs(t.items) == ["t1"])
+    #expect(BackgroundCommands.runningToolIDs(t.items) == ["t1"])
 }
 
 @Test func aNoticeOrAStopEndsIt() {
@@ -38,10 +38,10 @@ private func transcript(_ records: [TranscriptRecord]) -> Transcript {
         .notice(uuid: "n2", title: "vite · failed (exit 143)", detail: nil, taskID: "b2"),
         .toolUse(id: "t4", name: "TaskStop", input: .object(["task_id": .string("b3")])),
     ])
-    let tasks = BackgroundTasks.derive(t.items)
+    let tasks = BackgroundCommands.derive(t.items)
     #expect(tasks.map(\.state) == [.stopped, .failed(exitCode: 143), .done])     // newest first
     #expect(tasks.map(\.label) == ["sleep 99", "vite", "npm test"])
-    #expect(BackgroundTasks.runningToolIDs(t.items).isEmpty)
+    #expect(BackgroundCommands.runningToolIDs(t.items).isEmpty)
 }
 
 @Test func runningComeFirst() {
@@ -50,7 +50,7 @@ private func transcript(_ records: [TranscriptRecord]) -> Transcript {
         bash("t2", "b", result: nil), started("t2", "b2"),
         .notice(uuid: "n2", title: "b · done", detail: nil, taskID: "b2"),
     ])
-    #expect(BackgroundTasks.derive(t.items).map(\.id) == ["b1", "b2"])
+    #expect(BackgroundCommands.derive(t.items).map(\.id) == ["b1", "b2"])
 }
 
 @Test func notStartedOrForegroundIsNoTask() {
@@ -58,7 +58,7 @@ private func transcript(_ records: [TranscriptRecord]) -> Transcript {
         bash("t1", "npm test", result: nil),                                          // no result yet
         bash("t2", "x", result: nil), .toolResult(toolUseID: "t2", text: "denied", isError: true),
     ])
-    #expect(BackgroundTasks.derive(t.items).isEmpty)
+    #expect(BackgroundCommands.derive(t.items).isEmpty)
 }
 
 @Test func aBackgroundCommandStillGoingShowsRunningNotDone() {

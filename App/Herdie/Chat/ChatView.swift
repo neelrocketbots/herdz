@@ -20,6 +20,9 @@ struct ChatView: View {
     /// The sheet for a dialog open on the Mac (`/model`, `/config`, …).
     @State private var showDialog = false
     @State private var openSubagentID: String?
+    /// Subagents and background commands; a subagent picked there opens once the sheet is gone.
+    @State private var showActivity = false
+    @State private var subagentAfterActivity: String?
     /// The delayed approve-sheet presentation after a file preview is closed for an approval.
     @State private var handoff: Task<Void, Never>?
     /// The top-most visible row. Tracking it makes the scroll view keep that row in place when
@@ -195,6 +198,11 @@ struct ChatView: View {
             StatusStrip(meter: model.contextMeter, repo: model.repo, openFooter: model.canReadFooter ? { showFooter = true } : nil)
         }
         .sheet(isPresented: $showFooter) { TerminalFooterSheet(model: model) }
+        .sheet(isPresented: $showActivity, onDismiss: {
+            if let id = subagentAfterActivity { subagentAfterActivity = nil; openSubagentID = id }
+        }) {
+            ActivitySheet(model: model) { id in subagentAfterActivity = id; showActivity = false }
+        }
         #if DEBUG
         .onAppear {
             // Screenshot hooks: `-herdiePreviewFooter` opens the footer, `-herdiePreviewSubagentChat` the first subagent.
@@ -210,6 +218,7 @@ struct ChatView: View {
         .environment(\.githubRepo, model.githubRepo)
         .environment(\.agentWorking, model.isWorking)
         .environment(\.awaitingToolID, model.awaitingToolID)
+        .environment(\.backgroundToolIDs, model.backgroundToolIDs)
         .environment(\.pastedImages, model.pastedImages)
         .environment(\.rowExpansion, RowExpansion(open: expandedRows, set: setExpanded))
         .herdieLinks(openFile: OpenFileAction { openFile = $0 })
@@ -268,12 +277,10 @@ struct ChatView: View {
             if online == true, model.isBlocked { blockedChanged(true) }
         }
         .toolbar {
-            if model.subagents.runningCount > 0 {
+            let tasks = model.backgroundTasks
+            if !model.subagents.agents.isEmpty || !tasks.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Label("\(model.subagents.runningCount)", systemImage: "person.2.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.footnote.monospacedDigit())
-                        .accessibilityLabel(SubagentLabels.running(model.subagents.runningCount))
+                    ActivityButton(subagents: model.subagents, tasks: tasks) { showActivity = true }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -345,6 +352,7 @@ struct ChatView: View {
             openFile = nil
             showDialog = false
             showFooter = false
+            showActivity = false
             handoff = Task {
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
@@ -361,7 +369,7 @@ struct ChatView: View {
     private func claimAutoPresent() -> Bool { prefs.autoOpenApprove && model.claimAutoPresent(online: online) }
 
     /// A sheet that would block the approve sheet's presentation.
-    private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter }
+    private var otherSheetOpen: Bool { openFile != nil || showDialog || showFooter || showActivity }
 
     private var typingAllowsPresent: Bool {
         ApprovalPresentation.autoPresents(composerFocused: composerFocused, focusLostAt: focusLostAt)
