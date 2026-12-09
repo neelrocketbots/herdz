@@ -15,7 +15,10 @@ struct OnboardingFlow: View {
             WelcomeView { path.append(.findMac) }
                 .navigationDestination(for: OnboardingStep.self) { step in
                     switch step {
-                    case .findMac: FindMacView(draft: $draft.value) { path.append(.key) }
+                    // The same form as Settings › Add Mac.
+                    case .findMac:
+                        AddMacForm(draft: $draft.value) { path.append(.key) }
+                            .scrollContentBackground(.hidden).background(AppBackground())
                     case .key: KeyView(draft: draft.value) { path.append(.checking) }
                     case .checking: CheckingView(draft: draft.value)
                     }

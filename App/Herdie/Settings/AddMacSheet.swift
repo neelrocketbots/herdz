@@ -56,6 +56,7 @@ struct AddMacSheet: View {
 }
 
 /// "Connect a Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
+/// The one address form: first run and Add Mac.
 struct AddMacForm: View {
     @Binding var draft: MacDraft
     let connect: () -> Void
@@ -123,5 +124,18 @@ struct AddMacForm: View {
             field().accessibilityLabel(label)
         }
         .frame(minHeight: 44)
+    }
+}
+
+/// An address that isn't a Tailscale name or 100.64.0.0/10 IP: the installed key (`from="100.64.0.0/10…"`) refuses it,
+/// so the first connect would fail as a misleading auth error. Warns; doesn't block.
+struct TailscaleOnlyWarning: View {
+    let host: String
+
+    var body: some View {
+        if !host.isEmpty, !TailscaleHost.isTailscale(host) {
+            Label("The key works over Tailscale only (100.x or .ts.net).", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+        }
     }
 }
