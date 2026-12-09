@@ -553,10 +553,19 @@ final class ChatModel {
     /// about 4 s. Esc is pressed again (up to `SendGate.maxEscapes`) while the dialog stays: Config's first Esc
     /// only goes back. A screen that never changed gets no second press: the sheet shows it instead.
     func pressDialogKey(_ key: TerminalKey) async {
+        await pressDialogKey(hcName: key.hcName, spoken: key.spokenName, escape: key == .esc)
+    }
+
+    /// A letter or digit the dialog asks for (`DialogHints`), pressed like any dialog key.
+    func pressDialogKey(named name: String) async {
+        await pressDialogKey(hcName: name, spoken: name, escape: false)
+    }
+
+    private func pressDialogKey(hcName: String, spoken: String, escape: Bool) async {
         guard let composer = deps.composer, !isPressingDialogKey, !isPressingKey, !isRunningPromptCard else { return }
         isPressingDialogKey = true
         defer { isPressingDialogKey = false }
-        let presses = key == .esc ? SendGate.maxEscapes : 1
+        let presses = escape ? SendGate.maxEscapes : 1
         guard var before = await readDialogScreen() else { error = "Couldn't read the screen."; return }
         for _ in 0..<presses {
             guard before.open else { return }
@@ -570,8 +579,8 @@ final class ChatModel {
                 error = now == nil ? "Couldn't check the Mac." : "Claude's status changed."
                 return
             }
-            do { _ = try await composer.keys(terminalID, [key.hcName]) } catch {
-                if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(key.spokenName)." }
+            do { _ = try await composer.keys(terminalID, [hcName]) } catch {
+                if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(spoken)." }
                 return
             }
             var after: DialogRead?
