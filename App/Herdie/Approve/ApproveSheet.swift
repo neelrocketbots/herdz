@@ -91,7 +91,8 @@ struct ApproveSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Label("Later", systemImage: "xmark") }
+                    // Not an xmark: that means Deny on this sheet. This only puts the prompt off.
+                    Button { dismiss() } label: { Label("Later", systemImage: "chevron.down") }
                 }
             }
         }
@@ -164,7 +165,7 @@ struct ApproveSheet: View {
         VStack(spacing: 8) {
             ForEach(prompt.decisions, id: \.self) { d in
                 PromptButton(title: ApprovalPrompt.label(d),
-                             symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "xmark.message" : "xmark"),
+                             symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "xmark.bubble" : "xmark"),
                              role: d == .yes ? .allow : .deny,
                              spoken: withNote ? "\(ApprovalPrompt.label(d)) with note" : nil) {
                     Task { await answer(d, shown: shown, unwritten: prompt.unwritten) }
