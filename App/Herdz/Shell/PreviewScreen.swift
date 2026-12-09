@@ -17,6 +17,7 @@ enum PreviewKind: String, CaseIterable {
 struct PreviewScreen: View {
     let kind: PreviewKind
     @State private var model = PreviewData.model()
+    @State private var terminalScreen: TerminalScreenModel?
 
     var body: some View {
         Group {
@@ -41,7 +42,21 @@ struct PreviewScreen: View {
             case .font: NavigationStack { FontPicker() }
             case .addmac: Color.clear.sheet(isPresented: .constant(true)) { AddMacSheet() }
             case .space: NavigationStack { SpaceView(spaceID: Self.argument(after: "-herdzPreviewSpaceID") ?? "spWeb").routeDestinations() }
-            case .terminal: NavigationStack { TerminalView(model: model.terminalScreenModel(for: "t2")) }
+            case .terminal:
+                // `-herdzPreviewTerminalID t1 -herdzPreviewSend "2 more tests"`: a send into t1's prompt, refused.
+                if let screen = terminalScreen {
+                    NavigationStack { TerminalView(model: screen) }
+                        .task {
+                            guard let line = Self.argument(after: "-herdzPreviewSend") else { return }
+                            try? await Task.sleep(for: .seconds(1.5))
+                            screen.draft = line
+                            await screen.send()
+                        }
+                } else {
+                    Color.clear.onAppear {
+                        terminalScreen = model.terminalScreenModel(for: Self.argument(after: "-herdzPreviewTerminalID") ?? "t2")
+                    }
+                }
             }
         }
         .environment(model)

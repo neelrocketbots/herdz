@@ -170,6 +170,18 @@ import Testing
     #expect(blocked.allowsOnScreen(KeyCombo(.esc), seen: nil))
 }
 
+@Test func rawTerminalLinesNeverGoToAPromptOrAWorkingAgent() {
+    // Not an agent (a shell): a typed line always goes.
+    #expect(LiveStatus(state: nil, statusMs: nil).allowsLineOnScreen)
+    #expect(LiveStatus(state: "idle", statusMs: 3).allowsLineOnScreen)
+    #expect(LiveStatus(state: "done", statusMs: 3).allowsLineOnScreen)
+    // Working: a prompt may open before hc presses Enter.
+    #expect(!LiveStatus(state: "working", statusMs: 3).allowsLineOnScreen)
+    // Blocked: even on a prompt the screen shows, its first character could pick an option and Enter approves.
+    #expect(!LiveStatus(state: "blocked", statusMs: 9).allowsLineOnScreen)
+    #expect(!LiveStatus(state: "blocked", statusMs: nil).allowsLineOnScreen)
+}
+
 @Test func onlyKeysThatCanPutTextInTheInputFlagIt() {
     // Interrupts, cursor moves, mode switches, clears and view toggles leave no text behind.
     for key: TerminalKey in [.esc, .ctrlC, .left, .right, .shiftTab, .home, .end, .ctrlL, .ctrlO, .ctrlT, .ctrlU, .backspace, .enter] {

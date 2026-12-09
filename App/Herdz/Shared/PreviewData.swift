@@ -53,6 +53,9 @@ enum PreviewData {
         let canned = screens
         var deps = TerminalDeps.noop
         deps.screen = { id, _ in canned[id] ?? "" }
+        // The fixture's own statuses, so the Terminal screen's checks see what the store shows.
+        let live = Dictionary(uniqueKeysWithValues: terminals().compactMap { t in t["address"]?.stringValue.map { ($0, LiveStatus(terminal: t)) } })
+        deps.status = { id in live[id] ?? LiveStatus(state: nil, statusMs: nil) }
         m.terminalDepsOverride = deps
         return m
     }

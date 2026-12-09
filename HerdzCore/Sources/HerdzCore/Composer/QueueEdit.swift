@@ -107,6 +107,12 @@ public struct LiveStatus: Equatable, Sendable {
         default: return true
         }
     }
+
+    /// The Terminal screen's rule for a typed line (`terminal.send`: text, then Enter): Enter's rule with no
+    /// screen counting as seen, so never into a prompt, even one on display (the line's first character could pick
+    /// an option, and Enter approves), and not while the agent works (one may open before hc presses).
+    /// No agent status: a shell, so it goes.
+    public var allowsLineOnScreen: Bool { allowsOnScreen(KeyCombo(.enter), seen: nil) }
 }
 
 extension LiveStatus {

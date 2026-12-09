@@ -28,6 +28,11 @@ final class TerminalScreenModel {
     }
 
     var terminal: Terminal? { store.terminal(terminalID) }
+    /// A Claude terminal on a prompt: the screen offers Review (the chat with its approve sheet open).
+    var needsApproval: Bool {
+        guard let terminal, terminal.isClaudeAgent else { return false }
+        return terminal.status?.phase == .blocked
+    }
     var canSend: Bool { !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// A newer refresh, or cancellation, makes this one's result moot: it is dropped, error included.
@@ -79,13 +84,29 @@ final class TerminalScreenModel {
         }
     }
 
-    /// Types the command and presses Enter. On failure the command stays in the field.
+    /// Types the command and presses Enter. On failure, or refused, the command stays in the field.
+    /// An agent's terminal first checks a fresh `terminal.get` (`LiveStatus.allowsLineOnScreen`): never into a
+    /// prompt (the line's first character could pick an option, Enter approves; prompts go through Review or the
+    /// key bar), and not while it works (hc presses after ~3 s of quiet, and a prompt may open meanwhile).
+    /// A shell has no agent status and is not held up. A failed read sends nothing.
     func send() async {
         guard canSend else { return }
         let text = draft.trimmingCharacters(in: .newlines)
         isSending = true
-        draft = ""
         defer { isSending = false }
+        do {
+            let now = try await deps.status(terminalID)
+            guard now.allowsLineOnScreen else {
+                show(now.isBlocked ? "Not sent. Answer the prompt first." : "Claude is working.")
+                if now.isBlocked { await refresh() }
+                return
+            }
+        } catch {
+            if !(error is CancellationError) { show(Self.message(error, fallback: "Couldn't check this terminal.")) }
+            return
+        }
+        // Anything typed during the check stays; the command checked is what goes.
+        if draft.trimmingCharacters(in: .newlines) == text { draft = "" }
         do {
             try await deps.send(terminalID, text)
             await refresh()
@@ -152,6 +173,8 @@ final class TerminalScreenModel {
         isPressing = true                                      // claimed: the caller presses with `claimed: true`
         return hit.combo
     }
+
+    static let waitingForApproval = "Claude is waiting for approval."
 
     /// hc failures in terminal words; anything else gets `fallback`.
     static func message(_ error: Error, fallback: String) -> String {

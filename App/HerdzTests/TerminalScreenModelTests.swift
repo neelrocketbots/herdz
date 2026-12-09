@@ -406,3 +406,72 @@ private final class Log: @unchecked Sendable {
     #expect(log.all == ["esc"])
     #expect(m.error != nil)
 }
+
+@MainActor private func claudeSendModel(_ store: HerdrStore, live: @escaping @Sendable () throws -> LiveStatus, log: Log) -> TerminalScreenModel {
+    var d = TerminalDeps.noop
+    d.send = { _, text in log.add("send:\(text)") }
+    d.status = { _ in try live() }
+    return TerminalScreenModel(terminalID: "t2", store: store, deps: d)
+}
+
+@MainActor @Test func terminalRefusesALineIntoAPrompt() async {
+    let store = HerdrStore(), log = Log()
+    claudeTerminal(store, "blocked", ms: 9)
+    let m = claudeSendModel(store, live: { LiveStatus(state: "blocked", statusMs: 9) }, log: log)
+    await m.refresh()                                     // even with the prompt on display: "2 …" would pick an option
+    m.draft = "2 more tests"
+    await m.send()
+    #expect(log.all.isEmpty)
+    #expect(m.draft == "2 more tests")
+    #expect(m.error == "Not sent. Answer the prompt first.")
+}
+
+@MainActor @Test func terminalRefusesALineWhileClaudeWorks() async {
+    let store = HerdrStore(), log = Log()
+    claudeTerminal(store, "idle", ms: 3)                  // the store lags: the fresh read decides
+    let m = claudeSendModel(store, live: { LiveStatus(state: "working", statusMs: 4) }, log: log)
+    m.draft = "yes"
+    await m.send()
+    #expect(log.all.isEmpty)
+    #expect(m.draft == "yes")
+    #expect(m.error == "Claude is working.")
+}
+
+@MainActor @Test func terminalSendsALineWhileClaudeIsIdle() async {
+    let store = HerdrStore(), log = Log()
+    claudeTerminal(store, "idle", ms: 3)
+    let m = claudeSendModel(store, live: { LiveStatus(state: "idle", statusMs: 3) }, log: log)
+    m.draft = "/compact"
+    await m.send()
+    #expect(log.all == ["send:/compact"])
+    #expect(m.draft.isEmpty)
+    #expect(m.error == nil)
+}
+
+@MainActor @Test func shellLinesGoWithoutAnAgentStatus() async {
+    let log = Log()
+    let m = claudeSendModel(HerdrStore(), live: { LiveStatus(state: nil, statusMs: nil) }, log: log)
+    m.draft = "make test"
+    await m.send()
+    #expect(log.all == ["send:make test"])
+}
+
+@MainActor @Test func lineIsNotSentWhenTheStatusCantBeRead() async {
+    let log = Log()
+    let m = claudeSendModel(HerdrStore(), live: { throw ActionError.offline }, log: log)
+    m.draft = "ls"
+    await m.send()
+    #expect(log.all.isEmpty)
+    #expect(m.draft == "ls")
+    #expect(m.error == ActionError.offline.terminalMessage)
+}
+
+@MainActor @Test func reviewShowsOnlyForABlockedClaudeTerminal() {
+    let store = HerdrStore()
+    let m = TerminalScreenModel(terminalID: "t2", store: store, deps: .noop)
+    #expect(!m.needsApproval)                             // unknown terminal
+    claudeTerminal(store, "working", ms: 3)
+    #expect(!m.needsApproval)
+    claudeTerminal(store, "blocked", ms: 9, seq: 11)
+    #expect(m.needsApproval)
+}

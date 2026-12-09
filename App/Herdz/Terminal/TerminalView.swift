@@ -25,6 +25,7 @@ struct TerminalView: View {
                 .animation(.default, value: model.error)
             controls
         }
+        .animation(.default, value: model.needsApproval)
         .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
         .navigationTitle(model.terminal?.paneTitle ?? "Terminal")
         .navigationBarTitleDisplayMode(.inline)
@@ -77,8 +78,32 @@ struct TerminalView: View {
         }
     }
 
+    /// A Claude prompt is open: lines are refused (`TerminalScreenModel.send`), so say why and offer Review,
+    /// the chat with its approve sheet open (as the Inbox's Review does). The key bar still answers what is on screen.
+    @ViewBuilder private var approvalStrip: some View {
+        if model.needsApproval {
+            HStack(spacing: 10) {
+                Label(TerminalScreenModel.waitingForApproval, systemImage: "hand.raised.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Color(rgb: Palette.needsYouFill))
+                Spacer(minLength: 8)
+                Button {
+                    app.chatModel(for: model.terminalID).requestReview()
+                    app.push(.chat(model.terminalID))
+                } label: {
+                    Text("Review").font(.subheadline.weight(.semibold)).foregroundStyle(Color(rgb: Palette.needsYouText))
+                        .padding(.horizontal, 6).frame(minHeight: 32)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Color(rgb: Palette.needsYouFill))
+                .accessibilityHint("Opens the approval")
+            }
+        }
+    }
+
     private var controls: some View {
         VStack(spacing: 8) {
+            approvalStrip
             KeyBar(items: prefs.keyBar, latch: model.modifiers) { item in Task { await model.tap(item) } }
             HStack(spacing: 8) {
                 TextField("Run a command…", text: $model.draft)
