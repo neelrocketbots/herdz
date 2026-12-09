@@ -72,6 +72,16 @@ public enum SpacesList {
         return rows
     }
 
+    /// The rows whose name, folder or a tab's title contains the query (case and accents ignored).
+    public static func filter(_ rows: [SpaceRow], query: String) -> [SpaceRow] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return rows }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return rows.filter { row in
+            ([row.name, row.folder] + row.tabs.map(\.title)).contains { $0.range(of: q, options: options) != nil }
+        }
+    }
+
     /// For each path, its shortest tail (two parts or more) that no other path in the list ends with.
     /// Nil where the paths are the same.
     public static func distinguishing(_ paths: [String]) -> [String?] {

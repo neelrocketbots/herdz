@@ -4,17 +4,14 @@ import HerdzCore
 /// The Mac's spaces: tile, name, one thumbnail per tab, a hand while an agent needs you, a spinner while anything works.
 struct SpacesView: View {
     @Environment(AppModel.self) private var model
-    @State private var showNewSpace = false
     @State private var spaces = SpacesModel()
+    @State private var query = ""
 
     var body: some View {
-        let rows = spaces.rows
+        let rows = SpacesList.filter(spaces.rows, query: query)
+        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(model.configs.current?.name ?? "Mac").font(.headline)
-                }
-                .padding(.horizontal, 6)
                 if !rows.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(rows) { row in
@@ -27,6 +24,9 @@ struct SpacesView: View {
                 } else if case .failed(let error) = model.connectionState {
                     // A fatal error stops retrying: the same card and ways out as the Inbox.
                     ConnectionFailureCard(error: error)
+                } else if searching, !spaces.rows.isEmpty {
+                    Text("No space matches “\(query)”.")
+                        .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                 } else {
                     SpacesEmptyView(state: SpacesEmpty.kind(for: model.connectionState))
                 }
@@ -36,22 +36,7 @@ struct SpacesView: View {
         .refreshable { await model.refresh() }
         .task { await spaces.run(store: model.store) }
         .background(AppBackground())
-        .navigationTitle("Spaces")
-        // Large on the tab root, always: `.automatic` flipped it to inline depending on the scroll state.
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            if LayoutCapabilities.newSpace != .unsupported {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNewSpace = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("New space")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) { SettingsButton() }
-        }
-        .sheet(isPresented: $showNewSpace) {
-            NewSpaceSheet(suggested: NewSpaceFolder.suggestion(for: model.store.layout.spaces))
-                .presentationDetents([.medium])
-        }
+        .tabRootChrome("Spaces", query: $query, prompt: "Find a space…")
     }
 }
 

@@ -47,13 +47,8 @@ struct InboxView: View {
                 Task { await model.restartConnection() }
             }
         }
-        .searchable(text: $inbox.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Jump to a terminal…")
-        .navigationTitle("Inbox")
+        .tabRootChrome("Inbox", query: $inbox.query, prompt: "Jump to a terminal…")
         .task { await inbox.run(store: model.store) }
-        // Inline, always: the always-visible search drawer lays the title out inline, and `.automatic` flipped
-        // it to large once scrolled. Search stays in view.
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SettingsButton() } }
     }
 
     @ViewBuilder

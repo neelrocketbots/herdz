@@ -65,6 +65,15 @@ struct PaneGeometryTests {
         #expect(rows[0].tabs[0].rects.map(\.terminal) == ["t1", "t2"])
     }
 
+    @Test func spacesSearchMatchesNameFolderAndTabTitles() throws {
+        let rows = SpacesList.rows(layout: try TestTerminals.layout(), terminals: [TestTerminals.shell("t2")])
+        #expect(SpacesList.filter(rows, query: "").map(\.id) == ["spA", "spB"])
+        #expect(SpacesList.filter(rows, query: "  ALPHA ").map(\.id) == ["spA"])
+        #expect(SpacesList.filter(rows, query: "beta").map(\.id) == ["spB"])      // folder
+        #expect(SpacesList.filter(rows, query: "review").map(\.id) == ["spA"])    // a tab's title
+        #expect(SpacesList.filter(rows, query: "nothing").isEmpty)
+    }
+
     @Test func aSpaceWithABlockedAgentNeedsYou() throws {
         let rows = SpacesList.rows(layout: try TestTerminals.layout(), terminals: [
             TestTerminals.agent("t3", "blocked"),
