@@ -61,6 +61,7 @@ struct SettingsSheet: View {
                     toggle("Haptics", "iphone.radiowaves.left.and.right", $prefs.haptics)
                     toggle("Open Approve", "hand.raised", $prefs.autoOpenApprove)
                     toggle("Thinking", "brain", $prefs.showThinking)
+                    toggle("Tool calls", "wrench.and.screwdriver", $prefs.showTools)
                 }
                 Section("More") {
                     NavigationLink { PhoneKeyView() } label: { row("This iPhone", "key") }

@@ -16,7 +16,7 @@ import UIKit
     #expect(p.terminalFont == "")
     #expect(p.terminalFontSize == Preferences.defaultFontSize)
     #expect(p.keyBar == KeyBarLayout.standard)
-    #expect(p.haptics && p.autoOpenApprove && p.showThinking)
+    #expect(p.haptics && p.autoOpenApprove && p.showThinking && p.showTools)
     #expect(!p.chatKeyRowShown)
 }
 
@@ -31,6 +31,7 @@ import UIKit
     p.haptics = false
     p.autoOpenApprove = false
     p.showThinking = false
+    p.showTools = false
     p.chatKeyRowShown = true
     let q = Preferences(defaults: d)
     #expect(q.appearance == .light)
@@ -38,7 +39,7 @@ import UIKit
     #expect(q.terminalFont == "Menlo")
     #expect(q.terminalFontSize == 15)
     #expect(q.keyBar == [.key(.esc), .ctrl])
-    #expect(!q.haptics && !q.autoOpenApprove && !q.showThinking)
+    #expect(!q.haptics && !q.autoOpenApprove && !q.showThinking && !q.showTools)
     #expect(q.chatKeyRowShown)
 }
 

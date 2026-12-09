@@ -53,3 +53,12 @@ private let denied = "The user doesn't want to proceed with this tool use. The t
                 == #"Rename away from "Herdz": what name? → Check names first"# + "\nHow deep? → Full rename")
     }
 }
+
+@Test func questionsPlansAndDeniedCallsInvolveYou() {
+    #expect(ToolSummary.involvesYou(call("AskUserQuestion", [:], result: nil)))
+    #expect(ToolSummary.involvesYou(call("ExitPlanMode", [:], result: nil)))
+    #expect(ToolSummary.involvesYou(call("Bash", ["command": .string("rm x")], result: denied, error: true)))
+    #expect(!ToolSummary.involvesYou(call("Bash", ["command": .string("ls")], result: "a\nb")))
+    #expect(!ToolSummary.involvesYou(call("Bash", ["command": .string("false")], result: "exit 1", error: true)))
+    #expect(!ToolSummary.involvesYou(call("Read", ["file_path": .string("/a/b.swift")], result: nil)))
+}

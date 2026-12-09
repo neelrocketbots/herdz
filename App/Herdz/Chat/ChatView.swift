@@ -158,10 +158,12 @@ struct ChatView: View {
                 }
                 .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.25), value: showJump)
             }
-            .overlay { ChatPlaceholder(model: model, showThinking: prefs.showThinking) }
-            .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = ChatRowFilter.visible(model.transcript.items, showThinking: prefs.showThinking); showRows = true } }
+            .overlay { ChatPlaceholder(model: model, showThinking: prefs.showThinking, showTools: prefs.showTools) }
+            .task { if showRows { show(model.transcript.items, proxy: proxy) } else { rows = ChatRowFilter.visible(model.transcript.items, showThinking: prefs.showThinking, showTools: prefs.showTools, keepToolID: model.awaitingToolID); showRows = true } }
             .onChange(of: repinTick) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: prefs.showThinking) { _, _ in if showRows, !isScrolling { show(model.transcript.items, proxy: proxy) } }
+            .onChange(of: prefs.showTools) { _, _ in if showRows, !isScrolling { show(model.transcript.items, proxy: proxy) } }
+            .onChange(of: model.awaitingToolID) { _, _ in if showRows, !isScrolling { show(model.transcript.items, proxy: proxy) } }
             .onChange(of: model.transcript.items) { _, items in
                 if holdAnchor, !scrolledAway { repinPending = true }
                 if showRows, !isScrolling { show(items, proxy: proxy) } }
@@ -377,7 +379,7 @@ struct ChatView: View {
 
     /// Puts new rows on screen (only while the list is still).
     private func show(_ items: [ChatItem], proxy: ScrollViewProxy) {
-        let items = ChatRowFilter.visible(items, showThinking: prefs.showThinking)
+        let items = ChatRowFilter.visible(items, showThinking: prefs.showThinking, showTools: prefs.showTools, keepToolID: model.awaitingToolID)
         guard rows != items else { return }
         let replaced = ChatScroll.replacedWholesale(trackedTopID: topRowID, newIDs: items.map(\.id))
         if !scrolledAway || replaced { topRowID = nil }
@@ -493,9 +495,10 @@ struct JumpToLatestButton: View {
 struct ChatPlaceholder: View {
     let model: ChatModel
     var showThinking = true
+    var showTools = true
 
     var body: some View {
-        if ChatRowFilter.visible(model.transcript.items, showThinking: showThinking).isEmpty && model.pendingItems.isEmpty {
+        if ChatRowFilter.visible(model.transcript.items, showThinking: showThinking, showTools: showTools, keepToolID: model.awaitingToolID).isEmpty && model.pendingItems.isEmpty {
             switch model.phase {
             case .loading:
                 DelayedProgress().accessibilityLabel("Loading conversation")
@@ -565,8 +568,18 @@ enum ChatScroll {
 
 /// The rows Settings lets through.
 enum ChatRowFilter {
-    static func visible(_ items: [ChatItem], showThinking: Bool) -> [ChatItem] {
-        showThinking ? items : items.filter { if case .thinking = $0 { false } else { true } }
+    /// Hidden tool calls keep those about you (questions, plans, denied calls), subagents (their cards open
+    /// them), and `keepToolID`: the call waiting for your approval.
+    static func visible(_ items: [ChatItem], showThinking: Bool, showTools: Bool = true, keepToolID: String? = nil) -> [ChatItem] {
+        if showThinking && showTools { return items }
+        return items.filter { item in
+            switch item {
+            case .thinking: showThinking
+            case .tool(let call):
+                showTools || call.id == keepToolID || Transcript.subagentTools.contains(call.name) || ToolSummary.involvesYou(call)
+            default: true
+            }
+        }
     }
 }
 

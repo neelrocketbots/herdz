@@ -42,6 +42,7 @@ final class Preferences {
         static let haptics = "herdz.haptics"
         static let autoOpenApprove = "herdz.autoOpenApprove"
         static let showThinking = "herdz.showThinking"
+        static let showTools = "herdz.showTools"
         static let chatKeyRow = "herdz.chatKeyRow"
     }
 
@@ -67,6 +68,8 @@ final class Preferences {
     /// Off: a block never pops the Approve sheet by itself (the bar and the haptic still say it).
     var autoOpenApprove: Bool { didSet { defaults.set(autoOpenApprove, forKey: Key.autoOpenApprove) } }
     var showThinking: Bool { didSet { defaults.set(showThinking, forKey: Key.showThinking) } }
+    /// Off: the chat leaves out Claude's tool calls, except those about you (`ChatRowFilter`).
+    var showTools: Bool { didSet { defaults.set(showTools, forKey: Key.showTools) } }
     /// The chat's key row; hidden until the keyboard button shows it.
     var chatKeyRowShown: Bool { didSet { defaults.set(chatKeyRowShown, forKey: Key.chatKeyRow) } }
 
@@ -84,6 +87,7 @@ final class Preferences {
         haptics = flag(Key.haptics, true)
         autoOpenApprove = flag(Key.autoOpenApprove, true)
         showThinking = flag(Key.showThinking, true)
+        showTools = flag(Key.showTools, true)
         chatKeyRowShown = flag(Key.chatKeyRow, false)
     }
 }

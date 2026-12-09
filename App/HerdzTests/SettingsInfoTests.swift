@@ -41,3 +41,21 @@ import HerdzSSH
     #expect(ChatRowFilter.visible(items, showThinking: true) == items)
     #expect(ChatRowFilter.visible(items, showThinking: false).map(\.id) == ["u", "a"])
 }
+
+@Test func toolRowsCanBeHiddenButNotThoseAboutYou() {
+    func tool(_ id: String, _ name: String, result: ToolResult? = nil) -> ChatItem {
+        .tool(ToolCall(id: id, name: name, input: .object([:]), result: result))
+    }
+    let denied = ToolResult(text: "The user doesn't want to proceed with this tool use.", isError: true)
+    let items: [ChatItem] = [
+        .user(id: "u", text: "hi", imageCount: 0),
+        tool("read", "Read"), tool("bash", "Bash", result: ToolResult(text: "ok", isError: false)),
+        tool("ask", "AskUserQuestion"), tool("plan", "ExitPlanMode"), tool("agent", "Task"),
+        tool("no", "Edit", result: denied), tool("waiting", "Bash"),
+        .assistant(id: "a", text: "done"),
+    ]
+    #expect(ChatRowFilter.visible(items, showThinking: true, showTools: true) == items)
+    #expect(ChatRowFilter.visible(items, showThinking: true, showTools: false, keepToolID: "waiting").map(\.id)
+            == ["u", "ask", "plan", "agent", "no", "waiting", "a"])
+    #expect(ChatRowFilter.visible(items, showThinking: true, showTools: false).map(\.id) == ["u", "ask", "plan", "agent", "no", "a"])
+}

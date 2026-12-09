@@ -76,6 +76,12 @@ public struct ToolSummary: Equatable, Sendable {
         return note.isEmpty ? nil : note
     }
 
+    /// Calls about you rather than Claude's own work: its questions, its plans, and any call you denied.
+    /// They stay in the chat when Settings hides tool calls.
+    public static func involvesYou(_ call: ToolCall) -> Bool {
+        call.name == "AskUserQuestion" || call.name == "ExitPlanMode" || outcome(call) != nil
+    }
+
     static func outcome(_ call: ToolCall) -> String? {
         guard let result = call.result else { return nil }
         let denied = result.isError && result.text.hasPrefix(deniedPrefix)
