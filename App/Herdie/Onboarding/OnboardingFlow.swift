@@ -20,7 +20,7 @@ struct OnboardingFlow: View {
                         AddMacForm(draft: $draft.value) { path.append(.key) }
                             .scrollContentBackground(.hidden).background(AppBackground())
                     case .key: KeyView(draft: draft.value) { path.append(.checking) }
-                    case .checking: CheckingView(draft: draft.value)
+                    case .checking: CheckingView(draft: draft.value, onEdit: { path = [.findMac] })
                     }
                 }
         }

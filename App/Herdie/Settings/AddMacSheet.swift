@@ -25,19 +25,16 @@ struct AddMacSheet: View {
                 if r.created { created.insert(r.mac.id) }
                 path.append(.key)
             }
+            .closeButton { dismiss() }
             .navigationDestination(for: OnboardingStep.self) { step in
                 switch step {
-                case .key: KeyView(draft: draft.value, next: { path.append(.checking) }, adding: true)
+                case .key: KeyView(draft: draft.value, next: { path.append(.checking) }, adding: true).closeButton { dismiss() }
                 case .checking:
                     CheckingView(draft: draft.value, onDone: {
                         if passed == nil || passed == model.configs.currentID { dismiss() } else { confirmSwitch = true }
-                    }, adding: true, onPassed: { passed = $0 })
+                    }, adding: true, onPassed: { passed = $0 }, onEdit: { path = [] })
+                    .closeButton { dismiss() }
                 case .findMac: EmptyView()
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
                 }
             }
         }
@@ -46,12 +43,24 @@ struct AddMacSheet: View {
                 let id = passed
                 Task { if let id { await model.switchMac(to: id) }; dismiss() }
             }
-            Button("Keep \(currentName)", role: .cancel) { dismiss() }
+            // Not `.cancel`: on iPhone the dialog is a popover, which hides a cancel button.
+            Button("Keep \(currentName)") { dismiss() }
         } message: {
             Text("Herdie disconnects from \(currentName) and connects to \(passedMac?.name ?? "the new Mac").")
         }
         // A Mac whose checks passed stays saved (not current), even when the sheet closes with ✕.
         .onDisappear { model.discardDrafts(created, keeping: passed) }
+    }
+}
+
+extension View {
+    /// The sheet's ✕, on every step.
+    func closeButton(_ close: @escaping () -> Void) -> some View {
+        toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(action: close) { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
+            }
+        }
     }
 }
 

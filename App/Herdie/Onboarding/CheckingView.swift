@@ -10,6 +10,8 @@ struct CheckingView: View {
     var adding = false
     /// Settings › Add Mac: the checks passed for this Mac (its id), before Done is tapped.
     var onPassed: ((UUID) -> Void)? = nil
+    /// Back to the address form, after a failure (onboarding, Add Mac, Edit).
+    var onEdit: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
@@ -40,7 +42,10 @@ struct CheckingView: View {
                     if case .hostKeyChanged(let expected, let received) = failure {
                         HostKeyChangedView(expected: expected, received: received)
                     }
-                    Button("Try again") { Task { await run() } }
+                    Button { Task { await run() } } label: { Label("Try again", systemImage: "arrow.clockwise") }
+                    if let onEdit {
+                        Button(action: onEdit) { Label("Edit address", systemImage: "pencil") }
+                    }
                 }
             }
         }
