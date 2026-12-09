@@ -58,6 +58,17 @@ targets:
     dependencies:
       - target: Herdie
 schemes:
+  # Listing schemes stops Xcode making one per target: the app and its unit tests need theirs back.
+  Herdie:
+    build:
+      targets:
+        Herdie: all
+        HerdieTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [HerdieTests]
   HerdieUI:
     build:
       targets:
