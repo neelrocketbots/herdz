@@ -81,7 +81,7 @@ struct MacDetailView: View {
                 if !isCurrent {
                     Section {
                         Button { confirmSwitch = true } label: { Label("Use this Mac", systemImage: "arrow.left.arrow.right") }
-                            .disabled(mac.pinnedHostKey == nil)
+                            .disabled(!mac.verified || mac.pinnedHostKey == nil)
                     }
                 }
                 Section {

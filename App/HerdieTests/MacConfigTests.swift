@@ -315,18 +315,84 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
 
 @MainActor @Test func halfAddedMacsArePrunedAtLaunch() throws {
     let (defaults, configs, a, b) = try twoMacs()
-    configs.add(MacConfig(id: UUID(), name: "c", target: SSHTarget(host: "c", username: "u"), pinnedHostKey: nil), makeCurrent: false)
+    configs.add(MacConfig(id: UUID(), name: "c", target: SSHTarget(host: "c", username: "u"), pinnedHostKey: "ssh-ed25519 CCCC", verified: false),
+                makeCurrent: false)
     _ = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
     #expect(MacConfigStore(defaults: defaults).macs.map(\.id) == [a.id, b.id])
 }
 
-@MainActor @Test func onboardingMacIsNotPrunedAtLaunch() throws {
+// MARK: a Mac is kept only once Checking passes
+
+/// Onboarding: the attempt's host key gets pinned in the handshake, then the Mac refuses the key. Relaunching
+/// starts setup over with nothing saved, not with a pinned Mac that never worked.
+@MainActor @Test func aFailedOnboardingAttemptIsGoneAtLaunch() throws {
     let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    let m = app.macConfig(for: SSHTarget(host: "m", username: "wrong"))
+    app.pinHostKeyIfNeeded(macID: m.id, seen: "ssh-ed25519 AAAA")
+    #expect(app.configs.current?.verified == false)
+    let relaunched = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    #expect(relaunched.configs.macs.isEmpty)
+    #expect(!relaunched.isOnboarded)
+}
+
+/// Back, fix the user, Continue: the first attempt doesn't stay as a second Mac with the same name.
+@MainActor @Test func anotherAddressInOnboardingReplacesTheFailedOne() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    let wrong = app.macConfig(for: SSHTarget(host: "m", username: "wrong"))
+    app.pinHostKeyIfNeeded(macID: wrong.id, seen: "ssh-ed25519 AAAA")
+    let right = app.macConfig(for: SSHTarget(host: "m", username: "u"))
+    #expect(app.configs.macs.map(\.id) == [right.id])
+    #expect(app.configs.currentID == right.id)
+    #expect(app.macConfig(for: right.target).id == right.id)    // Try again reuses it
+}
+
+@MainActor @Test func onlyAPassedCheckFinishesOnboarding() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let m = app.macConfig(for: SSHTarget(host: "m", username: "u"))
+    app.pinHostKeyIfNeeded(macID: m.id, seen: "ssh-ed25519 AAAA")
+    app.finishOnboarding()
+    #expect(!app.isOnboarded)                            // pinned isn't enough
+    app.markVerified(m.id)
+    #expect(app.isOnboarded)
+    let relaunched = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    #expect(relaunched.configs.macs.map(\.id) == [m.id])
+    #expect(relaunched.isOnboarded)
+    await app.stopConnection()
+}
+
+/// Add Mac: trying a second address drops the first attempt; an unverified Mac can't be switched to, even pinned.
+@MainActor @Test func addMacKeepsOneAttemptAndNeverSwitchesToAnUnverifiedOne() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let c = app.draftMac(for: SSHTarget(host: "c", port: 2299, username: "u")).mac
+    app.pinHostKeyIfNeeded(macID: c.id, seen: "ssh-ed25519 CCCC")
+    let d = app.draftMac(for: SSHTarget(host: "c", username: "u")).mac
+    #expect(configs.macs.map(\.id) == [a.id, b.id, d.id])
+    app.pinHostKeyIfNeeded(macID: d.id, seen: "ssh-ed25519 CCCC")
+    await app.switchMac(to: d.id)
+    #expect(configs.currentID == a.id)
+    app.markVerified(d.id)
+    await app.switchMac(to: d.id)
+    #expect(configs.currentID == d.id)
+    await app.stopConnection()
+}
+
+@MainActor @Test func macsSavedBeforeTheFlagAreVerifiedWhenPinned() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let json = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"a","target":{"host":"a","port":22,"username":"u"},"pinnedHostKey":"ssh-ed25519 AAAA"},"#
+        + #"{"id":"7F9619FF-8B86-D011-B42D-00C04FC964FF","name":"b","target":{"host":"b","port":22,"username":"u"}}]"#
+    defaults.set(Data(json.utf8), forKey: MacConfigStore.defaultsKey)
     let configs = MacConfigStore(defaults: defaults)
-    let m = MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: nil)
-    configs.add(m)
-    let app = AppModel(configs: configs, defaults: defaults)
-    #expect(app.configs.macs.map(\.id) == [m.id])
+    #expect(configs.macs.map(\.verified) == [true, false])
+    _ = AppModel(configs: configs, defaults: defaults)
+    #expect(configs.macs.map(\.name) == ["a"])
 }
 
 @MainActor @Test func forgetCurrentPromotesAPinnedMacNotAnUnpinnedOne() async throws {

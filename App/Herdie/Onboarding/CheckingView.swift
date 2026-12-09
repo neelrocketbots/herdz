@@ -95,6 +95,7 @@ struct CheckingView: View {
             let o = try await model.opener(for: mac)()
             opener = o
             report = try await ConnectionProbe.run(opener: o)
+            model.markVerified(mac.id)
             onPassed?(mac.id)
         } catch {
             failure = SSHErrorMapping.map(error)

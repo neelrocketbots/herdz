@@ -33,7 +33,7 @@ struct PreviewScreen: View {
                     model.previewHcVersion = "0.1.23"
                     model.previewConnectionState = .connected
                     if model.configs.macs.count == 1 {
-                        model.configs.add(MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio", username: "me"), pinnedHostKey: nil), makeCurrent: false)
+                        model.configs.add(MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio", username: "me"), pinnedHostKey: nil, verified: false), makeCurrent: false)
                     }
                 }
             case .keybar: NavigationStack { KeyBarEditor() }
