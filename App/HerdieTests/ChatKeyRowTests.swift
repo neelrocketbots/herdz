@@ -319,3 +319,14 @@ private func queueKeyScreen() -> String {
     #expect(mac.keys.withLock { $0 } == [["esc"]])
     #expect(model.error == "Claude needs your approval.")
 }
+
+@MainActor @Test func aDialogAlreadyOpenShowsWhenTheChatOpens() async throws {
+    // `/model` left open on the Mac: no transcript record says so, so the chat reads the screen once on open.
+    let mac = FakeMac([dialogScreen()])
+    let model = try keyModel(mac)
+    let run = Task { await model.run() }
+    for _ in 0..<200 where model.dialog == nil { try await Task.sleep(for: .milliseconds(10)) }
+    run.cancel()
+    await run.value
+    #expect(model.dialog != nil)
+}

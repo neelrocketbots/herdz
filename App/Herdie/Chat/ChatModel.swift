@@ -1461,6 +1461,8 @@ final class ChatModel {
         // Earlier pages load alongside the polling below (`refresh` starts the backfill), so new messages still arrive.
         await refresh()
         onFirstRefresh()
+        // A dialog left open on the Mac (`/model`, `/config`) writes nothing to the transcript: look once.
+        if deps.screen != nil, !isBlocked, !isWorking { await checkForDialog() }
         await markSeen()
         await refreshStatus(force: true)
         await withTaskGroup(of: Void.self) { group in
