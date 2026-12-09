@@ -78,33 +78,43 @@ struct InboxView: View {
     }
 }
 
-/// Tile · **space / N** over the session title · spinner · age · chevron.
+/// Tile · **space / N** over the session title · spinner · age · chevron. At accessibility sizes the
+/// names wrap and the spinner and age move under them (the chevron goes), so the text keeps the width.
 struct InboxRowView: View {
     let row: InboxRow
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let large = typeSize.isAccessibilitySize
+        HStack(alignment: large ? .top : .center, spacing: 12) {
             LetterTile(name: row.spaceName, colorKey: row.spaceKey)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.heading).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(row.heading).font(.subheadline.weight(.semibold)).lineLimit(large ? 3 : 1)
                 if !row.title.isEmpty {
-                    Text(row.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(row.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(large ? 3 : 1)
                 }
+                if large { HStack(spacing: 8) { status } }
             }
-            Spacer(minLength: 8)
-            if row.isWorking { ProgressView().controlSize(.small).accessibilityLabel("Working") }
-            if let ms = row.statusMs {
-                TimelineView(.everyMinute) { context in
-                    Text(CompactAge.text(since: Date(timeIntervalSince1970: Double(ms) / 1000), now: context.date))
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                }
+            Spacer(minLength: large ? 0 : 8)
+            if !large {
+                status
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var status: some View {
+        if row.isWorking { ProgressView().controlSize(.small).accessibilityLabel("Working") }
+        if let ms = row.statusMs {
+            TimelineView(.everyMinute) { context in
+                Text(CompactAge.text(since: Date(timeIntervalSince1970: Double(ms) / 1000), now: context.date))
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
     }
 }
