@@ -62,6 +62,28 @@ final class ChatStreamTests: UIDriver {
         assertStillStreaming("keyboardDismissed")
     }
 
+    /// The jump button from far up the list: its scroll can stop short (rows on the way measured taller than
+    /// estimated). It must still end on the newest row, with the button gone.
+    func testJumpToLatestReachesTheEnd() {
+        launch(["-herdzPreview", "-herdzPreviewChat", "-herdzPreviewStream"])
+        let list = app.scrollViews["chatList"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        sleep(8)   // a dozen streamed rows, so the end is well below the top
+        let jump = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Jump to latest'")).firstMatch
+        for i in 0..<3 {
+            for _ in 0..<4 { list.swipeDown(velocity: .fast) }
+            XCTAssertTrue(jump.waitForExistence(timeout: 4), "no jump button after scrolling up (\(i))")
+            jump.tap()
+            sleep(2)
+            let shown = newestReply()
+            snap("stream_jump\(i)")
+            XCTAssertFalse(jump.exists, "jump button still up after the jump (\(i), \(shown))")
+            // A row may have landed in the last moment: within one of the newest loaded.
+            XCTAssertGreaterThanOrEqual(shown.visible, shown.loaded - 1, "jump stopped short of the end (\(i), \(shown))")
+            assertStillStreaming("jump\(i)")
+        }
+    }
+
     /// The app leaves the foreground and comes back while rows arrive (each new row scrolls to the end, animated).
     func testRowsKeepArrivingAfterBackgrounding() {
         launch(["-herdzPreview", "-herdzPreviewChat", "-herdzPreviewStream"])

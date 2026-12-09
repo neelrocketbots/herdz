@@ -8,7 +8,8 @@ struct ChatTitleCapsule: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            // Shrinks a little before it truncates, so a repo-length name still reads at large sizes.
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
             if !subtitle.isEmpty {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -19,6 +20,21 @@ struct ChatTitleCapsule: View {
         .glassEffect(.regular, in: .capsule)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// What runs beside the chat (subagents, background commands), on More's corner: a small bronze count, like the
+/// jump button's. Not the system badge: that one is red (reads as an alert) and grows over the button at large sizes.
+struct RunningBadge: View {
+    let count: Int
+    var body: some View {
+        Text(count > 9 ? "9+" : "\(count)")
+            .font(.caption2.weight(.bold).monospacedDigit())
+            .dynamicTypeSize(...DynamicTypeSize.large)
+            .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+            .background(Color.accentFill, in: .capsule).foregroundStyle(.white)
+            .offset(x: 2, y: 4)
+            .accessibilityHidden(true)
     }
 }
 

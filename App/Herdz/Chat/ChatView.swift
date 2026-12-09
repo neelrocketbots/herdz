@@ -163,9 +163,7 @@ struct ChatView: View {
                 let showJump = showRows && scrolledAway && !isScrolling
                 ZStack {
                     if showJump {
-                        JumpToLatestButton(unseen: unseenCount) {
-                            withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
-                        }
+                        JumpToLatestButton(unseen: unseenCount) { jumpToLatest(proxy) }
                         .padding(.bottom, 12)
                     }
                 }
@@ -287,53 +285,7 @@ struct ChatView: View {
             // A prompt that came while offline opens now (still once per prompt).
             if online == true, model.isBlocked { blockedChanged(true) }
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                // What Claude is doing, then where the chat is when the title is the session's name.
-                ChatTitleCapsule(title: model.name, subtitle: [model.agent.statusText, model.subtitle].compactMap { $0 }.joined(separator: " · "))
-            }
-            .sharedBackgroundVisibility(.hidden)
-            if let meter = model.contextMeter {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ContextRing(meter: meter, open: model.canReadFooter ? { showFooter = true } : nil)
-                }
-            }
-            let tasks = model.backgroundTasks
-            if !model.subagents.agents.isEmpty || !tasks.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ActivityButton(subagents: model.subagents, tasks: tasks) { showActivity = true }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    // Model, context, branch and PR: what the status strip used to show.
-                    ChatInfoSection(meter: model.contextMeter, repo: model.repo)
-                    Section {
-                        // The raw terminal, for anything the chat can't show.
-                        Button("Terminal", systemImage: "apple.terminal") { app.push(.terminal(model.terminalID)) }
-                        if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
-                            Button("Space", systemImage: "square.grid.2x2") { app.push(.space(spaceID)) }
-                        }
-                        if model.canReadFooter {
-                            Button("Status line", systemImage: "rectangle.bottomhalf.inset.filled") { showFooter = true }
-                        }
-                    }
-                    if model.isWorking {
-                        Section {
-                            Button("Stop Claude", systemImage: "stop.circle", role: .destructive) {
-                                guard StopGuard.allows(now: .now, workingSince: workingSince) else { return }
-                                stops += 1
-                                Task { await model.stop() }
-                            }
-                            .disabled(!online || model.isStopping)
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("More")
-            }
-        }
+        .toolbar { chatToolbar }
         .onChange(of: model.isWorking, initial: true) { _, working in workingSince = working ? .now : nil }
         .haptic(.impact(weight: .medium), trigger: stops)
         // Keyed on the instance: a different model for this screen restarts the loop.
@@ -371,6 +323,59 @@ struct ChatView: View {
                 reopenApproveFor = model.blockedPrompt
                 showApprove = false
             })
+        }
+    }
+
+    /// The title capsule; then the context ring and More (Activity inside it, its running count as More's badge).
+    @ToolbarContentBuilder private var chatToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            // What Claude is doing, then where the chat is when the title is the session's name.
+            ChatTitleCapsule(title: model.name, subtitle: [model.agent.statusText, model.subtitle].compactMap { $0 }.joined(separator: " · "))
+        }
+        .sharedBackgroundVisibility(.hidden)
+        if let meter = model.contextMeter {
+            ToolbarItem(placement: .topBarTrailing) {
+                ContextRing(meter: meter, open: model.canReadFooter ? { showFooter = true } : nil)
+            }
+        }
+        // Activity lives in More, with the running count as the button's badge: a third button in the
+        // trailing capsule squeezed the title to "resp…". While anything runs the composer's line opens it too.
+        let tasks = model.backgroundTasks
+        let running = model.subagents.runningCount + tasks.count(where: \.isRunning)
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                // Model, context, branch and PR: what the status strip used to show.
+                ChatInfoSection(meter: model.contextMeter, repo: model.repo)
+                Section {
+                    if !model.subagents.agents.isEmpty || !tasks.isEmpty {
+                        Button(ActivityLabels.menuItem(running: running),
+                               systemImage: model.subagents.agents.isEmpty ? "terminal" : "person.2.fill") { showActivity = true }
+                    }
+                    // The raw terminal, for anything the chat can't show.
+                    Button("Terminal", systemImage: "apple.terminal") { app.push(.terminal(model.terminalID)) }
+                    if let spaceID = model.spaceID, routeBelow != .space(spaceID) {
+                        Button("Space", systemImage: "square.grid.2x2") { app.push(.space(spaceID)) }
+                    }
+                    if model.canReadFooter {
+                        Button("Status line", systemImage: "rectangle.bottomhalf.inset.filled") { showFooter = true }
+                    }
+                }
+                if model.isWorking {
+                    Section {
+                        Button("Stop Claude", systemImage: "stop.circle", role: .destructive) {
+                            guard StopGuard.allows(now: .now, workingSince: workingSince) else { return }
+                            stops += 1
+                            Task { await model.stop() }
+                        }
+                        .disabled(!online || model.isStopping)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
+                    .overlay(alignment: .topTrailing) { if running > 0 { RunningBadge(count: running) } }
+            }
+            .accessibilityLabel("More")
+            .accessibilityValue(running > 0 ? ActivityLabels.button(subagents: model.subagents.runningCount, tasks: tasks.count(where: \.isRunning)) : "")
         }
     }
 
@@ -425,6 +430,23 @@ struct ChatView: View {
         rows = items
         // The row we were holding is gone (cache dropped, restart, new process): nothing to hold, so go to the end.
         if replaced { Task { proxy.scrollTo("bottom", anchor: .bottom) } }
+    }
+
+    /// The jump button: back to following the end, then scroll there. Following, a scroll that stops short
+    /// (rows below measured taller than estimated) re-pins when the list goes still (`ChatScroll.settle`),
+    /// and a deferred re-pin covers a scroll that never moved the list (Reduce Motion: no animation, no idle).
+    private func jumpToLatest(_ proxy: ScrollViewProxy) {
+        let jump = ChatScroll.jumpToLatest()
+        scrolledAway = jump.scrolledAway
+        userMoved = false
+        topRowID = nil
+        withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+        Task {
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 50 : 500))
+            if ChatScroll.repinAfterJump(scrolledAway: scrolledAway, atBottom: atBottom, isScrolling: isScrolling) {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        }
     }
 
     /// Messages after the last one seen at the bottom.
@@ -636,6 +658,16 @@ enum ChatScroll {
     static func settle(userMoved: Bool, atBottom: Bool, scrolledAway: Bool) -> Settled {
         if userMoved { return Settled(scrolledAway: !atBottom, repin: false) }
         return Settled(scrolledAway: scrolledAway, repin: !scrolledAway && !atBottom)
+    }
+
+    /// The jump button is the user asking for the end: the chat follows again at once, so the scroll counts
+    /// as a programmatic one and, if it stops short, `settle` re-pins it instead of leaving the button up.
+    static func jumpToLatest() -> Settled { Settled(scrolledAway: false, repin: true) }
+
+    /// After the jump's scroll: still following, not at the end, and the list is still (a moving list re-pins
+    /// from the idle handler, and a touch since then is the user's call).
+    static func repinAfterJump(scrolledAway: Bool, atBottom: Bool, isScrolling: Bool) -> Bool {
+        !scrolledAway && !atBottom && !isScrolling
     }
 
     /// The viewport sits beyond the end of the content (blank screen). One point of slack for rounding.

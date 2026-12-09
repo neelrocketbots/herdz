@@ -2,29 +2,6 @@ import SwiftUI
 import UIKit
 import HerdzCore
 
-/// The toolbar's count of what runs beside the chat: subagents and background commands. Opens `ActivitySheet`.
-struct ActivityButton: View {
-    let subagents: SubagentSnapshot
-    let tasks: [BackgroundCommand]
-    let open: () -> Void
-
-    var body: some View {
-        let running = subagents.runningCount + tasks.count(where: \.isRunning)
-        Button(action: open) {
-            // Not a Label: a toolbar shows a label's icon only.
-            HStack(spacing: 4) {
-                Image(systemName: subagents.agents.isEmpty ? "terminal" : "person.2.fill")
-                if running > 0 { Text("\(running)").font(.footnote.monospacedDigit().weight(.semibold)) }
-            }
-            .padding(.horizontal, 6)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(.rect)
-        }
-        .accessibilityLabel(ActivityLabels.button(subagents: subagents.runningCount, tasks: tasks.count(where: \.isRunning)))
-        .accessibilityHint("Shows subagents and background commands")
-    }
-}
-
 /// "2 subagents · 1 command running", just above the composer while anything runs; opens `ActivitySheet`.
 /// No band of its own: it sits in the bottom bar, on the bar's own background. Empty when nothing runs.
 struct ActivityRunningLine: View {
@@ -74,6 +51,11 @@ struct ActivityRunningLine: View {
 }
 
 enum ActivityLabels {
+    /// The More menu's item: "Activity", or "Activity · 2 running".
+    static func menuItem(running: Int) -> String {
+        running > 0 ? "Activity · \(running) running" : "Activity"
+    }
+
     static func button(subagents: Int, tasks: Int) -> String {
         var parts: [String] = []
         if subagents > 0 { parts.append(SubagentLabels.running(subagents)) }
