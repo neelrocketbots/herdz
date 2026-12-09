@@ -76,7 +76,7 @@ struct SubagentChatView: View {
     }
 
     /// The rows, less the closing reply when the report card shows the same text.
-    static func rows(_ items: [ChatItem], report: String?) -> [ChatItem] {
+    nonisolated static func rows(_ items: [ChatItem], report: String?) -> [ChatItem] {
         guard let report = report?.trimmingCharacters(in: .whitespacesAndNewlines),
               let i = items.lastIndex(where: { if case .assistant = $0 { true } else { false } }),
               case .assistant(_, let text) = items[i], text.trimmingCharacters(in: .whitespacesAndNewlines) == report else { return items }
@@ -128,7 +128,7 @@ struct SubagentHeader: View {
         return summary?.seconds
     }
 
-    static func status(_ phase: SubagentPhase) -> SubagentSummary.Status {
+    nonisolated static func status(_ phase: SubagentPhase) -> SubagentSummary.Status {
         switch phase {
         case .running: .running
         case .quiet: .quiet

@@ -26,7 +26,10 @@ import Testing
     #expect(SubagentChatView.rows(items, report: nil).map(\.id) == ["u", "a"])
 }
 
-@MainActor private func relayModel(state: String, sent: Mutex<[String]>) throws -> ChatModel {
+/// The sent texts, shared with the fake send (a Mutex can't be passed by value).
+private final class SentBox: Sendable { let lock = Mutex<[String]>([]) }
+
+@MainActor private func relayModel(state: String, sent: SentBox) throws -> ChatModel {
     let src = MemorySource()
     let path = "/c/projects/-r/s1.jsonl"
     src.set(path, "")
@@ -34,16 +37,16 @@ import Testing
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"status":{"state":"\#(state)","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#)])
     let deps = ChatDeps(
         locate: { _ in SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) },
-        source: src, send: { _, text in sent.withLock { $0.append(text) }; return true }, stop: { _ in "" }, approve: { _, _, _, _ in })
+        source: src, send: { _, text in sent.lock.withLock { $0.append(text) }; return true }, stop: { _ in "" }, approve: { _, _, _, _ in })
     return ChatModel(terminalID: "t1", store: store, deps: deps)
 }
 
 @MainActor @Test func relaySendsTheWrappedMessageToTheMainAgent() async throws {
-    let sent = Mutex<[String]>([])
+    let sent = SentBox()
     let model = try relayModel(state: "idle", sent: sent)
     model.draft = "my own draft"
     #expect(await model.relay(to: "a1b2", text: "  also clean dist  "))
-    let message = try #require(sent.withLock { $0 }.first)
+    let message = try #require(sent.lock.withLock { $0 }.first)
     #expect(message == #"Use SendMessage to tell your subagent "Subagent" (agent id a1b2): also clean dist"#)
     #expect(SubagentRelay.parse(message)?.text == "also clean dist")
     // The main composer's draft is untouched.
@@ -52,17 +55,17 @@ import Testing
 }
 
 @MainActor @Test func relayQueuesWhileTheMainAgentWorks() async throws {
-    let sent = Mutex<[String]>([])
+    let sent = SentBox()
     let model = try relayModel(state: "working", sent: sent)
     #expect(await model.relay(to: "a1", text: "hi"))
     #expect(model.pendingItems.first?.queued == true)
 }
 
 @MainActor @Test func relayWaitsWhileBlockedAndIgnoresEmptyText() async throws {
-    let sent = Mutex<[String]>([])
+    let sent = SentBox()
     let blocked = try relayModel(state: "blocked", sent: sent)
     #expect(await blocked.relay(to: "a1", text: "hi") == false)
     let idle = try relayModel(state: "idle", sent: sent)
     #expect(await idle.relay(to: "a1", text: "   ") == false)
-    #expect(sent.withLock { $0 }.isEmpty)
+    #expect(sent.lock.withLock { $0 }.isEmpty)
 }
