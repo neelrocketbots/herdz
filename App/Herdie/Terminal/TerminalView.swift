@@ -93,6 +93,7 @@ struct TerminalView: View {
                     }
                     .padding(10)
                     .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .accessibilityLabel("Command")
                 Button { Task { await model.send() } } label: {
                     Image(systemName: model.isSending ? "hourglass" : "arrow.up").frame(width: 36, height: 36)
@@ -145,10 +146,14 @@ struct KeyBar: View {
                     .glassEffect(armed ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
                     .accessibilityLabel(item.spokenName)
                     .accessibilityAddTraits(armed ? .isSelected : [])
+                    .accessibilityShowsLargeContentViewer { KeyCap(item: item, escapeSymbol: escapeSymbol) }
                 }
             }
         }
         .scrollClipDisabled()
+        // Keys stop growing at the first accessibility size, so the row still holds a useful handful;
+        // a long press shows the key large.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 

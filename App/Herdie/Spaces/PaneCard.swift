@@ -21,6 +21,7 @@ struct PaneCard: View {
     @State private var preview: PanePreviewModel
     /// The … button's size: grows with Dynamic Type, never below a 44 pt hit target.
     @ScaledMetric(relativeTo: .body) private var menuSize: CGFloat = 44
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         terminal: Terminal,
@@ -47,11 +48,20 @@ struct PaneCard: View {
     var body: some View {
         NavigationLink(value: Route.pane(terminal)) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    stateIcon
-                    if busy { ProgressView().controlSize(.small).accessibilityLabel("Working on it") }
-                    Spacer(minLength: max(menuSize, 44) - 4)   // room for the … menu
+                // At accessibility sizes the title wraps and the state goes under it.
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(3)
+                            .padding(.trailing, max(menuSize, 44) - 4)
+                        HStack(spacing: 8) { stateIcon; busyMark }
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        stateIcon
+                        busyMark
+                        Spacer(minLength: max(menuSize, 44) - 4)   // room for the … menu
+                    }
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(preview.lines.enumerated()), id: \.offset) { _, line in
@@ -118,6 +128,10 @@ struct PaneCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(state.word)
         }
+    }
+
+    @ViewBuilder private var busyMark: some View {
+        if busy { ProgressView().controlSize(.small).accessibilityLabel("Working on it") }
     }
 
     private var label: String {
