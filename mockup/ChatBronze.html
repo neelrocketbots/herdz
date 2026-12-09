@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Herdz — chat, bronze (mockup)</title>
+<style>
+/* Canvas */
+*{box-sizing:border-box}
+body{margin:0;background:#0B0B0B;color:#E8E4DE;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.canvas{padding:48px;width:max-content}
+.canvas>header{height:72px}
+.canvas>header h1{margin:0;font:600 22px/1.2 -apple-system,system-ui,sans-serif;letter-spacing:-.01em}
+.canvas>header p{margin:6px 0 0;font-size:14px;color:#9A958E}
+.row{display:flex;gap:40px;margin-bottom:56px;align-items:flex-start}
+.cell{width:393px}
+.cell>.cap{height:40px;font-size:13px;line-height:1.35;font-weight:600;color:#B9B3AA;overflow:hidden}
+.cell>.cap span{font-weight:400;color:#7E7972;display:block}
+
+/* Themes */
+.dark{--bg:#141414;--fg:#F1EDE7;--fg2:#A39E97;--fg3:#77736D;--bubble:#2B2A28;--bubble-fg:#F1EDE7;
+  --glass:rgba(40,39,38,.84);--glass-rim:rgba(255,255,255,.11);--glass-hi:rgba(255,255,255,.09);--glass-shadow:0 10px 30px rgba(0,0,0,.5);
+  --card:rgba(34,33,32,.90);--panel:rgba(255,255,255,.065);--chip:rgba(255,255,255,.085);
+  --row:rgba(255,255,255,.055);--code:#1D1C1B;--code-rim:rgba(255,255,255,.08);--icode:rgba(255,255,255,.08);
+  --accent:#C89260;--accent-fill:#9C6A3A;--accent-dim:rgba(156,106,58,.38);--arrow:#FFFFFF;--arrow-dim:rgba(255,255,255,.45);
+  --orange:#FF9F0A;--green:#30D158;--red:#FF453A;--pink:#FF6BB5;--scrim:rgba(0,0,0,.42)}
+.light{--bg:#FFFFFF;--fg:#1D1B18;--fg2:#66615A;--fg3:#8E8982;--bubble:#EDECE9;--bubble-fg:#1D1B18;
+  --glass:rgba(250,249,247,.88);--glass-rim:rgba(0,0,0,.08);--glass-hi:rgba(255,255,255,.9);--glass-shadow:0 8px 26px rgba(0,0,0,.12);
+  --card:rgba(250,249,247,.86);--panel:rgba(0,0,0,.045);--chip:rgba(0,0,0,.055);
+  --row:#F4F3F0;--code:#F6F5F2;--code-rim:rgba(0,0,0,.07);--icode:rgba(0,0,0,.06);
+  --accent:#8F6234;--accent-fill:#8F6234;--accent-dim:rgba(143,98,52,.32);--arrow:#FFFFFF;--arrow-dim:rgba(255,255,255,.75);
+  --orange:#B04600;--green:#1A7530;--red:#D70015;--pink:#D6247F;--scrim:rgba(0,0,0,.18)}
+
+/* Phone */
+.phone{position:relative;width:393px;height:852px;overflow:hidden;background:var(--bg);color:var(--fg);border-radius:44px;
+  font-size:17px;line-height:1.42;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.light.phone{box-shadow:0 0 0 1px rgba(255,255,255,.2)}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+svg.i.s{width:18px;height:18px}
+svg.i.xs{width:15px;height:15px}
+.statusbar{position:absolute;top:0;left:0;right:0;height:54px;display:flex;align-items:center;justify-content:space-between;padding:6px 34px 0 46px;z-index:5;font:600 17px -apple-system,system-ui;color:var(--fg)}
+.statusbar .sb{display:flex;gap:6px;align-items:center}
+.glass{background:var(--glass);backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);
+  border:.5px solid var(--glass-rim);box-shadow:inset 0 1px 0 var(--glass-hi),var(--glass-shadow)}
+
+/* Top bar */
+.topbar{position:absolute;top:58px;left:16px;right:16px;height:44px;display:flex;gap:8px;align-items:center;z-index:4}
+.circle{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;color:var(--fg);flex-shrink:0}
+.title{flex:1;min-width:0;height:44px;border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 14px}
+.title b{font-size:15px;font-weight:600;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.title small{font-size:12px;line-height:1.25;color:var(--fg2);display:flex;align-items:center;gap:5px;white-space:nowrap;max-width:100%}
+.title small .sub{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.caret{display:inline-block;width:2px;height:20px;background:var(--accent);vertical-align:-4px;margin-left:1px}
+.dot{width:6px;height:6px;border-radius:3px;display:inline-block}
+.trail{height:44px;border-radius:22px;display:flex;align-items:center;padding:0 2px;flex-shrink:0}
+.trail>.t{width:42px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--fg)}
+.act{gap:3px;font:600 13px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.ring{position:relative;width:30px;height:30px}
+.ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.ring span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:600 11px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--fg)}
+
+/* Content */
+.content{position:absolute;left:0;right:0;top:0;bottom:0;padding:0 16px;display:flex;flex-direction:column;gap:14px}
+.content p{margin:0}
+.content h2{margin:4px 0 -4px;font-size:22px;font-weight:700;letter-spacing:-.01em}
+.me{align-self:flex-end;max-width:78%;padding:9px 14px;border-radius:20px;background:var(--bubble);color:var(--bubble-fg)}
+a.l{color:var(--accent);text-decoration:none}
+code{font:15px ui-monospace,"SF Mono",Menlo,monospace;background:var(--icode);border-radius:5px;padding:1px 4px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
+.tool{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:20px;background:var(--row);min-height:60px}
+.tool .tt{flex:1;min-width:0;display:flex;flex-direction:column}
+.tool .tt span:last-child{font:15px ui-monospace,"SF Mono",Menlo,monospace;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tool .chev{color:var(--fg3)}
+.codeblock{position:relative;border-radius:14px;background:var(--code);border:.5px solid var(--code-rim);padding:12px 44px 12px 14px;font:14px/1.55 ui-monospace,"SF Mono",Menlo,monospace}
+.codeblock .cp{position:absolute;right:12px;top:12px;color:var(--fg3)}
+.kw{color:#C792EA}.light .kw{color:#9B2393}.nm{color:#E2B86B}.light .nm{color:#1C00CF}.cm{color:var(--fg3)}
+.edge-top{position:absolute;left:0;right:0;top:0;height:150px;z-index:3;pointer-events:none;
+  background:linear-gradient(to bottom,var(--bg) 50%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);-webkit-mask-image:linear-gradient(to bottom,#000 70%,transparent);mask-image:linear-gradient(to bottom,#000 70%,transparent)}
+.edge-bot{position:absolute;left:0;right:0;bottom:0;height:150px;z-index:3;pointer-events:none;
+  background:linear-gradient(to top,var(--bg) 18%,transparent)}
+
+/* Composer card */
+.composer{position:absolute;left:12px;right:12px;bottom:30px;z-index:4;border-radius:28px;padding:8px;display:flex;flex-direction:column;gap:8px;
+  background:var(--card);backdrop-filter:blur(28px) saturate(160%);-webkit-backdrop-filter:blur(28px) saturate(160%);
+  border:.5px solid var(--glass-rim);box-shadow:inset 0 1px 0 var(--glass-hi),var(--glass-shadow)}
+.composer.bash{border:1.5px solid var(--pink)}
+.inrow{display:flex;align-items:flex-end;gap:6px}
+.btn{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--fg);background:var(--chip)}
+.btn.off{color:var(--fg3)}
+.field{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;padding:0 6px 0 8px;font-size:17px;color:var(--fg)}
+.field.multi{display:block;padding:11px 6px 11px 8px;line-height:1.3}
+.field.ph{color:var(--fg2)}
+.send{width:44px;height:44px;border-radius:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--accent-fill);color:var(--arrow)}
+.send.idle{background:var(--accent-dim);color:var(--arrow-dim)}
+.send.stop{background:var(--red)}
+.notice{border-radius:20px;background:var(--panel);padding:12px 12px 12px 14px;display:flex;gap:12px;align-items:center;font-size:15px;line-height:1.35;color:var(--fg2)}
+.notice b{color:var(--fg);font-weight:600}
+.notice .ic{color:var(--fg2)}
+.notice .act-btn{margin-left:auto;min-height:44px;padding:0 4px 0 8px;display:flex;align-items:center;color:var(--accent);font-weight:600;white-space:nowrap}
+.approve{height:50px;border-radius:25px;background:#FF9F0A;color:#000;display:flex;align-items:center;justify-content:center;gap:8px;font:600 17px -apple-system,system-ui,sans-serif}
+.keys{display:flex;gap:6px;overflow:hidden;align-items:center;-webkit-mask-image:linear-gradient(to right,#000 86%,transparent);mask-image:linear-gradient(to right,#000 86%,transparent)}
+.kc{height:36px;min-width:44px;margin:4px 0;padding:0 11px;border-radius:18px;background:var(--chip);display:flex;align-items:center;justify-content:center;
+  font:600 13px ui-monospace,"SF Mono",Menlo,monospace;color:var(--fg);white-space:nowrap;flex-shrink:0}
+.kc.on{background:var(--accent-fill);color:#fff}
+.jump{position:absolute;left:50%;transform:translateX(-50%);z-index:4}
+
+/* Empty */
+.empty{position:absolute;left:0;right:0;top:300px;display:flex;flex-direction:column;align-items:center;gap:16px}
+.empty img{width:64px;height:64px;border-radius:16px;box-shadow:0 0 0 .5px rgba(255,255,255,.14)}
+.empty .serif{font:400 23px/1.2 ui-serif,"New York",Georgia,serif;color:var(--fg)}
+
+/* Voice */
+.rec{display:flex;align-items:center;gap:10px;min-height:44px;flex:1;min-width:0;padding-left:6px}
+.rec .timer{display:flex;align-items:center;gap:6px;font:500 15px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--fg)}
+.rec .timer .dot{background:var(--red);width:8px;height:8px;border-radius:4px}
+.wave{flex:1;display:flex;align-items:center;gap:2.5px;height:28px;overflow:hidden}
+.wave i{display:block;width:3px;border-radius:1.5px;background:var(--accent);flex-shrink:0}
+.wave i.q{opacity:.35}
+.cancel{margin-right:14px;font-size:13px;color:var(--fg2);display:flex;align-items:center;gap:2px;white-space:nowrap}
+.mic-held{width:44px;height:44px;border-radius:22px;background:var(--accent-fill);color:#fff;display:flex;align-items:center;justify-content:center;
+  transform:scale(1.32);box-shadow:0 0 0 7px rgba(200,146,96,.16),0 0 0 15px rgba(200,146,96,.07);flex-shrink:0}
+.live{padding:6px 10px 2px;font-size:17px;color:var(--fg)}
+.live .part{color:var(--fg3)}
+.lock{position:absolute;right:22px;z-index:5;width:40px;height:76px;border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:10px 0;color:var(--fg2)}
+.undo-chip{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--fg2);padding:0 6px 0 10px}
+.undo-chip .u{margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--accent);font-weight:600;min-height:32px;padding:0 8px}
+
+/* Menu */
+.menu{position:absolute;right:16px;top:110px;width:250px;border-radius:26px;z-index:6;padding:6px 0;overflow:hidden;
+  background:rgba(48,47,45,.86);backdrop-filter:blur(30px) saturate(170%);-webkit-backdrop-filter:blur(30px) saturate(170%);
+  border:.5px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 20px 50px rgba(0,0,0,.6)}
+.menu .mi{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 18px;font-size:17px;color:var(--fg)}
+.menu .mi.info{min-height:34px;font-size:14px;color:var(--fg2)}
+.menu .mi.info.tap{color:var(--fg)}
+.menu .mi .r{margin-left:auto;color:var(--fg3)}
+.menu .mi.stopc{color:#FF453A}
+.menu .sep{height:6px;background:rgba(0,0,0,.25);margin:6px 0}
+.menu .hd{font-size:12px;color:var(--fg3);padding:6px 18px 2px;letter-spacing:.01em}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:5}
+
+/* Specimens */
+.spec{display:flex;gap:40px;align-items:flex-start}
+.panel{background:#141414;border-radius:24px;padding:20px;box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.panel h3{margin:0 0 14px;font-size:13px;font-weight:600;color:#B9B3AA}
+.sw{display:flex;gap:14px}
+.sw figure{margin:0;width:112px}
+.sw .chip2{height:64px;border-radius:16px;display:flex;align-items:flex-end;padding:8px 10px;font:600 13px -apple-system,system-ui,sans-serif}
+.sw figcaption{font-size:12px;line-height:1.45;color:#A39E97;margin-top:8px}
+.sw figcaption b{color:#F1EDE7;font-weight:600;display:block}
+.states{display:flex;gap:22px}
+.states figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:12px;color:#A39E97;width:64px;text-align:center}
+.spin{width:18px;height:18px;border-radius:9px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff}
+.pmenu{width:240px;border-radius:22px;padding:6px 0;background:rgba(48,47,45,.9);border:.5px solid rgba(255,255,255,.12)}
+.pmenu .mi{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px;font-size:17px;color:#F1EDE7}
+.pmenu .mi .r{margin-left:auto;color:#C89260}
+.pmenu .sep{height:6px;background:rgba(0,0,0,.25);margin:6px 0}
+.note{font-size:12px;color:#7E7972;margin-top:10px;max-width:260px;line-height:1.45}
+.slot{border:1.5px dashed rgba(200,146,96,.55);border-radius:20px;padding:12px 14px;font-size:13px;color:#C89260}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 4.5 7.5 12l7.5 7.5"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18.5" cy="12" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="term" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m7 10 3 2-3 2M12.5 15H16"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="kbd" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M17.5 10h.01M8 14.5h8"/></symbol>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11l6-6 6 6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 5v13.5M6 13l6 6 6-6"/></symbol>
+    <symbol id="left" viewBox="0 0 24 24"><path d="M19 12H5.5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="M5 12h13.5M13 6l6 6-6 6"/></symbol>
+    <symbol id="stopc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><rect x="8.3" y="8.3" width="7.4" height="7.4" rx="1.4" fill="#fff" stroke="none"/></symbol>
+    <symbol id="stopo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="hand" viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5M11 10.5V4.5a1.5 1.5 0 0 1 3 0v6M14 10.5V6a1.5 1.5 0 0 1 3 0v7.5a6.5 6.5 0 0 1-6.5 6.5h-.6a6 6 0 0 1-5-2.7l-2.4-3.7a1.5 1.5 0 0 1 2.5-1.7L8 13"/></symbol>
+    <symbol id="offline" viewBox="0 0 24 24"><path d="M6 5h12.5a1.5 1.5 0 0 1 1.5 1.5V15M17 16H5.5A1.5 1.5 0 0 1 4 14.5V7M2 19h17M3 3l18 18"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.2 12.2 2.6 2.6 5-5.6"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></symbol>
+    <symbol id="pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+    <symbol id="micslash" viewBox="0 0 24 24"><path d="M15 10V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11a6.4 6.4 0 0 1-.4 2.2M12 17.5V21M3.5 3.5l17 17"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5.5" y="11" width="13" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+    <symbol id="chevup" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="chevl" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+    <symbol id="branch" viewBox="0 0 24 24"><circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7.5v9M18 10c0 4-6 3.5-11 7"/></symbol>
+    <symbol id="pr" viewBox="0 0 24 24"><circle cx="6" cy="5.5" r="2"/><circle cx="6" cy="18.5" r="2"/><circle cx="18" cy="18.5" r="2"/><path d="M6 7.5v9M18 16.5V9a3 3 0 0 0-3-3h-4M13 3.5 10.5 6 13 8.5"/></symbol>
+    <symbol id="ext" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 17 3.5-5"/></symbol>
+    <symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/></symbol>
+    <symbol id="paste" viewBox="0 0 24 24"><rect x="8.5" y="3" width="7" height="4" rx="1"/><path d="M15.5 5H17a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h1.5"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+    <symbol id="warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="window" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6 6.8h.01M8.5 6.8h.01"/></symbol>
+    <symbol id="xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></symbol>
+    <symbol id="send2" viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4-6.5z"/></symbol>
+    <symbol id="sbars" viewBox="0 0 24 16"><rect x="1" y="10" width="3.5" height="5" rx="1" fill="currentColor" stroke="none"/><rect x="7" y="7" width="3.5" height="8" rx="1" fill="currentColor" stroke="none"/><rect x="13" y="4" width="3.5" height="11" rx="1" fill="currentColor" stroke="none"/><rect x="19" y="1" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="batt" viewBox="0 0 30 14"><rect x="1" y="1" width="24" height="12" rx="3.5" stroke-width="1.2" opacity=".45"/><rect x="3" y="3" width="16" height="8" rx="2" fill="currentColor" stroke="none"/><path d="M27.5 5v4" stroke-width="1.6" opacity=".45"/></symbol>
+  </defs>
+</svg>
+
+<div class="canvas">
+<header>
+  <h1>Herdz chat — bronze</h1>
+  <p>393 × 852 pt. Accent bronze; warm near-black #141414; floating glass composer card; context ring in the top bar; hold-to-talk dictation.</p>
+</header>
+
+<div class="row" id="row1"></div>
+<div class="row" id="row2"></div>
+
+<!-- ============ ROW 3: specimens ============ -->
+<div class="spec">
+  <div class="panel">
+    <h3>Accent against the semantic colours (dark #141414 / light #FFFFFF)</h3>
+    <div class="sw">
+      <figure><div class="chip2" style="background:#C89260;color:#141414">Bronze</div><figcaption><b>#C89260</b>dark ink · 6.8:1 on #141414</figcaption></figure>
+      <figure><div class="chip2" style="background:#9C6A3A;color:#fff">Send fill</div><figcaption><b>#9C6A3A</b>dark fill · white 4.6:1</figcaption></figure>
+      <figure><div class="chip2" style="background:#8F6234;color:#fff">Bronze</div><figcaption><b>#8F6234</b>light ink + fill · 5.3:1 on white</figcaption></figure>
+      <figure><div class="chip2" style="background:#FF9F0A;color:#000">Needs you</div><figcaption><b>#FF9F0A</b>dark · light ink #B04600</figcaption></figure>
+      <figure><div class="chip2" style="background:#30D158;color:#000">Done</div><figcaption><b>#30D158</b>dark · light ink #1A7530</figcaption></figure>
+      <figure><div class="chip2" style="background:#FF453A;color:#000">Stop / error</div><figcaption><b>#FF453A</b>Stop Claude · deny fill #D70015</figcaption></figure>
+      <figure><div class="chip2" style="background:#FF6BB5;color:#000">Bash</div><figcaption><b>#FF6BB5</b>bash-mode border</figcaption></figure>
+    </div>
+  </div>
+  <div class="panel dark">
+    <h3>Input row: one trailing button that swaps</h3>
+    <div class="states">
+      <figure><div class="btn"><svg class="i"><use href="#mic"/></svg></div>Empty: mic</figure>
+      <figure><div class="send"><svg class="i" style="stroke-width:2.4"><use href="#up"/></svg></div>Text: send</figure>
+      <figure><div class="send"><div class="spin"></div></div>Sending</figure>
+      <figure><div class="send idle"><svg class="i" style="stroke-width:2.4"><use href="#up"/></svg></div>Offline / blocked</figure>
+    </div>
+    <h3 style="margin-top:22px">Mic while dictating</h3>
+    <div class="states">
+      <figure><div style="height:44px;display:flex;align-items:center"><div class="mic-held" style="transform:none"><svg class="i"><use href="#mic"/></svg></div></div>Held</figure>
+      <figure><div class="btn" style="background:var(--accent-fill);color:#fff"><svg class="i s"><use href="#stop"/></svg></div>Locked: tap ends</figure>
+      <figure><div class="btn off"><svg class="i"><use href="#micslash"/></svg></div>Off</figure>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>+ menu (keys toggle moves here)</h3>
+    <div class="pmenu">
+      <div class="mi"><svg class="i"><use href="#photo"/></svg>Photos</div>
+      <div class="mi"><svg class="i"><use href="#paste"/></svg>Paste image</div>
+      <div class="sep"></div>
+      <div class="mi"><svg class="i"><use href="#kbd"/></svg>Keys<svg class="i s r"><use href="#tick"/></svg></div>
+    </div>
+    <div class="note">Paste shows only while the clipboard holds an image. Keys is a toggle (checkmark when on); the key row then sits in the card above the input (frame 5).</div>
+  </div>
+  <div class="panel dark" style="width:409px">
+    <h3>Other notices inside the card</h3>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="notice"><svg class="i ic" style="color:var(--orange)"><use href="#warn"/></svg><div>Couldn’t send. The draft is kept.</div></div>
+      <div class="notice"><svg class="i ic"><use href="#send2"/></svg><div>Queued. Claude reads it after this step.</div></div>
+      <div class="notice"><svg class="i ic"><use href="#check"/></svg><div>Answered “Yes, allow once”</div></div>
+      <div class="notice" style="padding-top:2px;padding-bottom:2px"><svg class="i ic"><use href="#window"/></svg><div style="color:var(--fg)">/model is open on your Mac</div><div class="act-btn">Show</div><div class="act-btn" style="margin-left:0;color:var(--fg2)">Dismiss</div></div>
+      <div class="slot">ActivityRunningLine slot (feat/activity) sits here, first in the card</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+// Frames are composed from a few parts so every state shares one top bar and one composer.
+const I=(id,cls='')=>`<svg class="i ${cls}"><use href="#${id}"/></svg>`;
+const SB=`<div class="statusbar"><span>9:41</span><span class="sb"><svg class="i" style="width:20px;height:13px" viewBox="0 0 24 16"><use href="#sbars"/></svg><svg class="i" style="width:27px;height:13px" viewBox="0 0 30 14"><use href="#batt"/></svg></span></div>`;
+function ring(pct,light){
+  const c=pct>=80?(light?'#B04600':'#FF9F0A'):(light?'#8F6234':'#C89260');
+  const track=light?'rgba(0,0,0,.10)':'rgba(255,255,255,.14)';
+  return `<div class="t" aria-label="Context ${pct} percent used"><div class="ring"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="12.5" fill="none" stroke="${track}" stroke-width="3"/><circle cx="15" cy="15" r="12.5" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(78.54*Math.max(pct,2)/100).toFixed(1)} 78.54"/></svg><span>${pct}</span></div></div>`;
+}
+function topbar(o){
+  const dot=o.dot?`<span class="dot" style="background:var(--${o.dot})"></span>`:'';
+  return `<div class="topbar">
+    <div class="circle glass" aria-label="Back">${I('back')}</div>
+    <div class="title glass"><b>${o.name}</b><small>${dot}<span class="sub">${o.sub}</span></small></div>
+    <div class="trail glass">
+      ${o.stop?`<div class="t" style="color:var(--red)" aria-label="Stop Claude">${I('stopc')}</div>`:''}
+      ${ring(o.pct,o.light)}
+      ${o.act?`<div class="t act" aria-label="Activity, ${o.act} running">${I('term','s')}${o.act}</div>`:''}
+      <div class="t" aria-label="More">${I('dots')}</div>
+    </div></div>`;
+}
+const SEND=`<div class="send" aria-label="Send">${I('up')}</div>`;
+const SEND_OFF=`<div class="send idle" aria-label="Send">${I('up')}</div>`;
+const MIC=`<div class="btn" aria-label="Dictate. Hold to talk">${I('mic')}</div>`;
+function inrow(o){
+  const field=o.text?`<div class="field${o.multi?' multi':''}">${o.text}</div>`:`<div class="field ph"${o.off?' style="color:var(--fg3)"':''}>${o.ph||'Reply to Claude or hold to talk'}</div>`;
+  const trail=o.trail||(o.text?SEND:MIC);
+  return `<div class="inrow"><div class="btn${o.off?' off':''}" aria-label="Add">${I('plus')}</div>${field}${trail}</div>`;
+}
+function composer(o){return `<div class="composer${o.bash?' bash':''}">${o.top||''}${o.row??inrow(o)}</div>`}
+function phone(theme,inner){return `<div class="phone ${theme}">${SB}${inner}<div class="edge-top"></div><div class="edge-bot"></div></div>`}
+// edges sit under the bars: reorder so bars come after edges
+function frame(n,cap,sub,theme,parts){
+  return `<div class="cell"><div class="cap">${n} · ${cap}<span>${sub}</span></div><div class="phone ${theme}">${SB}${parts.content||''}<div class="edge-top"></div><div class="edge-bot"></div>${parts.over||''}</div></div>`;
+}
+const tool=(icon,name,arg,color='var(--fg2)')=>`<div class="tool"><svg class="i" style="color:${color}"><use href="#${icon}"/></svg><div class="tt"><span>${name}</span><span>${arg}</span></div>${I('chev','s chev')}</div>`;
+const CONVO=(pad)=>`<div class="content" style="padding-top:${pad}px">
+  <p>I'll wrap both <code>fetch</code> calls in the retry helper and give each a 10 s timeout.</p>
+  <div class="me">Add the same retry to the webhook sender, then open a PR</div>
+  ${tool('pencil','Edit','src/webhook/sender.ts')}
+  ${tool('check','Bash','npm test')}
+  <h2>Done</h2>
+  <p>Updated <a class="l">src/webhook/sender.ts:40</a> and the <a class="l">README</a>. Run <code>npm test</code> then <code>git status</code>, or see <a class="l">docs</a>.</p>
+  <div class="codeblock"><span class="kw">await</span> retry(() =&gt; send(hook), { tries: <span class="nm">4</span> })${I('copy','s cp')}</div>
+  <p>PR <a class="l">#112</a> is open. Checking CI now…</p></div>`;
+const SHORT=`<div class="content" style="padding-top:150px">
+  <p>Both senders now retry four times with backoff. Want me to add the same to the Slack notifier?</p>
+  ${tool('check','Bash','npm test')}</div>`;
+const JUMP=`<div class="jump circle glass" style="bottom:106px" aria-label="Jump to latest">${I('down')}</div>`;
+const KEYS=`<div class="keys"><div class="kc">esc</div><div class="kc on">ctrl</div><div class="kc">alt</div><div class="kc">tab</div><div class="kc">⇧tab</div><div class="kc">${I('left','xs')}</div><div class="kc">${I('up','xs')}</div><div class="kc">${I('down','xs')}</div><div class="kc">${I('right','xs')}</div><div class="kc">return</div><div class="kc">^C</div></div>`;
+const wave=()=>[6,9,14,20,12,8,16,24,18,10,7,13,22,26,15,9,12,19,14,8,6,10,7,5,4,4,4,4].map((h,i)=>`<i style="height:${h}px"${i>21?' class="q"':''}></i>`).join('');
+const working={name:'upglance',sub:'Working · ~/Dev/upglance',pct:61,act:1};
+const idle={name:'upglance',sub:'Idle · ~/Dev/upglance',pct:42};
+
+const row1=[
+  frame(1,'Working','dark · empty input shows the mic','dark',{content:CONVO(40),over:topbar(working)+JUMP+composer({})}),
+  frame(2,'Text typed','dark · send replaces mic','dark',{content:CONVO(-6),over:topbar({...idle,pct:61,act:1})+composer({text:'Looks good, merge it'})}),
+  frame(3,'Empty chat','dark','dark',{content:`<div class="empty"><img src="../.worktrees/chat-look/App/Herdz/Assets.xcassets/Logo.imageset/Logo.png" alt=""><div class="serif">Nothing here yet</div></div>`,
+    over:topbar({...idle,pct:2})+composer({})}),
+  frame(4,'Needs approval, offline','dark','dark',{content:`<div class="content" style="padding-top:170px"><div class="me">Clean the build folder and rebuild</div><p>The old output is stale, so I'll remove it first and run a fresh build.</p>${tool('hand','Bash','rm -rf build','var(--orange)')}</div>`,
+    over:topbar({name:'acme-web',sub:'Needs you · main',dot:'orange',pct:86})+composer({off:true,ph:'Waiting for approval',
+      top:`<div class="notice">${I('offline','ic')}<div><b>Reconnecting…</b><br>Can’t reach your Mac. Is Tailscale on?</div><div class="act-btn">Retry</div></div><div class="approve">${I('hand','s')}Needs your approval</div>`,
+      trail:`<div class="btn off" aria-label="Dictate">${I('mic')}</div>`})}),
+  frame(5,'Bash mode, key row on','dark','dark',{content:`<div class="content" style="padding-top:132px"><p>Both senders now retry four times with backoff. Tests pass.</p>${tool('check','Bash','npm test')}<div class="me mono" style="font-size:16px">!git log --oneline -3</div><div class="codeblock" style="padding-right:14px">a41c2e0 feat: retry webhook sends<br>9f03b71 test: fake timers<br>51de8aa chore: bump deps</div></div>`,
+    over:topbar({...idle,sub:'Idle · feat/retry'})+composer({bash:true,top:KEYS,text:'!git status --short'})}),
+];
+const row2=[
+  frame(6,'Working','light','light',{content:CONVO(40),over:topbar({...working,light:true})+JUMP+composer({})}),
+  frame(7,'Dictating, mic held','dark · release keeps the text, slide left cancels, slide up locks','dark',{content:SHORT,
+    over:topbar(idle)+`<div class="lock glass" style="bottom:176px" aria-label="Slide up to lock">${I('lock','s')}${I('chevup','xs')}</div>`+
+    composer({top:`<div class="live">Yes, and cap the backoff at thirty seconds <span class="part">so it doesn’t</span></div>`,
+      row:`<div class="inrow" style="align-items:center"><div class="rec"><span class="timer"><span class="dot"></span>0:07</span><div class="wave">${wave()}</div><span class="cancel">${I('chevl','xs')}Slide to cancel</span></div><div class="mic-held" aria-label="Recording">${I('mic')}</div><div style="width:6px"></div></div>`})}),
+  frame(8,'Transcribed','dark · edit, then send; nothing sent yet','dark',{content:SHORT,
+    over:topbar(idle)+composer({top:`<div class="undo-chip">${I('mic','xs')}Dictated 0:09<div class="u">${I('undo','xs')}Undo</div></div>`,
+      text:'Yes, and cap the backoff at thirty seconds so it doesn’t stall the queue.<span class="caret"></span>',multi:true})}),
+  frame(9,'Microphone off','dark','dark',{content:SHORT,
+    over:topbar(idle)+composer({ph:'Reply to Claude',
+      top:`<div class="notice">${I('micslash','ic')}<div>Herdz can’t use the microphone. Turn it on in Settings to dictate.</div><div class="act-btn">Settings</div></div>`,
+      trail:`<div class="btn off" aria-label="Dictate, unavailable">${I('micslash')}</div>`})}),
+  frame(10,'More menu while working','dark · info replaces the status strip; Stop lives here','dark',{content:CONVO(64),
+    over:topbar(working)+composer({})+`<div class="scrim"></div><div class="menu">
+      <div class="mi info">${I('cpu','s')}Opus 4.5</div>
+      <div class="mi info">${I('gauge','s')}Context 61% · 122k of 200k</div>
+      <div class="mi info">${I('branch','s')}feat/retry</div>
+      <div class="mi info tap">${I('pr','s')}PR #112 · open${I('ext','xs r')}</div>
+      <div class="sep"></div>
+      <div class="mi">${I('term')}Terminal</div>
+      <div class="mi">${I('grid')}Space</div>
+      <div class="mi">${I('window')}Status line</div>
+      <div class="sep"></div>
+      <div class="mi stopc">${I('stopo')}Stop Claude</div></div>`}),
+];
+document.getElementById('row1').innerHTML=row1.join('');
+document.getElementById('row2').innerHTML=row2.join('');
+</script>
+</body>
+</html>
