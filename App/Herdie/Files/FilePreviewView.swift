@@ -55,7 +55,7 @@ struct FilePreviewView: View {
                 }
                 if model.canJump {
                     ToolbarItem(placement: .primaryAction) {
-                        Button { lineText = ""; askLine = true } label: { Image(systemName: "arrow.down.to.line") }
+                        Button { lineText = ""; askLine = true } label: { Image(systemName: "number") }
                             .accessibilityLabel("Go to line")
                     }
                 }

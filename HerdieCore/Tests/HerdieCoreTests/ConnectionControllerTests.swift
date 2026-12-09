@@ -21,6 +21,28 @@ struct ConnectionControllerTests {
         #expect(c.state == .idle)
     }
 
+    @Test func configDirsFoundAtConnectAreKnown() async throws {
+        let opener = FakeOpener(terminals: [])
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        #expect(c.configDirs?.known == [])                 // the fake Mac lists none: none, not unknown
+        await c.disconnect()
+    }
+
+    @Test func failedConfigDirDiscoveryIsUnknownNotNone() async throws {
+        let opener = FakeOpener(terminals: [])
+        opener.failing = ["machine.exec"]
+        let c = ConnectionController(store: HerdrStore(), timing: fast, makeOpener: { opener }, mapError: ConnectionError.from)
+        c.connect()
+        try await waitUntil { c.state == .connected }
+        let dirs = try #require(c.configDirs)
+        #expect(dirs.known == nil)
+        // Just tried at connect: the chat gets a short error rather than "no session".
+        await #expect(throws: ActionError.other(ConfigDirectories.failedMessage)) { try await dirs.locate(pid: 7, files: MapFiles(files: [:])) }
+        await c.disconnect()
+    }
+
     @Test func appliesEventsFromEventsChannel() async throws {
         let opener = FakeOpener(terminals: [try Fixture.json("terminal-claude.json")])
         let store = HerdrStore()

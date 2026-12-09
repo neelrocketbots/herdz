@@ -21,9 +21,12 @@ public actor SubagentTracker {
     public static let listTimeout = 10
     /// Meta and transcript reads in flight at once, per refresh.
     public static let readWidth = 6
+    /// One refresh, listing and reads together, at most this long (the listing's own limit is `listTimeout`).
+    public static let refreshDeadline: Duration = .seconds(20)
 
     let source: any TranscriptSource
     let runner: any CommandRunner
+    let deadline: Duration
     private var directory: String?
     private var metas: [String: SubagentMeta] = [:]
     private var readers: [String: TranscriptReader] = [:]
@@ -31,19 +34,37 @@ public actor SubagentTracker {
     private var readAt: [String: Int] = [:]
     private var last: Task<SubagentSnapshot, Error>?
 
-    public init(source: any TranscriptSource, runner: any CommandRunner) {
-        self.source = source; self.runner = runner
+    public init(source: any TranscriptSource, runner: any CommandRunner, deadline: Duration = SubagentTracker.refreshDeadline) {
+        self.source = source; self.runner = runner; self.deadline = deadline
     }
 
+    /// A refresh that ran past `deadline`: its reads were cancelled.
+    public struct TimedOut: Error, Equatable, Sendable {}
+
     /// `linkedIDs`: agent ids the chat already knows (from `agentId:` result lines); their metas are read too.
+    /// Refreshes run in order, each within `deadline`: a read that never returns (a link gone quiet) is cancelled
+    /// then, so it can't hold up the later ones. Cancelling the caller cancels its own refresh's reads.
     public func refresh(session: SessionRef, linkedIDs: Set<String> = [], tails: Tails = .running) async throws -> SubagentSnapshot {
         let previous = last
+        let deadline = deadline
         let task = Task {
             _ = try? await previous?.value
-            return try await self.perform(session: session, linkedIDs: linkedIDs, tails: tails)
+            try Task.checkCancellation()
+            return try await Self.within(deadline) { try await self.perform(session: session, linkedIDs: linkedIDs, tails: tails) }
         }
         last = task
-        return try await task.value
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    /// `op`'s result, or `TimedOut` once `limit` passes, with `op` cancelled (and waited for: reads end on cancel).
+    static func within<T: Sendable>(_ limit: Duration, _ op: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T?.self) { group in
+            group.addTask { try await op() }
+            group.addTask { try await Task.sleep(for: limit); return nil }
+            defer { group.cancelAll() }
+            guard let first = try await group.next(), let value = first else { throw TimedOut() }
+            return value
+        }
     }
 
     private func perform(session: SessionRef, linkedIDs: Set<String>, tails: Tails) async throws -> SubagentSnapshot {

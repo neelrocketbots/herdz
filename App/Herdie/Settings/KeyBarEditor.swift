@@ -5,9 +5,13 @@ import HerdieCore
 /// catalog to add. Chat's key row and the Terminal screen both use this bar.
 struct KeyBarEditor: View {
     @Environment(Preferences.self) private var prefs
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The key just added: scrolled to and highlighted for a moment, since it lands at the end of the list.
+    @State private var added: KeyBarItem?
 
     var body: some View {
         @Bindable var prefs = prefs
+        ScrollViewReader { proxy in
         List {
             Section {
                 KeyBar(items: prefs.keyBar) { _ in }
@@ -17,6 +21,8 @@ struct KeyBarEditor: View {
             Section("In the bar") {
                 ForEach(prefs.keyBar, id: \.self) { item in
                     KeyBarItemRow(item: item)
+                        .id(item)
+                        .listRowBackground(item == added ? Color.accentColor.opacity(0.18) : nil)
                 }
                 .onMove { prefs.keyBar.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { prefs.keyBar = KeyBarLayout.removing($0, from: prefs.keyBar) }
@@ -30,7 +36,7 @@ struct KeyBarEditor: View {
                 let more = KeyBarLayout.available(in: prefs.keyBar)
                 Menu {
                     ForEach(more, id: \.self) { item in
-                        Button { prefs.keyBar.append(item) } label: { Label(item.spokenName, systemImage: item.symbol ?? "plus") }
+                        Button { add(item, proxy: proxy) } label: { Label(item.spokenName, systemImage: item.symbol ?? "plus") }
                     }
                 } label: { Image(systemName: "plus") }
                     .disabled(more.isEmpty)
@@ -40,6 +46,23 @@ struct KeyBarEditor: View {
                 Button { prefs.keyBar = KeyBarLayout.standard } label: { Image(systemName: "arrow.counterclockwise") }
                     .accessibilityLabel("Reset keys")
             }
+        }
+        .task(id: added) {
+            guard added != nil else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { withAnimation { added = nil } }
+        }
+        }
+    }
+
+    private func add(_ item: KeyBarItem, proxy: ScrollViewProxy) {
+        prefs.keyBar.append(item)
+        added = item
+        AccessibilityNotification.Announcement("Added \(item.spokenName)").post()
+        Task { @MainActor in
+            // After the new row is laid out.
+            try? await Task.sleep(for: .milliseconds(100))
+            if reduceMotion { proxy.scrollTo(item, anchor: .center) } else { withAnimation { proxy.scrollTo(item, anchor: .center) } }
         }
     }
 }

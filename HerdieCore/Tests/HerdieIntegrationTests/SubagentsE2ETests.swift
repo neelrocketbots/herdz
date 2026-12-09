@@ -122,13 +122,13 @@ extension LocalHCTests {
         let stale = ApprovalExpectation(toolUseID: asking.call.id,
                                         prompt: PromptStamp(statusMs: (prompt.statusMs ?? 0) + 1, msg: prompt.msg))
         do {
-            try await actions.approve(terminal: terminal, decision: .yes, expected: stale) { _ in asking.call.id }
+            try await actions.approve(terminal: terminal, decision: .yes, expected: stale) { _ in .named(asking.call.id) }
             Issue.record("approve with a stale prompt should throw")
         } catch ActionError.promptChanged {}
         // A re-check naming another call: refused, nothing typed.
         do {
             try await actions.approve(terminal: terminal, decision: .yes,
-                                      expected: ApprovalExpectation(toolUseID: asking.call.id, prompt: prompt)) { _ in "toolu_other" }
+                                      expected: ApprovalExpectation(toolUseID: asking.call.id, prompt: prompt)) { _ in .named("toolu_other") }
             Issue.record("approve with a different pending call should throw")
         } catch ActionError.promptChanged {}
         #expect(!FileManager.default.fileExists(atPath: scratch + "/sub.txt"))
@@ -137,7 +137,7 @@ extension LocalHCTests {
         // The matching prompt: Allow types keys.
         try await actions.approve(terminal: terminal, decision: .yes,
                                   expected: ApprovalExpectation(toolUseID: asking.call.id, prompt: prompt)) { live in
-            try await target(for: live)?.call.id
+            try await target(for: live).map { LiveCall.named($0.call.id) } ?? .unknown
         }
         try await Self.waitFor("sub.txt") { FileManager.default.fileExists(atPath: scratch + "/sub.txt") }
         try await Self.waitFor("subagent finished") {

@@ -237,7 +237,7 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     app.store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"foreground":{"pid":1,"argv":["claude"]}}"#)])
     app.store.setLayout(try HerdrLayout(doc: JSONValue(parsing: #"{"spaces":[{"id":"s","name":"web","panes":[]}]}"#)))
     #expect(!app.store.layout.spaces.isEmpty)
-    app.banners.previewShow(.blocked("t1"), heading: "web", title: "x")
+    app.banners.previewShow(.blocked("t1"), name: "web", detail: "x")
     let before = app.chatModel(for: "t1")
     await app.switchMac(to: b.id)
     #expect(configs.currentID == b.id)
@@ -403,6 +403,28 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     await app.stopConnection()
 }
 
+/// A prompt card's keys are bound to the Mac the deps were built for, like `approve`.
+@MainActor @Test func anAnswerBuiltForOneMacNeverReachesAnother() async throws {
+    let (defaults, configs, _, b) = try twoMacs()
+    let macA = RecordingOpener(), macB = RecordingOpener()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { target, _, _, _ in target.host == "a" ? macA : macB })
+    app.startConnection()
+    try await waitConnected(app)
+    let chat = app.chatDeps()
+    let run = PromptRun(statusKind: "permission",
+                        expected: ApprovalExpectation(toolUseID: nil, prompt: PromptStamp(statusMs: 1, msg: "approve plan")),
+                        steps: PromptSteps.escape)
+    _ = try? await chat.answer("t1", run) { _ in .unknown }   // still Mac A: its check goes there
+    #expect(macA.actions.contains("terminal.get"))
+    await app.switchMac(to: b.id)
+    try await waitConnected(app)
+    await #expect(throws: ActionError.offline) { try await chat.answer("t1", run) { _ in .unknown } }
+    #expect(macB.actions.isEmpty)
+    await app.stopConnection()
+}
+
 @MainActor @Test func aMacChangeBumpsTheGeneration() async throws {
     let (defaults, configs, _, b) = try twoMacs()
     let app = AppModel(configs: configs, defaults: defaults,
@@ -444,4 +466,19 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     _ = await catalog.load(configDir: "/c", cwd: "/r")
     #expect(macC.log.all.filter { $0 == "machine.exec" }.count > execs)
     await app.stopConnection()
+}
+
+@MainActor @Test func machineRowDetailSaysStateVersionAndPlace() {
+    let a = MacConfig(id: UUID(), name: "my-macbook-pro", target: SSHTarget(host: "my-macbook-pro", username: "neel"), pinnedHostKey: nil)
+    let b = MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio.local", username: "neel"), pinnedHostKey: nil)
+    #expect(MachineRow.detail(mac: a, status: .connected, others: [a, b], hcVersion: "0.1.23") == "Connected · hc 0.1.23")
+    #expect(MachineRow.detail(mac: a, status: .connecting, others: [a, b], hcVersion: "0.1.23") == "Connecting")
+    #expect(MachineRow.detail(mac: b, status: .other, others: [a, b], hcVersion: nil) == "studio.local")
+}
+
+@MainActor @Test func machineRowDetailShowsTheUserWhenTwoMacsShareAHost() {
+    let a = MacConfig(id: UUID(), name: "work", target: SSHTarget(host: "127.0.0.1", username: "neel"), pinnedHostKey: nil)
+    let b = MacConfig(id: UUID(), name: "test", target: SSHTarget(host: "127.0.0.1", username: "ci"), pinnedHostKey: nil)
+    #expect(MachineRow.detail(mac: b, status: .other, others: [a, b], hcVersion: nil) == "ci@127.0.0.1")
+    #expect(MachineRow.detail(mac: a, status: .failed, others: [a, b], hcVersion: nil) == "Can't connect · neel@127.0.0.1")
 }

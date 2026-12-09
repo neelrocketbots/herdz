@@ -87,7 +87,7 @@ private let planPrompt = """
 @Test func allowOnAPlanPressesManualApproveNotAutoMode() async throws {
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", statusKind: "permission", screen: planPrompt, record: rec))
-    try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+    try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_9") })
     #expect(rec.calls.contains("terminal.keys [\"2\"]"))
     #expect(!rec.calls.contains("terminal.keys [\"1\"]"))
 }
@@ -97,16 +97,16 @@ private let planPrompt = """
     let screen = " ❯ 1. Yes, and use auto mode\n   2. Tell Claude what to change\n"
     let actions = AgentActions(client: await client(status: "blocked", statusKind: "permission", screen: screen, record: rec))
     await #expect(throws: ActionError.other(AgentActions.answerInTerminal)) {
-        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_9") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }
 
 @Test func optionsAreTheLastNumberedBlockWithTheCursor() {
-    #expect(PromptOptions.parse(planPrompt).map(\.label) == ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"])
-    #expect(PromptOptions.allowOnceKey(bashPrompt) == "1")
-    #expect(PromptOptions.parse("1. Yes\n2. No\n").isEmpty)   // no cursor: markdown, not a prompt
-    #expect(PromptOptions.allowOnceKey(" ❯ 1. Yes, and tell Claude what to do next\n   2. No\n") == nil)
+    #expect(PromptScreen.parse(planPrompt).rows.map(\.label) == ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"])
+    #expect(PromptScreen.allowOnceKey(bashPrompt) == "1")
+    #expect(PromptScreen.parse("1. Yes\n2. No\n").rows.isEmpty)   // no cursor: markdown, not a prompt
+    #expect(PromptScreen.allowOnceKey(" ❯ 1. Yes, and tell Claude what to do next\n   2. No\n") == nil)
 }
 
 /// The fake terminal.get sends no `status_ms` or `msg` unless asked.
@@ -115,7 +115,7 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
 @Test func approveSendsKeysWhenStillBlockedOnSameRequest() async throws {
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", record: rec))
-    try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+    try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_9") })
     #expect(rec.calls.contains("terminal.keys [\"1\"]"))
 }
 
@@ -123,7 +123,7 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "working", record: rec))
     await #expect(throws: ActionError.promptChanged) {
-        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_9") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }
@@ -132,7 +132,7 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", record: rec))
     await #expect(throws: ActionError.promptChanged) {
-        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_10" })
+        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_10") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }
@@ -141,10 +141,10 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", record: rec))
     await #expect(throws: ActionError.promptChanged) {
-        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: nil, prompt: nil), currentPending: { _ in nil })
+        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: nil, prompt: nil), currentPending: { _ in .unknown })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
-    try await actions.approve(terminal: "t1", decision: .no, expected: ApprovalExpectation(toolUseID: nil, prompt: nil), currentPending: { _ in nil })
+    try await actions.approve(terminal: "t1", decision: .no, expected: ApprovalExpectation(toolUseID: nil, prompt: nil), currentPending: { _ in .unknown })
     #expect(rec.calls.contains("terminal.keys [\"esc\"]"))
 }
 
@@ -184,7 +184,7 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", record: rec))
     await #expect(throws: ActionError.promptChanged) {
-        try await actions.approve(terminal: "t1", decision: .no, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_10" })
+        try await actions.approve(terminal: "t1", decision: .no, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_10") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }
@@ -193,7 +193,7 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", statusKind: kind, record: rec))
     await #expect(throws: ActionError.promptChanged) {
-        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_9") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }
@@ -201,14 +201,14 @@ private let unstamped = PromptStamp(statusMs: nil, msg: nil)
 @Test func permissionKindIsAllowed() async throws {
     let rec = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", statusKind: "permission", record: rec))
-    try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+    try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_9") })
     #expect(rec.calls.contains("terminal.keys [\"1\"]"))
 }
 
 @Test func getNotFoundMapsToNotFound() async throws {
     let actions = AgentActions(client: await client(status: "blocked", getError: "not_found", record: Recorder()))
     await #expect(throws: ActionError.notFound) {
-        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in "toolu_9" })
+        try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_9", prompt: unstamped), currentPending: { _ in .named("toolu_9") })
     }
 }
 
@@ -262,7 +262,7 @@ private let promptB = PromptStamp(statusMs: 2_005_000, msg: "approve Bash: rm -r
     let seen = Recorder()
     let actions = AgentActions(client: await client(status: "blocked", stamps: Stamps([promptA]), record: rec))
     try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_a", prompt: promptA),
-                              currentPending: { live in seen.add(live.msg ?? ""); return "toolu_a" })
+                              currentPending: { live in seen.add(live.msg ?? ""); return .named("toolu_a") })
     #expect(seen.calls == ["approve Bash: touch a"])          // the re-check resolves against the live prompt
     #expect(rec.calls.contains("terminal.keys [\"1\"]"))
 }
@@ -273,7 +273,7 @@ private let promptB = PromptStamp(statusMs: 2_005_000, msg: "approve Bash: rm -r
     let actions = AgentActions(client: await client(status: "blocked", stamps: Stamps([promptB]), record: rec))
     await #expect(throws: ActionError.promptChanged) {
         try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_a", prompt: promptA),
-                                  currentPending: { _ in "toolu_a" })
+                                  currentPending: { _ in .named("toolu_a") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }
@@ -283,7 +283,7 @@ private let promptB = PromptStamp(statusMs: 2_005_000, msg: "approve Bash: rm -r
     let actions = AgentActions(client: await client(status: "blocked", stamps: Stamps([promptA, promptB]), record: rec))
     await #expect(throws: ActionError.promptChanged) {
         try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_a", prompt: promptA),
-                                  currentPending: { _ in "toolu_a" })
+                                  currentPending: { _ in .named("toolu_a") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }
@@ -294,7 +294,7 @@ private let promptB = PromptStamp(statusMs: 2_005_000, msg: "approve Bash: rm -r
     let actions = AgentActions(client: await client(status: "blocked", stamps: Stamps([again]), record: rec))
     await #expect(throws: ActionError.promptChanged) {
         try await actions.approve(terminal: "t1", decision: .yes, expected: ApprovalExpectation(toolUseID: "toolu_a", prompt: promptA),
-                                  currentPending: { _ in "toolu_a" })
+                                  currentPending: { _ in .named("toolu_a") })
     }
     #expect(!rec.calls.contains { $0.hasPrefix("terminal.keys") })
 }

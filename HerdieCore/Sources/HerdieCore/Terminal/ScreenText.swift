@@ -52,6 +52,11 @@ public enum ScreenText {
         Array(lines(text).filter { !$0.allSatisfy(\.isWhitespace) }.suffix(maxLines))
     }
 
+    /// Runs of whitespace (newlines included) become one space; ends trimmed.
+    static func collapseWhitespace(_ s: String) -> String {
+        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     private static func trimTrailing(_ line: Substring) -> String {
         var end = line.endIndex
         while end > line.startIndex, line[line.index(before: end)].isWhitespace {

@@ -38,6 +38,12 @@ public final class HerdrStore {
         rebuild()
     }
 
+    /// Replaces the terminals with a listing that carries no seq (`terminal.list`). The seq stays, so
+    /// events after it still apply and stale ones are still dropped.
+    public func applyListing(terminals: [JSONValue]) {
+        applySnapshot(seq: seq, terminals: terminals)
+    }
+
     /// Applies one event. Returns false when it is stale (seq not above the last applied).
     @discardableResult
     public func apply(_ event: HerdrEvent) -> Bool {

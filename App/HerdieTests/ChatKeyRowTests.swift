@@ -260,3 +260,48 @@ private func queueKeyScreen() -> String {
     #expect(mac.keys.withLock { $0 } == [["ctrl+r"]])
     #expect(!model.isPressingKey)
 }
+
+/// hc presses after ~3 s of quiet: while Claude works, a permission prompt can open first, and Enter, a digit or an
+/// arrow would answer it. Only esc, ^C, tab and ⇧tab go while working.
+@MainActor @Test func promptAnsweringKeysRefusedWhileWorking() async throws {
+    for combo in [KeyCombo(.enter), KeyCombo(.two), KeyCombo(.up), KeyCombo(.left, ctrl: true)] {
+        let mac = FakeMac([claudeScreen("")])
+        let model = try keyModel(mac, state: "working")
+        await model.pressKey(combo)
+        #expect(mac.keys.withLock { $0 }.isEmpty, "\(combo.hcName)")
+        #expect(model.error == "Claude is working.")
+    }
+}
+
+@MainActor @Test func interruptAndModeKeysGoWhileWorking() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let model = try keyModel(mac, state: "working")
+    for key in [TerminalKey.esc, .ctrlC, .tab, .shiftTab] { await model.pressKey(KeyCombo(key)) }
+    #expect(mac.keys.withLock { $0 } == [["esc"], ["ctrl+c"], ["tab"], ["shift+tab"]])
+    #expect(model.error == nil)
+}
+
+@MainActor @Test func enterGoesWhenDone() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let model = try keyModel(mac, state: "done")
+    await model.pressKey(KeyCombo(.enter))
+    #expect(mac.keys.withLock { $0 } == [["enter"]])
+}
+
+/// The status moved to working between the shown read and the press: the fresh read refuses it.
+@MainActor @Test func enterRefusedWhenTheMacStartedWorking() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    let model = try keyModel(mac)
+    mac.live.withLock { $0 = LiveStatus(state: "working", statusMs: 6) }
+    await model.pressKey(KeyCombo(.enter))
+    #expect(mac.keys.withLock { $0 }.isEmpty)
+}
+
+@MainActor @Test func aKeyThatLandedOnAPromptSaysSo() async throws {
+    let mac = FakeMac([claudeScreen("")])
+    mac.keysOutcome.withLock { $0 = KeysOutcome(state: "blocked", turn: 2) }
+    let model = try keyModel(mac, state: "working")
+    await model.pressKey(KeyCombo(.esc))
+    #expect(mac.keys.withLock { $0 } == [["esc"]])
+    #expect(model.error == "Claude needs your approval.")
+}

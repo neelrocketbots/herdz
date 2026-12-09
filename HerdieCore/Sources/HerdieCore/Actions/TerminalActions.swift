@@ -46,6 +46,19 @@ public struct NewTerminal: Equatable, Sendable {
     public init(cwd: String, spaceID: String, tabID: String) { self.cwd = cwd; self.spaceID = spaceID; self.tabID = tabID }
 }
 
+/// What `terminal.keys` reports: the status state when it pressed (nil: no agent status) and the turn.
+/// Blocked means the keys went to a prompt.
+public struct KeysOutcome: Equatable, Sendable {
+    public var state: String?
+    public var turn: UInt64?
+    public init(state: String? = nil, turn: UInt64? = nil) { self.state = state; self.turn = turn }
+    public init(result r: JSONValue) {
+        state = r["status"]?.stringValue
+        turn = r["turn"]?.int64Value.flatMap { $0 >= 0 ? UInt64($0) : nil }
+    }
+    public var isBlocked: Bool { state.map { AgentStatus(state: $0).phase == .blocked } ?? false }
+}
+
 public enum TerminalCalls {
     /// History lines above the screen for the Terminal screen. Cards read the screen only.
     public static let screenHistory = 200
@@ -145,8 +158,9 @@ public struct TerminalActions: Sendable {
         _ = try await perform(TerminalCalls.send(terminal, text: text))
     }
 
-    public func keys(_ terminal: String, names: [String]) async throws {
-        _ = try await perform(TerminalCalls.keys(terminal, names: names))
+    @discardableResult
+    public func keys(_ terminal: String, names: [String]) async throws -> KeysOutcome {
+        KeysOutcome(result: try await perform(TerminalCalls.keys(terminal, names: names)))
     }
 
     /// Writes bytes beside the terminal on the Mac (hc removes them with the terminal). Returns the file's path there.

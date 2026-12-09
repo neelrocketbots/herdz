@@ -47,3 +47,32 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: Herdie
+  HerdieUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HerdieUITests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.herdie.HerdieUITests
+    dependencies:
+      - target: Herdie
+schemes:
+  # Declaring any scheme stops XcodeGen making the default one, which the app test command uses.
+  Herdie:
+    build:
+      targets:
+        Herdie: all
+        HerdieTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [HerdieTests]
+  HerdieUI:
+    build:
+      targets:
+        Herdie: all
+        HerdieUITests: [test]
+    test:
+      targets: [HerdieUITests]

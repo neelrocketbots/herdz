@@ -45,13 +45,15 @@ struct ChatItemRow: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("You")
         case .assistant(_, let text):
-            ChatMarkdown(text: text, repo: repo, selectable: false, codeTheme: prefs.terminalTheme).equatable().frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdown(text: text, repo: repo, selectable: false, codeTheme: prefs.terminalTheme, copyCode: true).equatable().frame(maxWidth: .infinity, alignment: .leading)
                 // A named container, so its headings, code and links stay separate elements.
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Claude")
         case .thinking(_, let text):
             DisclosureGroup(isExpanded: expansion.binding(item.id)) { Text(text).font(.footnote).foregroundStyle(.secondary) } label: {
-                Image(systemName: "brain").accessibilityLabel("Thinking")
+                // A 44 pt row, named for VoiceOver; the icon alone stays the visible label.
+                Image(systemName: "brain").frame(minHeight: 44, alignment: .leading).contentShape(.rect)
+                    .accessibilityLabel("Thinking")
             }
             .font(.footnote).foregroundStyle(.secondary)
         case .compactSummary(_, let text):
@@ -136,12 +138,12 @@ struct ToolRow: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: Self.icon(state)).foregroundStyle(call.result?.isError == true ? .red : .secondary)
+                StateIcon(state: StateSymbol(state)).accessibilityHidden(true).frame(minWidth: 20)
                 VStack(alignment: .leading) {
                     Text(s.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                     if let ref = ToolSummary.fileRef(call), let target = s.target {
                         Button { openFile(ref) } label: {
-                            Text(target).font(.caption.monospaced()).foregroundStyle(Color(rgb: 0x5AA2FF)).lineLimit(1).truncationMode(.head)
+                            Text(target).font(.caption.monospaced()).foregroundStyle(Color.link).lineLimit(1).truncationMode(.head)
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Open \((target as NSString).lastPathComponent)")
@@ -151,21 +153,11 @@ struct ToolRow: View {
                     }
                 }
                 Spacer()
-                if call.result == nil, agentWorking { ProgressView().controlSize(.mini) }
             }
         }
         .tint(.secondary)
         .padding(10).card()
         .accessibilityValue(state.spoken)
-    }
-    static func icon(_ state: ToolState) -> String {
-        switch state {
-        case .running: "hourglass"
-        case .waitingForYou: "hand.raised"
-        case .noResult: "minus.circle"
-        case .failed: "xmark.circle"
-        case .done: "checkmark.circle"
-        }
     }
 }
 

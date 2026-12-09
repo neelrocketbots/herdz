@@ -32,31 +32,97 @@ public struct SessionRef: Equatable, Sendable {
 
 /// Finds a Claude Code session file from a process id, with no hook:
 /// `<configDir>/sessions/<pid>.json` → sessionId + cwd → `<configDir>/projects/<slug>/<sessionId>.jsonl`.
+/// A pid file can be stale (a crashed claude, a reused pid, another config dir): files naming another pid or,
+/// with `processStart`, another process start are skipped, and of the rest the newest wins.
 public struct SessionLocator: Sendable {
+    /// The process's start as `ps -o lstart=` prints it in UTC (Claude's `procStart`); nil or empty: unknown.
+    public typealias ProcessStart = @Sendable (Int32) async throws -> String?
+
     public let configDirs: [String]
     let files: any RemoteFileReader
+    let processStart: ProcessStart?
 
-    public init(configDirs: [String], files: any RemoteFileReader) {
+    public init(configDirs: [String], files: any RemoteFileReader, processStart: ProcessStart? = nil) {
         self.configDirs = configDirs
         self.files = files
+        self.processStart = processStart
+    }
+
+    private struct Candidate {
+        let ref: SessionRef
+        let procStart: String?
+        let startedAt: Int64?
+        var recency: Int64 { ref.updatedAt ?? startedAt ?? 0 }
     }
 
     public func locate(pid: Int32) async throws -> SessionRef? {
+        var candidates: [Candidate] = []
         for dir in configDirs {
             guard let text = try await files.readText("\(dir)/sessions/\(pid).json"),
                   let info = try? JSONValue(parsing: text.trimmingCharacters(in: .whitespacesAndNewlines)),
                   let sessionID = info["sessionId"]?.stringValue,
                   let cwd = info["cwd"]?.stringValue
             else { continue }
-            return SessionRef(
-                configDir: dir,
-                sessionID: sessionID,
-                cwd: cwd,
-                transcriptPath: "\(dir)/projects/\(Self.projectSlug(cwd))/\(sessionID).jsonl",
-                updatedAt: info["updatedAt"]?.int64Value
-            )
+            if let filePid = info["pid"]?.int64Value, filePid != Int64(pid) { continue }
+            candidates.append(Candidate(
+                ref: SessionRef(
+                    configDir: dir,
+                    sessionID: sessionID,
+                    cwd: cwd,
+                    transcriptPath: "\(dir)/projects/\(Self.projectSlug(cwd))/\(sessionID).jsonl",
+                    updatedAt: info["updatedAt"]?.int64Value
+                ),
+                procStart: info["procStart"]?.stringValue,
+                startedAt: info["startedAt"]?.int64Value
+            ))
         }
-        return nil
+        if let processStart, candidates.contains(where: { $0.procStart != nil || $0.startedAt != nil }) {
+            // Can't read it: nothing to compare against, so every file stays.
+            let raw = (try? await processStart(pid)) ?? nil
+            try Task.checkCancellation()
+            let started = raw.map(Self.squashSpaces) ?? ""
+            if !started.isEmpty {
+                let startedMs = Self.lstartMs(started)
+                candidates = candidates.filter { c in
+                    if let p = c.procStart { return Self.squashSpaces(p) == started }
+                    // Written once the process ran: a file from before it started is an earlier process's.
+                    if let at = c.startedAt, let startedMs { return at >= startedMs - Self.startSlackMs }
+                    return true
+                }
+            }
+        }
+        var best: Candidate?
+        for c in candidates {
+            if let b = best, c.recency <= b.recency { continue }       // a tie keeps the earlier dir
+            best = c
+        }
+        return best?.ref
+    }
+
+    /// `startedAt` may round below `ps`'s whole second.
+    static let startSlackMs: Int64 = 2_000
+
+    static func squashSpaces(_ s: String) -> String {
+        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// `Wed Dec 9 03:09:40 2026` (UTC, spaces squashed) in ms since 1970.
+    static func lstartMs(_ s: String) -> Int64? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return f.date(from: s).map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) }
+    }
+
+    /// Prints the process's start like Claude's `procStart`.
+    public static func processStartLine(pid: Int32) -> String { "TZ=UTC LC_ALL=C ps -o lstart= -p \(pid)" }
+
+    public static func processStart(client: HCClient, pid: Int32) async throws -> String? {
+        let result = try await client.call(
+            "machine.exec", ["line": .string(processStartLine(pid: pid)), "timeout": .int(10)], as: ExecResult.self
+        )
+        return result.stdoutText
     }
 
     /// Claude Code's project folder name: every non-ASCII-alphanumeric character becomes `-`.

@@ -94,7 +94,7 @@ extension LocalHCTests {
         let shown = PromptStamp(terminal: try await client.call("terminal.get", ["terminal": .string(terminal)]))
         try await actions.approve(terminal: terminal, decision: .yes,
                                   expected: ApprovalExpectation(toolUseID: call.id, prompt: shown)) { _ in
-            try await transcript().pendingToolUse?.id
+            try await transcript().pendingToolUse.map { LiveCall.named($0.id) } ?? .unknown
         }
         var result: ToolResult?
         try await Self.poll("tool_result") {

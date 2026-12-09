@@ -16,7 +16,7 @@ struct PreviewTranscriptSource: TranscriptSource {
 {"type":"assistant","uuid":"a3","sessionId":"s1","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"rm -rf build"}},{"type":"server_tool_use","id":"x"}]}}
 {"type":"user","uuid":"h1","sessionId":"s1","message":{"role":"user","content":"<command-name>/review</command-name>\n<command-message>review</command-message>\n<command-args>PR 108</command-args>"}}
 {"type":"user","uuid":"h2","sessionId":"s1","message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n<summary>Background command \"Run tests\" completed (exit code 0)</summary>\n<result>All 42 tests passed.</result>\n</task-notification>"}}
-{"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```\n\nPR https://github.com/example/herdie/pull/12/files#diff-abc and apple/swift#70000. Mail me@example.com."}]}}
+{"type":"assistant","uuid":"a4","sessionId":"s1","message":{"content":[{"type":"text","text":"## Done\n\nUpdated `Sources/Chat.swift:40` and the [README](README.md). Run `cat rev-out.txt` then `git status`, or see [`docs`](https://herdr.dev). Details on [herdr.dev](https://herdr.dev).\n\n```swift\nlet x = 42 // answer\n```\n\nPR https://github.com/example/herdie/pull/12/files#diff-abc and apple/swift#70000. Mail me@example.com."}]}}
 {"type":"system","subtype":"turn_duration","sessionId":"s1"}
 """#
     /// The pasted-image message's uuid in `withImage`.
@@ -103,7 +103,9 @@ final class PreviewDialogScreen: Sendable {
     static let input = ["", String(repeating: "─", count: 60), "❯\u{a0}", String(repeating: "─", count: 60), "  ? for shortcuts"].joined(separator: "\n")
 
     var screen: @Sendable (String) async throws -> String { { _ in self.open.withLock { $0 } ? Self.cost : Self.input } }
-    var keys: @Sendable (String, [String]) async throws -> Void { { _, k in if k == ["esc"] { self.open.withLock { $0 = false } } } }
+    var keys: @Sendable (String, [String]) async throws -> KeysOutcome {
+        { _, k in if k == ["esc"] { self.open.withLock { $0 = false } }; return KeysOutcome() }
+    }
 }
 
 /// A fake Mac screen for `-herdiePreviewQueued`: one message waits in Claude Code's queue while it works.
@@ -158,7 +160,7 @@ enum ChatPreviewData {
         }
         if queued {
             deps.screen = { _ in PreviewQueuedScreen.screen }
-            deps.composer = ComposerDeps(keys: { _, _ in }, status: { _ in LiveStatus(state: "working", statusMs: 1) })
+            deps.composer = ComposerDeps(keys: { _, _ in KeysOutcome() }, status: { _ in LiveStatus(state: "working", statusMs: 1) })
         }
         if suggestion {
             // Empty first, then the ghost text, as the Mac shows it after a turn. By time, not by read count:
@@ -168,7 +170,7 @@ enum ChatPreviewData {
                 ContinuousClock.now - start < .seconds(1.8) ? PreviewDialogScreen.input
                     : PreviewDialogScreen.input.replacingOccurrences(of: "❯\u{a0}", with: "❯\u{a0}run the tests again")
             }
-            deps.composer = ComposerDeps(keys: { _, _ in })
+            deps.composer = ComposerDeps(keys: { _, _ in KeysOutcome() })
         }
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
         // Seeded through the real read (ruling 19), once the rows are up.
@@ -193,6 +195,7 @@ enum ChatPreviewData {
                 model.attach(ComposerAttachment(id: UUID(), data: png, format: .png, thumbnail: png))
             }
         }
+        if dialog { model.previewDialogCommand("/cost") }
         return model
     }
 
@@ -217,7 +220,8 @@ struct ChatPreviewScreen: View {
     /// `-herdiePreviewSuggestion`: the Mac shows a prompt suggestion, so the placeholder carries it.
     /// `-herdiePreviewStale`: a sent message no record matched, so its bubble offers Retry and Remove.
     /// `-herdiePreviewSubagents`: a foreground subagent asks to run a command (see `SubagentPreviewData`).
-    @State private var model = ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
+    /// `-herdiePreviewPrompt <kind>`: the approve sheet on one prompt kind (see `PromptPreviewData`).
+    @State private var model = PromptPreviewData.model() ?? (ProcessInfo.processInfo.arguments.contains("-herdiePreviewSubagents")
         ? SubagentPreviewData.model(blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"))
         : ChatPreviewData.model(
             blocked: !ProcessInfo.processInfo.arguments.contains("-herdiePreviewIdle"),
@@ -228,7 +232,7 @@ struct ChatPreviewScreen: View {
             dialog: ProcessInfo.processInfo.arguments.contains("-herdiePreviewDialog"),
             queued: ProcessInfo.processInfo.arguments.contains("-herdiePreviewQueued"),
             suggestion: ProcessInfo.processInfo.arguments.contains("-herdiePreviewSuggestion"),
-            stale: ProcessInfo.processInfo.arguments.contains("-herdiePreviewStale"))
+            stale: ProcessInfo.processInfo.arguments.contains("-herdiePreviewStale")))
     /// `-herdiePreviewOffline`: the link is reconnecting.
     @State private var app = ChatPreviewData.appModel(offline: ProcessInfo.processInfo.arguments.contains("-herdiePreviewOffline"))
     /// `-herdiePreviewImage`: the pasted image opens full screen once the chat has loaded.

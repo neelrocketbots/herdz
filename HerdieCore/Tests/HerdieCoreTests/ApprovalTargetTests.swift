@@ -223,4 +223,79 @@ private func resolve(_ subs: [SubagentState], main: Transcript = idleMain, msg: 
     #expect(resolve(subs, msg: "approve Update: /r/note.txt")?.call.id == "s1")
     #expect(resolve(subs, msg: "approve Fetch: https://example.com")?.call.id == "s2")
     #expect(resolve(subs, msg: "approve Update: https://example.com") == nil)
+    #expect(resolve(subs, msg: "approve Fetch: /r/note.txt") == nil)
+}
+
+@Test func aBuiltInSubagentsFetchResolvesWhileItsLaunchIsOpen() {
+    // The web-fetch agent: the main transcript shows only the open Agent call; the WebFetch is in the subagent's.
+    let fetcher = agent("a1", open: [("s1", "WebFetch", #"{"url":"https://example.com","prompt":"title?"}"#)])
+    let target = resolve([fetcher], main: waitingOnAgent, msg: "approve Fetch: https://example.com")
+    #expect(target?.call.id == "s1")
+    #expect(target?.source == .subagent(id: "a1", description: "Desc a1"))
+}
+
+#if DEBUG
+@Test func resolveTraceIsOkExactlyWhenResolveNamesACall() {
+    let cases: [(subs: [SubagentState], main: Transcript, msg: String?, blocked: UInt64?, listed: Int?, reason: String)] = [
+        ([agent("a1", open: [bash("s1")], readAt: 1_000)], idleMain, nil, blocked, listed, "ok"),
+        ([], idleMain, nil, nil, listed, "noStamp"),
+        ([], idleMain, nil, blocked, nil, "noListedAt"),
+        ([], idleMain, nil, blocked, 999, "listedBeforeBlock(999,1000)"),
+        ([agent("a1", open: [bash("s1")], readAt: 999)], idleMain, nil, blocked, listed, "staleSubagent(a1)"),
+        ([], idleMain, nil, blocked, listed, "candidates(0)"),
+        ([agent("a1", open: [bash("s1"), bash("s2")], readAt: 1_000)], idleMain, nil, blocked, listed, "candidates(2)"),
+        ([agent("a1", open: [bash("s1")], readAt: 1_000)], idleMain, "approve Bash: nope", blocked, listed, "candidates(0)"),
+    ]
+    for c in cases {
+        let target = ApprovalTarget.resolve(main: c.main, subagents: c.subs, blockedSinceMs: c.blocked, listedAtSec: c.listed, statusMsg: c.msg)
+        let trace = ApprovalTarget.resolveTrace(main: c.main, subagents: c.subs, blockedSinceMs: c.blocked, listedAtSec: c.listed, statusMsg: c.msg)
+        #expect(trace == c.reason)
+        #expect((trace == "ok") == (target != nil))
+    }
+}
+#endif
+
+// MARK: - Question and plan prompts narrow by shape
+
+private func openMain(_ name: String, _ id: String = "q1") -> Transcript {
+    transcript([line("mq", [(id, name, "{}")])])
+}
+
+@Test func aQuestionMsgNamesTheMainAskUserQuestionBesideABusySubagent() {
+    let subs = [agent("a1", open: [bash("s1", "sleep 9")])]
+    let target = resolve(subs, main: openMain("AskUserQuestion"), msg: "answer: Which shape? (Circle · Square)")
+    #expect(target?.call.id == "q1")
+    #expect(target?.source == .main)
+}
+
+@Test func anApprovePlanMsgNamesTheMainExitPlanModeBesideABusySubagent() {
+    let subs = [agent("a1", open: [bash("s1", "sleep 9")])]
+    #expect(resolve(subs, main: openMain("ExitPlanMode", "p1"), msg: "approve plan")?.call.id == "p1")
+    #expect(resolve(subs, main: openMain("ExitPlanMode", "p1"), msg: " approve plan ")?.call.id == "p1")
+}
+
+@Test func twoOpenAskUserQuestionCallsAreUnknown() {
+    let subs = [agent("a1", open: [("q2", "AskUserQuestion", "{}")])]
+    #expect(resolve(subs, main: openMain("AskUserQuestion"), msg: "answer: Which shape? (A · B)") == nil)
+}
+
+@Test func aQuestionMsgWithNoAskUserQuestionCallIsUnknown() {
+    #expect(resolve([agent("a1", open: [bash("s1")])], msg: "answer: Which shape? (A · B)") == nil)
+}
+
+@Test func aStaleSubagentStillBlocksAQuestionMsg() {
+    let subs = [agent("a1", open: [bash("s1")], readAt: 999)]
+    #expect(resolve(subs, main: openMain("AskUserQuestion"), msg: "answer: Which shape? (A · B)") == nil)
+    #expect(resolve(subs, main: openMain("ExitPlanMode", "p1"), msg: "approve plan") == nil)
+}
+
+@Test func anEmptyAnswerMsgNarrowsNothing() {
+    let subs = [agent("a1", open: [bash("s1")])]
+    #expect(resolve(subs, main: openMain("AskUserQuestion"), msg: "answer:   ") == nil)
+}
+
+@Test func resolveTraceMatchesTheShapeNarrowing() {
+    let subs = [agent("a1", open: [bash("s1")])]
+    #expect(ApprovalTarget.resolveTrace(main: openMain("AskUserQuestion"), subagents: subs, blockedSinceMs: blocked,
+                                        listedAtSec: listed, statusMsg: "answer: Which? (A · B)") == "ok")
 }

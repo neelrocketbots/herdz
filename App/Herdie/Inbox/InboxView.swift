@@ -37,6 +37,7 @@ struct InboxView: View {
             }
             .padding(.horizontal, 16)
         }
+        .refreshable { await model.refresh() }
         .background(AppBackground())
         // No band behind the title: the reconnecting banner otherwise turns the bar's edge hard.
         .scrollEdgeEffectStyle(.soft, for: .top)

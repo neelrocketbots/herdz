@@ -5,7 +5,10 @@ import HerdieCore
 struct TerminalDeps: Sendable {
     var screen: @Sendable (_ terminal: String, _ history: Int) async throws -> String
     var send: @Sendable (_ terminal: String, _ text: String) async throws -> Void
-    var keys: @Sendable (_ terminal: String, _ keys: [String]) async throws -> Void
+    /// Returns what hc saw when it pressed (blocked: the keys went to a prompt).
+    var keys: @Sendable (_ terminal: String, _ keys: [String]) async throws -> KeysOutcome
+    /// The live status (`terminal.get`): Enter, digits and arrows check it first.
+    var status: @Sendable (_ terminal: String) async throws -> LiveStatus = { _ in LiveStatus(state: nil, statusMs: nil) }
     var interrupt: @Sendable (_ terminal: String) async throws -> String
     var close: @Sendable (_ terminal: String) async throws -> Void
     var restart: @Sendable (_ terminal: Terminal) async throws -> Void
@@ -21,7 +24,7 @@ extension TerminalDeps {
     static let noop = TerminalDeps(
         screen: { _, _ in "" },
         send: { _, _ in },
-        keys: { _, _ in },
+        keys: { _, _ in KeysOutcome() },
         interrupt: { _ in "stopped" },
         close: { _ in },
         restart: { _ in },

@@ -11,14 +11,24 @@ public struct InboxRow: Equatable, Sendable, Identifiable {
     public var title: String
     public var isWorking: Bool
     public var statusMs: UInt64?
+    /// `title` is Claude's session title, not a status message.
+    public var isSessionTitle: Bool
 
-    public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?) {
+    public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?,
+                isSessionTitle: Bool = false) {
         self.id = id; self.spaceKey = spaceKey; self.spaceName = spaceName; self.ordinal = ordinal
-        self.title = title; self.isWorking = isWorking; self.statusMs = statusMs
+        self.title = title; self.isWorking = isWorking; self.statusMs = statusMs; self.isSessionTitle = isSessionTitle
     }
 
     /// "acme-web / 2": the number only when the space has more than one agent.
     public var heading: String { ordinal.map { "\(spaceName) / \($0)" } ?? spaceName }
+
+    /// "acme-web · 2" (`AgentNaming`).
+    public var place: String { AgentNaming.place(space: spaceName, ordinal: ordinal) }
+    /// The agent's name on every screen: its session title, else its place.
+    public var name: String { isSessionTitle && !title.isEmpty ? title : place }
+    /// The line under the name: the place under a session title, else the status message.
+    public var detail: String { isSessionTitle && !title.isEmpty ? place : title }
 }
 
 public struct InboxSections: Equatable, Sendable {
@@ -40,30 +50,19 @@ public enum Inbox {
 
     public static func sections(terminals: [Terminal], layout: HerdrLayout, query: String = "") -> InboxSections {
         let groups = AgentGroups.make(from: terminals)
-        let agentIDs = Set(terminals.filter(\.isClaudeAgent).map(\.address))
-        var names: [String: String] = [:]
-        var ordinals: [String: Int] = [:]
-        for space in layout.spaces {
-            names[space.id] = SpaceNames.name(of: space, terminals: terminals)
-            let agents = space.terminalIDs.filter { agentIDs.contains($0) }
-            if agents.count > 1 {
-                for (i, id) in agents.enumerated() { ordinals[id] = i + 1 }
-            }
-        }
+        let places = AgentNaming.places(terminals: terminals, layout: layout)
 
         func row(_ t: Terminal) -> InboxRow {
-            let location = layout.location(of: t)
-            let name = location.flatMap { names[$0.spaceID] }
-                ?? SpaceNames.wherePrefix(t.labels["where"])
-                ?? Self.cwdName(t.cwd)
+            let place = places[t.address] ?? AgentPlace(spaceKey: "", spaceName: Self.cwdName(t.cwd), ordinal: nil)
             return InboxRow(
                 id: t.address,
-                spaceKey: location?.spaceID ?? name,
-                spaceName: name,
-                ordinal: ordinals[t.address],
+                spaceKey: place.spaceKey,
+                spaceName: place.spaceName,
+                ordinal: place.ordinal,
                 title: t.title.isEmpty ? (t.status?.msg ?? "") : t.title,
                 isWorking: t.status?.phase == .working,
-                statusMs: t.statusMs
+                statusMs: t.statusMs,
+                isSessionTitle: !t.title.isEmpty
             )
         }
 
