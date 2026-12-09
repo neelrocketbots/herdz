@@ -26,6 +26,18 @@ private func hc(_ log: CallLog, doc: JSONValue, setFailures: Int = 0, run: Strin
     }
 }
 
+/// Drops the block showing `terminal` (Herdr does this when a terminal finishes).
+private func removingPane(_ doc: JSONValue, _ terminal: String) throws -> JSONValue {
+    switch doc {
+    case .object(var o):
+        for (k, v) in o { o[k] = try removingPane(v, terminal) }
+        return .object(o)
+    case .array(let items):
+        return .array(try items.filter { $0["content"]?["terminal"]?.stringValue != terminal }.map { try removingPane($0, terminal) })
+    default: return doc
+    }
+}
+
 private func rawSpace(_ doc: JSONValue, _ id: String) -> JSONValue? { doc["spaces"]?.arrayValue?.first { $0["id"]?.stringValue == id } }
 
 struct HerdrDocEditTests {
@@ -93,6 +105,38 @@ struct HerdrDocEditTests {
         ])
         #expect(try HerdrLayout(doc: after).space(id: mobile)?.terminalIDs == ["t4q"])
         #expect(rawSpace(after, mobile) == rawSpace(try doc(), mobile))
+    }
+
+    @Test func aPanesSpotIsItsSplitAndPlace() throws {
+        let spot = try #require(HerdrDocEdit.spot(of: "t2v", in: try doc()))
+        #expect(spot.parentID == "s7bfdb03c47a3ce64bbf74db636bebc14")
+        #expect(spot.index == 1)
+        #expect(spot.size == .object(["weight": .double(0.5069664120674133)]))
+        #expect(HerdrDocEdit.spot(of: "nope", in: try doc()) == nil)
+    }
+
+    @Test func placingPutsTheNewPaneBackInTheOldSpot() throws {
+        let spot = try #require(HerdrDocEdit.spot(of: "t16", in: try doc()))
+        // As Herdr leaves it: the old pane gone, the new one appended at the end of the tab.
+        var after = try HerdrDocEdit.addingPane(try doc(), spaceID: web, tabID: webTab, paneID: "adopt:p:t60", terminal: "t60")
+        after = try removingPane(after, "t16")
+        #expect(try HerdrLayout(doc: after).space(id: web)?.tabs.first?.root.terminalIDs == ["t2v", "t60"])
+        let placed = HerdrDocEdit.placing(after, terminal: "t60", at: spot)
+        let root = try #require(try HerdrLayout(doc: placed).space(id: web)?.tabs.first?.root)
+        #expect(root.terminalIDs == ["t60", "t2v"])
+        if case .split(_, _, _, let children) = root { #expect(children.count == 1) }    // the appended pane is gone
+        // Its old size comes with it.
+        #expect(HerdrDocEdit.spot(of: "t60", in: placed)?.size == spot.size)
+        // Other spaces are untouched.
+        #expect(rawSpace(placed, mobile) == rawSpace(try doc(), mobile))
+    }
+
+    @Test func placingWithoutTheSplitOrThePaneChangesNothing() throws {
+        let gone = HerdrDocEdit.PaneSpot(parentID: "sGone", index: 0, size: nil)
+        let d = try HerdrDocEdit.addingPane(try doc(), spaceID: web, tabID: webTab, paneID: "p60", terminal: "t60")
+        #expect(HerdrDocEdit.placing(d, terminal: "t60", at: gone) == d)
+        let spot = try #require(HerdrDocEdit.spot(of: "t16", in: try doc()))
+        #expect(HerdrDocEdit.placing(try doc(), terminal: "t99", at: spot) == (try doc()))
     }
 
     @Test func removingSpaceRemovesOnlyIt() throws {
@@ -269,6 +313,43 @@ struct LayoutActionsTests {
         #expect(log.params("terminal.kill") == [.object(["terminal": .string("t2v")])])
         #expect(log.params("terminal.rm") == [.object(["terminal": .string("t2v")])])
         #expect(log.params("terminal.run").first?["argv"] == .array(old.argv.map(JSONValue.string)))
+    }
+
+    @Test func restartWithLabelsRecipePutsTheNewPaneWhereTheOldOneWas() async throws {
+        let log = CallLog()
+        let original = try doc()
+        // What Herdr does: the finished pane goes, the new terminal is appended to the tab.
+        let herdr = try removingPane(try HerdrDocEdit.addingPane(original, spaceID: web, tabID: webTab, paneID: "adopt:p:t60", terminal: "t60"), "t16")
+        let runs = Counter()
+        let client = await recordingClient(log) { method, _ in
+            switch method {
+            case "doc.get": .ok(.object(["value": runs.peek() > 0 ? herdr : original, "version": .int(7)]))
+            case "doc.set": .ok(.object(["version": .int(8)]))
+            case "terminal.run": { _ = runs.next(); return .ok(.object(["address": .string("t60")])) }()
+            case "terminal.kill": .ok(.object(["address": .string("t16"), "state": .string("finished")]))
+            case "terminal.rm": .ok(.object(["removed": .string("t16")]))
+            default: .fail("unknown_method")
+            }
+        }
+        let old = try Fixture.json("terminal-claude.json").decode(Terminal.self)   // t16, first in its column
+        #expect(try await LayoutActions(client: client).restart(old, recipe: .labels) == "t60")
+        #expect(log.methods == ["doc.get", "terminal.kill", "terminal.run", "doc.get", "doc.get", "doc.set", "terminal.rm"])
+        #expect(try written(log).space(id: web)?.tabs.first?.root.terminalIDs == ["t60", "t2v"])
+    }
+
+    @Test func restartWithLabelsRecipeStillWorksWhenTheDocCantBeRead() async throws {
+        let log = CallLog()
+        let client = await recordingClient(log) { method, _ in
+            switch method {
+            case "terminal.run": .ok(.object(["address": .string("t60")]))
+            case "terminal.kill": .ok(.object(["address": .string("t16"), "state": .string("finished")]))
+            case "terminal.rm": .ok(.object(["removed": .string("t16")]))
+            default: .fail("unknown_method")
+            }
+        }
+        let old = try Fixture.json("terminal-claude.json").decode(Terminal.self)
+        #expect(try await LayoutActions(client: client).restart(old, recipe: .labels) == "t60")
+        #expect(log.methods == ["doc.get", "terminal.kill", "terminal.run", "terminal.rm"])
     }
 
     @Test func folderExistsUsesTestD() async throws {
