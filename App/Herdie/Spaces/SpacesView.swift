@@ -5,9 +5,10 @@ import HerdieCore
 struct SpacesView: View {
     @Environment(AppModel.self) private var model
     @State private var showNewSpace = false
+    @State private var spaces = SpacesModel()
 
     var body: some View {
-        let rows = SpacesList.rows(layout: model.store.layout, terminals: model.store.terminals)
+        let rows = spaces.rows
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -30,6 +31,7 @@ struct SpacesView: View {
             .padding(.horizontal, 16)
         }
         .refreshable { await model.refresh() }
+        .task { await spaces.run(store: model.store) }
         .background(AppBackground())
         .navigationTitle("Spaces")
         // Large on the tab root, always: `.automatic` flipped it to inline depending on the scroll state.
