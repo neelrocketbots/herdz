@@ -49,7 +49,7 @@ struct PlanCard: View {
                     PromptButton(title: "Approve + auto", symbol: "bolt.fill", spoken: "Approve and turn on auto mode") { confirmAuto = true }
                         .disabled(!enabled)
                 }
-                PromptButton(title: "Reject", symbol: "xmark", role: .deny, spoken: "Reject the plan") { act(.cancel) }
+                PromptButton(title: "Reject", symbol: "xmark", spoken: "Reject the plan") { act(.cancel) }
                     .disabled(!enabled)
             }
         }

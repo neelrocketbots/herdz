@@ -40,7 +40,7 @@ struct QuestionCard: View {
                     PromptButton(title: "Chat", symbol: "bubble.left.and.bubble.right", spoken: "Chat about this") { act(.chatAboutQuestion) }
                         .disabled(!enabled)
                 }
-                PromptButton(title: "Skip", symbol: "xmark", role: .deny, spoken: "Decline to answer") { act(.cancel) }
+                PromptButton(title: "Skip", symbol: "forward", spoken: "Decline to answer") { act(.cancel) }
                     .disabled(!enabled)
             }
         }

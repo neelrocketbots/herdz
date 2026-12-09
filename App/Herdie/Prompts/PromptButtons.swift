@@ -1,7 +1,8 @@
 import SwiftUI
 import HerdieCore
 
-/// A full-width card button: icon and a word or two, at least 44 pt tall.
+/// A full-width card button: icon and a word or two, at least 44 pt tall. Allow is the one prominent button; Deny
+/// is glass with red words (it refuses, it destroys nothing); everything else is plain glass.
 struct PromptButton: View {
     enum Role { case allow, deny, other }
     let title: String
@@ -12,29 +13,23 @@ struct PromptButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Label(title, systemImage: symbol)
                 .font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .foregroundStyle(foreground)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(tint)
         .accessibilityLabel(spoken ?? title)
-    }
-
-    private var tint: Color {
         switch role {
-        case .allow: Color(rgb: Palette.allowFill)
-        case .deny: Color(rgb: Palette.denyFill)
-        case .other: Color(.secondarySystemFill)
+        case .allow: button.buttonStyle(.glassProminent).tint(Color(rgb: Palette.allowFill))
+        case .deny, .other: button.buttonStyle(.glass)
         }
     }
 
     private var foreground: Color {
         switch role {
         case .allow: Color(rgb: Palette.allowText)
-        case .deny: Color(rgb: Palette.denyText)
+        case .deny: .red
         case .other: .primary
         }
     }
