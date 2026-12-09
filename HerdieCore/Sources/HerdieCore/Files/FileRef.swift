@@ -103,6 +103,18 @@ public enum FilePaths {
         return "/" + parts.joined(separator: "/")
     }
 
+    /// `path` relative to `cwd` when it is plainly inside it (absolute, no `.` or `..` parts, no `//`), else nil.
+    /// For showing only: what is approved is always the full path.
+    public static func relative(_ path: String, to cwd: String?) -> String? {
+        guard let cwd, cwd.hasPrefix("/"), path.hasPrefix("/") else { return nil }
+        let base = cwd.hasSuffix("/") ? cwd : cwd + "/"
+        guard base.count > 1, path.hasPrefix(base) else { return nil }
+        let rest = String(path.dropFirst(base.count))
+        let parts = rest.split(separator: "/", omittingEmptySubsequences: false)
+        guard !rest.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return nil }
+        return rest
+    }
+
     /// The Mac user's home from a Claude config dir (`/Users/x/.claude3` → `/Users/x`).
     /// Config dirs are found as `$HOME/.claude*`, so the parent is always home.
     public static func home(configDir: String) -> String {

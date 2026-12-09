@@ -159,7 +159,7 @@ struct ApproveSheet: View {
         let withNote = rule.hasNote
         Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
         subagentLabel(target)
-        ApprovalRequestCard(prompt: prompt)
+        ApprovalRequestCard(prompt: prompt, cwd: model.previewCwd)
         if notes.allow { NoteField(text: $note, placeholder: "Note", spoken: "Note for Claude") }
         // The decisions sit after the whole request, never over it: reaching Allow means scrolling past it.
         VStack(spacing: 8) {
@@ -238,7 +238,11 @@ struct PermissionNoteRule {
 /// yet, the Mac's prompt).
 struct ApprovalRequestCard: View {
     let prompt: ApprovalPrompt
+    /// The chat's working folder: a file inside it shows relative to it.
+    var cwd: String? = nil
     @State private var copies = 0
+    /// A long path shows its start and end; a tap shows it all.
+    @State private var pathExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -265,7 +269,21 @@ struct ApprovalRequestCard: View {
                 }
             }
             if let target = prompt.target {
-                Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if prompt.targetIsPath {
+                    // A command is always shown whole; a path may be cut in the middle (the file name stays), and
+                    // VoiceOver and Copy get it in full.
+                    Text(FilePaths.relative(target, to: cwd) ?? target)
+                        .font(.callout.monospaced())
+                        .lineLimit(pathExpanded ? nil : 2).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                        .onTapGesture { pathExpanded.toggle() }
+                        .accessibilityLabel(target)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint(pathExpanded ? "" : "Shows the whole path")
+                } else {
+                    Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
             }
             if !prompt.diff.isEmpty { DiffView(lines: prompt.diff) }
             // A call not written yet: the request is what the Mac's prompt shows, verbatim.
