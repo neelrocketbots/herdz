@@ -1,11 +1,11 @@
-name: Herdie
+name: Herdz
 options:
-  bundleIdPrefix: dev.herdie
+  bundleIdPrefix: io.herdz
   deploymentTarget:
     iOS: "26.0"
 packages:
-  HerdieCore:
-    path: ../HerdieCore
+  HerdzCore:
+    path: ../HerdzCore
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
     exactVersion: 2.4.1
@@ -14,65 +14,65 @@ settings:
     SWIFT_VERSION: "6.0"
     DEVELOPMENT_TEAM: TEAMID0000
 targets:
-  Herdie:
+  Herdz:
     type: application
     platform: iOS
-    sources: [Herdie]
+    sources: [Herdz]
     dependencies:
-      - package: HerdieCore
-        product: HerdieCore
-      - package: HerdieCore
-        product: HerdieSSH
+      - package: HerdzCore
+        product: HerdzCore
+      - package: HerdzCore
+        product: HerdzSSH
       - package: MarkdownUI
     info:
-      path: Herdie/Info.plist
+      path: Herdz/Info.plist
       properties:
-        CFBundleDisplayName: Herdie
+        CFBundleDisplayName: Herdz
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocalNetworkUsageDescription: Herdie connects to your Mac over SSH.
+        NSLocalNetworkUsageDescription: Herdz connects to your Mac over SSH.
         NSBonjourServices: [_ssh._tcp]
         UIDeviceFamily: [1]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.herdie.Herdie
+        PRODUCT_BUNDLE_IDENTIFIER: io.herdz.app
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  HerdieTests:
+  HerdzTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [HerdieTests]
+    sources: [HerdzTests]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
-      - target: Herdie
-  HerdieUITests:
+      - target: Herdz
+  HerdzUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [HerdieUITests]
+    sources: [HerdzUITests]
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: dev.herdie.HerdieUITests
+        PRODUCT_BUNDLE_IDENTIFIER: io.herdz.HerdzUITests
     dependencies:
-      - target: Herdie
+      - target: Herdz
 schemes:
   # Declaring any scheme stops XcodeGen making the default one, which the app test command uses.
-  Herdie:
+  Herdz:
     build:
       targets:
-        Herdie: all
-        HerdieTests: [test]
+        Herdz: all
+        HerdzTests: [test]
     run:
       config: Debug
     test:
       config: Debug
-      targets: [HerdieTests]
-  HerdieUI:
+      targets: [HerdzTests]
+  HerdzUI:
     build:
       targets:
-        Herdie: all
-        HerdieUITests: [test]
+        Herdz: all
+        HerdzUITests: [test]
     test:
-      targets: [HerdieUITests]
+      targets: [HerdzUITests]

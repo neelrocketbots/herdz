@@ -1,9 +1,9 @@
 .DS_Store
 .superpowers/
 .worktrees/
-HerdieCore/.build/
-HerdieCore/.swiftpm/
-App/Herdie.xcodeproj/
+HerdzCore/.build/
+HerdzCore/.swiftpm/
+App/Herdz.xcodeproj/
 DerivedData/
 *.xcuserstate
 xcuserdata/

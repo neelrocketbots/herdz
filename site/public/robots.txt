@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-# herdie.app is not registered yet; keep in sync with `site` in astro.config.mjs.
-Sitemap: https://herdie.app/sitemap-index.xml
+# herdz.app is not registered yet; keep in sync with `site` in astro.config.mjs.
+Sitemap: https://herdz.app/sitemap-index.xml

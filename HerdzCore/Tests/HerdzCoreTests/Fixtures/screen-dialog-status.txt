@@ -1,0 +1,24 @@
+✻ Brewed for 2s · done 11:15 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+  Version:           2.1.337
+  Session name:      Three-word greeting
+  Session ID:        879dc9bb-6865-4959-a844-10c98b7baf38
+  Session kind:      interactive
+  Peer address:      uds:/tmp/cc-socks/44313.sock
+  cwd:               /Users/neel/Dev/herdz/.worktrees/_bench/plan3
+                     d/work
+  Login method:      Claude Team account
+  Organization:      Acme
+  Email:             me@example.com
+  Model:             Default (Opus 5.5 · Best for everyday, complex
+                     tasks)
+  MCP servers:       19 connected, 66 need auth · /mcp
+  Setting sources:   User settings,
+                     Enterprise managed settings (remote)
+                     Your organization may apply global
+                     configuration to Claude Code. These settings
+                     are centrally managed by your IT
+                     administrator.
+  Auto mode server:  Enabled
+  ←/→ to switch · Esc to close

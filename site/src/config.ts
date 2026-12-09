@@ -3,7 +3,7 @@
  * (or a real TestFlight link) is a one-line change.
  */
 export const SITE = {
-  name: 'Herdie',
+  name: 'Herdz',
   tagline: 'Your Claude Code agents, on your iPhone',
   description:
     'A native iPhone app for Herdr. Follow the Claude Code agents running on your Mac, approve their prompts, reply, and ship their changes, over plain SSH on your tailnet.',
