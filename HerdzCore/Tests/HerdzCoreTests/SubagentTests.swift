@@ -62,6 +62,8 @@ private let dir = "/c/projects/-r/s1/subagents"
 
 @Test func agentIDFromAnAsyncLaunchResult() {
     #expect(SubagentPaths.agentID(inResult: "Async agent launched successfully.\nagentId: a0488432e75874073 (internal ID)") == "a0488432e75874073")
+    // A named subagent (`name` set, Claude Code 2.1.340) is a teammate: its result says `agent_id:`.
+    #expect(SubagentPaths.agentID(inResult: "Spawned successfully. (This tool result is internal metadata.)\nagent_id: aslow-counter-56d37c394a43e5b9\nname: slow-counter\nThe agent is now running and will receive instructions via mailbox.") == "aslow-counter-56d37c394a43e5b9")
     #expect(SubagentPaths.agentID(inResult: "no id here") == nil)
     #expect(SubagentPaths.agentID(inResult: "agentId: ") == nil)
 }

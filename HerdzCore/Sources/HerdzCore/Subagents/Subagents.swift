@@ -94,9 +94,10 @@ public enum SubagentPaths {
         return SubagentListing(now: now, files: files)
     }
 
-    /// `agentId: a0488432e75874073` in an `Agent` tool result (the async launch text), or nil.
+    /// `agentId: a0488432e75874073` in an `Agent` tool result (the async launch text), or `agent_id: aname-…` (a named
+    /// subagent, spawned as a teammate), or nil.
     public static func agentID(inResult text: String) -> String? {
-        guard let r = text.range(of: "agentId: ") else { return nil }
+        guard let r = text.range(of: "agentId: ") ?? text.range(of: "agent_id: ") else { return nil }
         let id = text[r.upperBound...].prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         return id.isEmpty ? nil : String(id)
     }
