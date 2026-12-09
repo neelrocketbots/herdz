@@ -6,6 +6,7 @@ import HerdieCore
 struct Composer: View {
     @Bindable var model: ChatModel
     @Environment(Preferences.self) private var prefs
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var focused: FocusState<Bool>.Binding
     /// False while the link to the Mac is down: Send waits (the draft stays).
     var isOnline = true
@@ -21,7 +22,7 @@ struct Composer: View {
             let matches = model.slashMatches
             if !matches.isEmpty {
                 SlashList(commands: matches) { model.pickCommand($0) }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
             if let error = model.error, error != ActionError.offline.message { Text(error).font(.caption).foregroundStyle(.orange).lineLimit(1) }
             if !model.attachments.isEmpty {

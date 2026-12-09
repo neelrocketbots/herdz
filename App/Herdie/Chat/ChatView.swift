@@ -13,6 +13,8 @@ struct ChatView: View {
     @State private var showApprove = false
     /// Pushed once the approve sheet is gone (its Terminal button).
     @State private var routeAfterApprove: Route?
+    /// The prompt whose sheet Terminal closed: coming Back to it opens the sheet again.
+    @State private var reopenApproveFor: PromptStamp?
     @State private var openFile: FileRef?
     @State private var showFooter = false
     /// The sheet for a dialog open on the Mac (`/model`, `/config`, …).
@@ -239,14 +241,16 @@ struct ChatView: View {
                 }
                 if model.dialog != nil, !model.isBlocked {
                     DialogChip(open: { showDialog = true }, escape: { Task { await model.pressDialogKey(.esc) } },
-                               busy: model.isPressingDialogKey)
+                               busy: model.isPressingDialogKey, command: model.dialogCommand)
                 }
                 Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
             // Just above the inset, so it shows over the replies whichever part of a tall one was tapped.
             .overlay(alignment: .top) { CopiedCapsule(flash: copied).alignmentGuide(.top) { $0[.bottom] + 8 } }
         }
-        .navigationTitle(model.title)
+        .navigationTitle(model.name)
+        // What Claude is doing, then where the chat is when the title is the session's name.
+        .navigationSubtitle([model.agent.statusText, model.subtitle].compactMap { $0 }.joined(separator: " · "))
         .navigationBarTitleDisplayMode(.inline)
         // No band behind the title: a top inset (the connection banner) otherwise turns the bar's edge hard.
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -260,20 +264,10 @@ struct ChatView: View {
         .onChange(of: app.connectionState?.isOnline, initial: true) { _, online in
             model.setOnline(online ?? false)
             if online == true { Task { await model.refresh() } }
+            // A prompt that came while offline opens now (still once per prompt).
+            if online == true, model.isBlocked { blockedChanged(true) }
         }
         .toolbar {
-            // A small spinner before the title, only while Claude works.
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    if model.isWorking { ProgressView().controlSize(.mini).accessibilityHidden(true) }
-                    Text(model.title).font(.headline).lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                // The spinner's meaning, and the other states, for VoiceOver only: no visible subtitle.
-                .accessibilityValue(model.agent.statusText ?? "")
-            }
-            .sharedBackgroundVisibility(.hidden)
             if model.subagents.runningCount > 0 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Label("\(model.subagents.runningCount)", systemImage: "person.2.fill")
@@ -318,6 +312,8 @@ struct ChatView: View {
         .onAppear {
             app.banners.appeared(model.terminalID)
             if model.isBlocked, model.takeReviewRequest() { showApprove = true }
+            if let p = reopenApproveFor, model.isBlocked, model.blockedPrompt == p, online, !otherSheetOpen { showApprove = true }
+            reopenApproveFor = nil
         }
         .onDisappear { app.banners.disappeared(model.terminalID) }
         .sheet(isPresented: $showApprove, onDismiss: {
@@ -325,6 +321,7 @@ struct ChatView: View {
         }) {
             ApproveSheet(model: model, openTerminal: {
                 routeAfterApprove = .terminal(model.terminalID)
+                reopenApproveFor = model.blockedPrompt
                 showApprove = false
             })
         }
