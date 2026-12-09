@@ -50,7 +50,7 @@ final class AgentBanners {
     }
 }
 
-/// The banner, over everything at the root. A tap opens its chat; a swipe up dismisses it.
+/// The banner, over everything at the root. A tap pushes its chat on the tab in use; a swipe up dismisses it.
 /// It stays 4 s, or 10 s with VoiceOver, which announces it. Reduce Motion fades it instead of sliding it.
 struct AgentBannerOverlay: View {
     @Environment(AppModel.self) private var app
@@ -64,7 +64,7 @@ struct AgentBannerOverlay: View {
             if let banner = banners.current {
                 Button {
                     banners.dismiss(banner.id)
-                    app.open(.chat(banner.alert.address))
+                    app.push(.chat(banner.alert.address))
                 } label: { content(banner) }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 12)

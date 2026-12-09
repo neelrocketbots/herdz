@@ -71,10 +71,8 @@ final class AppModel {
 
     /// A screen to show, applied by `RootView`.
     private(set) var navigationRequest: NavigationRequest?
-    /// On the tab in use (a menu's Terminal or Space).
-    func push(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: false) }
-    /// Inbox, on a fresh stack (a banner's tap).
-    func open(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: true) }
+    /// On the tab in use (a menu's Terminal or Space, a banner's chat): Back returns to where you were.
+    func push(_ route: Route) { navigationRequest = NavigationRequest(route: route) }
 
     init(
         configs: MacConfigStore = MacConfigStore(),
