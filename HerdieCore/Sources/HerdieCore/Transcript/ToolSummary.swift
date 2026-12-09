@@ -69,8 +69,12 @@ public struct ToolSummary: Equatable, Sendable {
             + a[(a.count - suffix)...].map { DiffLine(kind: .context, text: $0) }
     }
 
+    /// The lines of `s`. A final newline ends the last line; it doesn't start an empty one (a file written with
+    /// "hi\n" is one line, not "+2" with a blank "+").
     static func lines(_ s: String) -> [String] {
-        s.isEmpty ? [] : s.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var parts = s.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if parts.last == "" { parts.removeLast() }
+        return parts
     }
 }
 
