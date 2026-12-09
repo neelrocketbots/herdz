@@ -170,7 +170,7 @@ struct ApproveSheet: View {
         VStack(spacing: 8) {
             ForEach(prompt.decisions, id: \.self) { d in
                 PromptButton(title: ApprovalPrompt.label(d),
-                             symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "xmark.bubble" : "xmark"),
+                             symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "exclamationmark.message" : "xmark"),
                              role: d == .yes ? .allow : .deny,
                              spoken: withNote ? "\(ApprovalPrompt.label(d)) with note" : nil) {
                     Task { await answer(d, shown: shown, unwritten: prompt.unwritten) }
