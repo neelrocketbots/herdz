@@ -4,13 +4,6 @@ import Testing
 @testable import Herdz
 @testable import HerdzCore
 
-@Test func runningLineCountsSubagentsAndCommands() {
-    #expect(ActivityLabels.runningLine(subagents: 2, commands: 1) == "2 subagents · 1 command running")
-    #expect(ActivityLabels.runningLine(subagents: 1, commands: 0) == "1 subagent running")
-    #expect(ActivityLabels.runningLine(subagents: 0, commands: 3) == "3 commands running")
-    #expect(ActivityLabels.runningLine(subagents: 0, commands: 0) == "")
-}
-
 @Test func outcomesShowTheExitCode() {
     #expect(ActivityLabels.outcome(.done) == "exit 0")
     #expect(ActivityLabels.outcome(.failed(exitCode: 2)) == "exit 2")

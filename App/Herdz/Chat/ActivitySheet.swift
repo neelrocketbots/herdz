@@ -2,54 +2,6 @@ import SwiftUI
 import UIKit
 import HerdzCore
 
-/// "2 subagents · 1 command running", just above the composer while anything runs; opens `ActivitySheet`.
-/// No band of its own: it sits in the bottom bar, on the bar's own background. Empty when nothing runs.
-struct ActivityRunningLine: View {
-    let subagents: SubagentSnapshot
-    let tasks: [BackgroundCommand]
-    let open: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let agents = subagents.runningCount
-        let commands = tasks.count(where: \.isRunning)
-        if agents + commands > 0 {
-            Button(action: open) {
-                HStack(spacing: 6) {
-                    Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.green)
-                        .symbolEffect(.pulse, isActive: !reduceMotion)
-                    if typeSize.isAccessibilitySize {
-                        // The words take three lines at these sizes: counts with their symbols instead (VoiceOver reads the words).
-                        HStack(spacing: 12) {
-                            if agents > 0 { Label("\(agents)", systemImage: "person.2.fill") }
-                            if commands > 0 { Label("\(commands)", systemImage: "terminal") }
-                        }
-                        .labelStyle(CompactLabelStyle())
-                        .font(.footnote.weight(.medium).monospacedDigit())
-                    } else {
-                        Text(ActivityLabels.runningLine(subagents: agents, commands: commands))
-                            .font(.footnote.weight(.medium).monospacedDigit())
-                            .multilineTextAlignment(.center)
-                    }
-                    Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            // Slim: the 44 pt target reaches into the composer's own top padding.
-            .padding(.bottom, -8)
-            .accessibilityLabel(ActivityLabels.button(subagents: agents, tasks: commands))
-            .accessibilityHint("Shows subagents and background commands")
-            .accessibilityIdentifier("activity-running-line")
-            .transition(.opacity)
-        }
-    }
-}
-
 enum ActivityLabels {
     /// The More menu's item: "Activity", or "Activity · 2 running".
     static func menuItem(running: Int) -> String {
@@ -61,14 +13,6 @@ enum ActivityLabels {
         if subagents > 0 { parts.append(SubagentLabels.running(subagents)) }
         if tasks > 0 { parts.append("\(tasks) background command\(tasks == 1 ? "" : "s") running") }
         return parts.isEmpty ? "Activity" : parts.joined(separator: ", ")
-    }
-
-    /// "2 subagents · 1 command running"; empty when nothing runs.
-    static func runningLine(subagents: Int, commands: Int) -> String {
-        var parts: [String] = []
-        if subagents > 0 { parts.append("\(subagents) subagent\(subagents == 1 ? "" : "s")") }
-        if commands > 0 { parts.append("\(commands) command\(commands == 1 ? "" : "s")") }
-        return parts.isEmpty ? "" : parts.joined(separator: " · ") + " running"
     }
 
     static func state(_ state: BackgroundCommand.State) -> String {

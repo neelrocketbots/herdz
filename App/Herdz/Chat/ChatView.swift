@@ -239,12 +239,6 @@ struct ChatView: View {
         // A bar, like the top: the scroll edge effect fades text scrolling under the floating composer card.
         .safeAreaBar(edge: .bottom) {
             Composer(model: model, focused: $composerFocused, isOnline: online, dictation: dictation) {
-                // Subagents and background commands still running: first in the card. Its -8 pt bottom
-                // tuck was for the old bar; inside the card it sits in the stack's own spacing.
-                if model.subagents.runningCount + model.backgroundTasks.count(where: \.isRunning) > 0 {
-                    ActivityRunningLine(subagents: model.subagents, tasks: model.backgroundTasks) { showActivity = true }
-                        .padding(.bottom, 8)
-                }
                 if let notice = ConnectionNotice.make(for: app.connectionState, includeConnecting: true, includeFailure: true) {
                     ConnectionNoticePanel(notice: notice) { Task { await app.restartConnection() } }
                 }
