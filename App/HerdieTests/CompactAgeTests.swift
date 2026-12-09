@@ -18,4 +18,11 @@ struct CompactAgeTests {
         #expect(CompactAge.text(since: now - 23 * 3600 - 3599, now: now) == "23h")
         #expect(CompactAge.text(since: now - 3 * 86400, now: now) == "3d")
     }
+
+    @Test func spokenAgesAreWords() {
+        #expect(CompactAge.spoken(since: now - 30, now: now) == "now")
+        #expect(CompactAge.spoken(since: now - 3 * 60 - 20, now: now) == "3 minutes ago")
+        #expect(CompactAge.spoken(since: now - 2 * 3600 - 100, now: now) == "2 hours ago")
+        #expect(CompactAge.spoken(since: now - 86400, now: now) == "1 day ago")
+    }
 }

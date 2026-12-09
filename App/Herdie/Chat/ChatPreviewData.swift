@@ -195,6 +195,7 @@ enum ChatPreviewData {
                 model.attach(ComposerAttachment(id: UUID(), data: png, format: .png, thumbnail: png))
             }
         }
+        if dialog { model.previewDialogCommand("/cost") }
         return model
     }
 

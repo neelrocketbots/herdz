@@ -115,7 +115,7 @@ extension Theme {
                 FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(Color.primary.opacity(0.09))
                 if copyCode { ForegroundColor(.primary) }
             }
-            .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
+            .link { ForegroundColor(Color.link) }
             .strong { FontWeight(.semibold) }
             .heading1 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
             .heading2 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(0.875), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.25)) } }

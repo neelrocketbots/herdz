@@ -57,6 +57,16 @@ struct LayoutIndexTests {
         #expect(named.title(at: 0) == "review")
     }
 
+    @Test func anUnnamedTabIsCalledByItsFirstPane() throws {
+        let tab = try #require(try layout().spaces.first?.tabs.first)   // name ""
+        let first = try #require(tab.root.terminalIDs.first)
+        #expect(tab.title(at: 0, terminals: [TestTerminals.agent(first, "idle", title: "Reply box polish")]) == "Reply box polish")
+        #expect(tab.title(at: 1, terminals: []) == "2")                // nothing known: its position
+        var named = tab
+        named.name = "review"
+        #expect(named.title(at: 0, terminals: [TestTerminals.agent(first, "idle", title: "x")]) == "review")
+    }
+
     // Review Focus 1.
     @Test func tabTerminalsSkipUnknownOnes() throws {
         let tab = try #require(try layout().spaces.first?.tabs.first)   // t16, t2v
