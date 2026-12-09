@@ -53,8 +53,9 @@ struct PlanCard: View {
                     .disabled(!enabled)
             }
         }
-        .confirmationDialog("Turn on auto mode?", isPresented: $confirmAuto, titleVisibility: .visible) {
-            Button("Approve + auto mode") { act(.approvePlanAuto) }
+        // An alert, not a popover: it always has Cancel, and isn't tinted by the button under it.
+        .alert("Turn on auto mode?", isPresented: $confirmAuto) {
+            Button("Approve + auto", role: .destructive) { act(.approvePlanAuto) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Claude will edit files and run commands without asking, for the rest of this session.")
