@@ -51,7 +51,9 @@ struct ChatItemRow: View {
                 .accessibilityLabel("Claude")
         case .thinking(_, let text):
             DisclosureGroup(isExpanded: expansion.binding(item.id)) { Text(text).font(.footnote).foregroundStyle(.secondary) } label: {
-                Image(systemName: "brain").accessibilityLabel("Thinking")
+                // A 44 pt row, named for VoiceOver; the icon alone stays the visible label.
+                Image(systemName: "brain").frame(minHeight: 44, alignment: .leading).contentShape(.rect)
+                    .accessibilityLabel("Thinking")
             }
             .font(.footnote).foregroundStyle(.secondary)
         case .compactSummary(_, let text):
