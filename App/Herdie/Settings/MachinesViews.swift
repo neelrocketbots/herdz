@@ -56,13 +56,14 @@ struct MachineRow: View {
     }
 }
 
-/// One saved Mac: where it is, its Herdr and host key, and Use / Forget, each confirmed in words.
+/// One saved Mac: where it is, its Herdr and host key, Edit, and Use / Forget, each confirmed in words.
 struct MacDetailView: View {
     let macID: UUID
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var confirmSwitch = false
     @State private var confirmForget = false
+    @State private var editing = false
 
     private var mac: MacConfig? { model.configs.macs.first { $0.id == macID } }
     private var isCurrent: Bool { model.configs.currentID == macID }
@@ -90,6 +91,11 @@ struct MacDetailView: View {
             }
         }
         .navigationTitle(mac?.name ?? "")
+        .toolbar {
+            if mac != nil { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = true } } }
+        }
+        // The Add Mac form and its checks; the address changes only once they pass.
+        .sheet(isPresented: $editing) { if let mac { AddMacSheet(editing: mac) } }
         .confirmationDialog("Switch to \(mac?.name ?? "")?", isPresented: $confirmSwitch, titleVisibility: .visible) {
             Button("Switch to \(mac?.name ?? "")") { Task { await model.switchMac(to: macID); dismiss() } }
             Button("Cancel", role: .cancel) {}

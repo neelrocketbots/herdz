@@ -395,6 +395,45 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     #expect(configs.macs.map(\.name) == ["a"])
 }
 
+// MARK: Edit
+
+@MainActor @Test func editingAnotherMacChangesItOnlyOnceChecked() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults)
+    let draft = app.draftMac(for: SSHTarget(host: "b2", username: "u"), pinning: nil).mac
+    await app.applyEdit(of: b.id, from: draft.id)        // not checked yet: nothing changes
+    #expect(configs.macs.first { $0.id == b.id }?.target.host == "b")
+    app.pinHostKeyIfNeeded(macID: draft.id, seen: "ssh-ed25519 NEW")
+    app.markVerified(draft.id)
+    await app.applyEdit(of: b.id, from: draft.id)
+    let edited = try #require(configs.macs.first { $0.id == b.id })
+    #expect(edited.target == SSHTarget(host: "b2", username: "u"))
+    #expect(edited.name == "b2")                         // named after its address, so it follows
+    #expect(edited.pinnedHostKey == "ssh-ed25519 NEW")
+    #expect(configs.macs.map(\.id) == [a.id, b.id])     // the draft went
+    #expect(configs.currentID == a.id)
+    #expect(app.otherMac(at: a.target, than: b.id)?.id == a.id)
+    #expect(app.otherMac(at: edited.target, than: b.id) == nil)
+}
+
+@MainActor @Test func editingTheCurrentMacStartsOverOnTheNewAddress() async throws {
+    let (defaults, configs, a, _) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let g0 = app.macGeneration
+    let draft = app.draftMac(for: SSHTarget(host: "a", port: 2222, username: "u"), pinning: a.pinnedHostKey).mac
+    #expect(draft.pinnedHostKey == a.pinnedHostKey)       // same host: same key expected
+    app.markVerified(draft.id)
+    await app.applyEdit(of: a.id, from: draft.id)
+    #expect(configs.current?.target.port == 2222)
+    #expect(configs.current?.id == a.id)
+    #expect(app.macGeneration == g0 + 1)
+    #expect(app.connection != nil)
+    #expect(app.isOnboarded)
+    await app.stopConnection()
+}
+
 @MainActor @Test func forgetCurrentPromotesAPinnedMacNotAnUnpinnedOne() async throws {
     let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
     defaults.set(true, forKey: "herdie.onboardingComplete")

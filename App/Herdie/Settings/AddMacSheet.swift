@@ -1,27 +1,39 @@
 import SwiftUI
 import HerdieSSH
 
-/// Settings › Add Mac: the form, then Key and Checking for that Mac, without touching the one in use.
-/// When the checks pass, switching is offered in words. A Mac this sheet saved but never got through the checks goes on close.
+/// Settings › Add Mac, and a saved Mac's Edit: the form, then Key and Checking for that address, without touching
+/// the Mac in use. Adding: when the checks pass, switching is offered in words. Editing: the Mac takes the new
+/// address only once the checks pass. A Mac this sheet saved but never got through the checks goes on close.
 struct AddMacSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// The saved Mac being edited; nil when adding.
+    private let editing: MacConfig?
     /// A reference, as in `OnboardingFlow`: `navigationDestination` keeps its first closure, so a captured value goes stale.
-    @State private var draft = DraftBox()
+    @State private var draft: DraftBox
     @State private var path: [OnboardingStep] = []
     /// Saved by this sheet (one per address tried); all but a passed one go when the sheet closes.
     @State private var created: Set<UUID> = []
     @State private var passed: UUID?
     @State private var confirmSwitch = false
 
+    init(editing: MacConfig? = nil) {
+        self.editing = editing
+        _draft = State(initialValue: DraftBox(editing.map { MacDraft(target: $0.target) } ?? MacDraft()))
+    }
+
     private var passedMac: MacConfig? { model.configs.macs.first { $0.id == passed } }
     private var currentName: String { model.configs.current?.name ?? "this Mac" }
+    /// Editing to the address of another saved Mac would make two of the same.
+    private var taken: Bool { editing.map { model.otherMac(at: draft.value.target, than: $0.id) != nil } ?? false }
 
     var body: some View {
         @Bindable var draft = draft
         NavigationStack(path: $path) {
-            AddMacForm(draft: $draft.value) {
-                let r = model.draftMac(for: draft.value.target)
+            AddMacForm(draft: $draft.value, title: editing == nil ? "Connect a Mac" : "Edit Mac", taken: taken) {
+                // Same host: the same host key is expected (only the user or port changed).
+                let pin = editing.flatMap { $0.target.host == draft.value.target.host ? $0.pinnedHostKey : nil }
+                let r = model.draftMac(for: draft.value.target, pinning: pin)
                 if r.created { created.insert(r.mac.id) }
                 path.append(.key)
             }
@@ -31,8 +43,11 @@ struct AddMacSheet: View {
                 case .key: KeyView(draft: draft.value, next: { path.append(.checking) }, adding: true).closeButton { dismiss() }
                 case .checking:
                     CheckingView(draft: draft.value, onDone: {
-                        if passed == nil || passed == model.configs.currentID { dismiss() } else { confirmSwitch = true }
-                    }, adding: true, onPassed: { passed = $0 }, onEdit: { path = [] })
+                        if editing != nil || passed == nil || passed == model.configs.currentID { dismiss() } else { confirmSwitch = true }
+                    }, adding: true, onPassed: { id in
+                        passed = id
+                        if let editing { Task { await model.applyEdit(of: editing.id, from: id) } }
+                    }, onEdit: { path = [] })
                     .closeButton { dismiss() }
                 case .findMac: EmptyView()
                 }
@@ -65,9 +80,12 @@ extension View {
 }
 
 /// "Connect a Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
-/// The one address form: first run and Add Mac.
+/// The one address form: first run, Add Mac and Edit.
 struct AddMacForm: View {
     @Binding var draft: MacDraft
+    var title = "Connect a Mac"
+    /// Another saved Mac has this address (Edit).
+    var taken = false
     let connect: () -> Void
     private enum Field { case host, username, port }
     @FocusState private var focus: Field?
@@ -105,6 +123,9 @@ struct AddMacForm: View {
                     if badPort {
                         Label("Port 1–65535.", systemImage: "exclamationmark.circle").foregroundStyle(.red)
                     }
+                    if taken {
+                        Label("Already saved.", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    }
                     Text("Tailscale name or IP.")
                     if hostEdited { TailscaleOnlyWarning(host: draft.target.host) }
                 }
@@ -115,7 +136,7 @@ struct AddMacForm: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Connect a Mac")
+        .navigationTitle(title)
         .onAppear { LocalNetworkPrompt.trigger() }
         .onChange(of: focus) { old, _ in if old == .host { hostEdited = true } }
         .toolbar {
@@ -137,7 +158,7 @@ struct AddMacForm: View {
     private var connectButton: some View {
         Button(action: connect) { Text("Connect").frame(maxWidth: .infinity) }
             .buttonStyle(.glassProminent).controlSize(.large)
-            .disabled(!draft.isValid)
+            .disabled(!draft.isValid || taken)
     }
 
     private func row(_ label: String, @ViewBuilder field: () -> some View) -> some View {

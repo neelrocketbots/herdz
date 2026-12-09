@@ -341,12 +341,13 @@ final class AppModel {
         return mac
     }
 
-    /// Settings › Add Mac: the saved config for `target`, or a new unverified one, **without** making it current.
+    /// Settings › Add Mac and Edit: the saved config for `target`, or a new unverified one, **without** making it
+    /// current. `pinning`: the host key to expect (Edit keeps the Mac's key when only the user or port changes).
     /// `created`: this call saved it (the sheet discards it again on Cancel). Another unverified attempt goes.
-    func draftMac(for target: SSHTarget) -> (mac: MacConfig, created: Bool) {
+    func draftMac(for target: SSHTarget, pinning: String? = nil) -> (mac: MacConfig, created: Bool) {
         dropUnverified(except: target, keepingCurrent: true)
         if let existing = configs.macs.first(where: { $0.target == target }) { return (existing, false) }
-        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil, verified: false)
+        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: pinning, verified: false)
         configs.add(mac, makeCurrent: false)
         return (mac, true)
     }
@@ -361,6 +362,32 @@ final class AppModel {
 
     /// Checking passed for this Mac: from now on it can be used.
     func markVerified(_ id: UUID) { configs.markVerified(id: id) }
+
+    /// Edit: `draftID` (the new address, checked) replaces `id`'s address and host key. The Mac keeps its place
+    /// and, if it was named after its address, takes the new one. The current Mac starts over on the new address.
+    func applyEdit(of id: UUID, from draftID: UUID) async {
+        guard let old = configs.macs.first(where: { $0.id == id }),
+              let draft = configs.macs.first(where: { $0.id == draftID }), draft.verified else { return }
+        if id == draftID {
+            if id == configs.currentID { await restartConnection() }
+            return
+        }
+        var mac = old
+        mac.target = draft.target
+        mac.pinnedHostKey = draft.pinnedHostKey
+        if old.name == old.target.host { mac.name = draft.target.host }
+        removeSaved(draftID)
+        seenHostKeys[id] = nil
+        guard id == configs.currentID else { configs.update(mac); return }
+        // Possibly another Mac now: what was open belongs to the old address.
+        await changeMac { configs.update(mac) }
+        startConnection()
+    }
+
+    /// A saved Mac other than `id` at `target`: an edit can't make two of the same.
+    func otherMac(at target: SSHTarget, than id: UUID) -> MacConfig? {
+        configs.macs.first { $0.target == target && $0.id != id && $0.verified }
+    }
 
     /// Removes a Mac that Add Mac saved but never finished. Never the current one.
     func discardDraftMac(_ id: UUID) {
