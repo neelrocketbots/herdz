@@ -108,7 +108,11 @@ extension AgentActions {
         }
         for (sent, step) in run.steps.enumerated() {
             do {
-                if step.check != .noRead { try await waitForScreen(terminal, step.check, pause: pause) }
+                if step.check != .noRead {
+                    try await waitForScreen(terminal, step.check, pause: pause) {
+                        _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp, kindRequired: unwritten)
+                    }
+                }
                 if unwritten { try await requireNoneOpen(live, currentPending) }
                 if let plan = run.plan { try await requirePlan(plan) }
                 _ = try await blockedPrompt(terminal: terminal, kind: run.statusKind, stamp: stamp, kindRequired: unwritten)
@@ -121,13 +125,17 @@ extension AgentActions {
         }
     }
 
+    /// Reads the screen until it satisfies `check`. After each read that doesn't, `stillShown` re-checks the prompt
+    /// (`terminal.get`): one answered on the Mac, or replaced, stops the wait at once instead of after every check.
     private func waitForScreen(_ terminal: String, _ check: ScreenCheck,
-                               pause: @Sendable (Duration) async throws -> Void) async throws {
+                               pause: @Sendable (Duration) async throws -> Void,
+                               stillShown: () async throws -> Void) async throws {
         for attempt in 0..<PromptDriver.checks {
             if attempt > 0 { try await pause(PromptDriver.poll) }
             let text: String
             do { text = try await TerminalFooter.read(terminal: terminal, client: client) } catch { throw ActionError.from(error) }
             if PromptScreen.parse(text).satisfies(check) { return }
+            try await stillShown()
         }
         throw PromptDriveError.mismatch(sent: 0)
     }

@@ -64,7 +64,10 @@ struct ApproveSheet: View {
                     case .fallback(let lines, let canCancel):
                         fallback(lines: lines, canCancel: canCancel, target: key.target, shown: key.prompt)
                     }
-                    if let error = model.approveError ?? model.prompts.error {
+                    if model.isAnswering || model.isRunningPromptCard {
+                        // The keys go one by one, each after a screen check: say it is under way.
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Sending")
+                    } else if let error = model.approveError ?? model.prompts.error {
                         Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange)
                         // A card that refused keeps its buttons; the Mac is one tap away (the fallback has its own).
                         if !card.isFallback, let openTerminal {
