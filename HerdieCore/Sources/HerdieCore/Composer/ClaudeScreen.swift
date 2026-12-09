@@ -41,7 +41,10 @@ public struct ClaudeScreen: Equatable, Sendable {
 
     /// rule, `❯ text`, continuation lines indented two spaces, rule. The nearest rule above the bottom rule is the top,
     /// however long the draft. A picker (`❯ 1. …` with an Enter/Esc footer below) is not an input.
-    static func inputBox(_ lines: [String]) -> String? {
+    static func inputBox(_ lines: [String]) -> String? { inputBoxMatch(lines)?.text }
+
+    /// The input box's text and the line of its top rule.
+    static func inputBoxMatch(_ lines: [String]) -> (top: Int, text: String)? {
         var bottom = lines.count - 1
         while bottom > 0 {
             defer { bottom -= 1 }
@@ -59,7 +62,7 @@ public struct ClaudeScreen: Equatable, Sendable {
             if head.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil,
                hasPickerFooter(lines[(bottom + 1)...]) { return nil }
             let all = [String(head)] + rest.map { String($0.dropFirst(min(2, $0.count))) }
-            return trailingTrimmed(all.joined(separator: "\n"))
+            return (top, trailingTrimmed(all.joined(separator: "\n")))
         }
         return nil
     }

@@ -76,7 +76,8 @@ struct PaneCard: View {
         // Polling runs only while the card is on screen: the LazyVStack builds visible cards and `.task` is
         // cancelled when one scrolls away. That is the bound on concurrent reads. It restarts (an immediate
         // read) when the turn or status changes. A terminal that is not live is read once, not polled.
-        .task(id: RefreshKey(turn: terminal.turn, state: terminal.status?.state, live: terminal.isLive)) {
+        .task(id: RefreshKey(turn: terminal.turn, state: terminal.status?.state, live: terminal.isLive, agent: terminal.isClaudeAgent)) {
+            preview.isAgent = terminal.isClaudeAgent
             if PanePreviewModel.polls(terminal) { await preview.run() } else { await preview.refresh() }
         }
     }
@@ -85,6 +86,7 @@ struct PaneCard: View {
         let turn: UInt64
         let state: String?
         let live: Bool
+        let agent: Bool
     }
 
     /// SF Symbol, VoiceOver word and short text (an exit code) for the pane's state.

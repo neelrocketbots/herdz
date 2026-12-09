@@ -93,6 +93,17 @@ private final class Reads: @unchecked Sendable {
     #expect(d(9) == .seconds(10))
 }
 
+@MainActor @Test func anAgentCardDropsClaudesInputBoxAndFooter() async {
+    let screen = "⏺ Done\n" + String(repeating: "─", count: 30) + "\n❯ \n" + String(repeating: "─", count: 30) + "\n  Opus 5.5 · medium\n"
+    let m = PanePreviewModel(terminalID: "t1") { _, _ in screen }
+    m.isAgent = true
+    await m.refresh()
+    #expect(m.lines == ["⏺ Done"])
+    m.isAgent = false
+    await m.refresh()
+    #expect(m.lines.last == "  Opus 5.5 · medium")
+}
+
 // MARK: PaneConfirm
 
 @MainActor private func pane(_ address: String, title: String = "Fix tests", cwd: String = "/Users/me/Dev/acme-web") throws -> Terminal {
