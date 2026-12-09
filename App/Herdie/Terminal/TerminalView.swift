@@ -12,6 +12,8 @@ struct TerminalView: View {
     /// Within this many points of the end counts as "at the bottom".
     private static let nearBottom: CGFloat = 48
     @State private var atBottom = true
+    /// Return would end editing; the field keeps the keyboard so the next command can follow.
+    @FocusState private var commandFocused: Bool
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -72,8 +74,11 @@ struct TerminalView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.send)
-                    .onSubmit { Task { await model.send() } }
-                    .disabled(model.isSending)
+                    .focused($commandFocused)
+                    .onSubmit {
+                        commandFocused = true
+                        Task { await model.send() }
+                    }
                     .padding(10)
                     .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
                     .accessibilityLabel("Command")
