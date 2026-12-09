@@ -18,7 +18,7 @@ struct InboxView: View {
                 }
                 failureCard
                 needsYouSection(sections.needsYou)
-                section("Working", .blue, sections.working)
+                section("Working", .accentInk, sections.working)
                 section("Done", .done, sections.done, state: .done)
                 section("Idle", .secondary, idle.shown)
                 if idle.hidden > 0 {

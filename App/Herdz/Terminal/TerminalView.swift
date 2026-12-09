@@ -124,6 +124,7 @@ struct TerminalView: View {
                     Image(systemName: model.isSending ? "hourglass" : "arrow.up").frame(width: 36, height: 36)
                 }
                 .buttonStyle(.glassProminent)
+                .tint(Color.accentFill)
                 .accessibilityLabel("Run")
                 .disabled(!model.canSend)
             }
