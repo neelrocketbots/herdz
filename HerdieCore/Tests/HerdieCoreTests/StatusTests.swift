@@ -50,9 +50,34 @@ import Testing
     #expect(m.percent == 75)
     #expect(m.modelName == "Haiku 4.5")
     #expect(ContextMeter(ModelUsage(model: "claude-opus-5-5", contextTokens: 152_000)).percent == 15)
-    #expect(ContextMeter(ModelUsage(model: "claude-haiku-4-5", contextTokens: 199_999)).percent == 99)
+    #expect(ContextMeter(ModelUsage(model: "claude-haiku-4-5", contextTokens: 199_999)).percent == 100)     // rounded, like the statusline
     #expect(ContextMeter.short(950) == "950")
     #expect(ContextMeter.short(152_000) == "152K")
     #expect(ContextMeter.short(1_000_000) == "1M")
     #expect(ContextMeter.short(1_250_000) == "1.2M")
+}
+
+@Test func configWindowsOverrideTheTable() throws {
+    // Claude Code's per-account windows, cached in the config's `.claude.json` (Opus 5.5 at 400K on a subscription).
+    let json = #"{"cachedGrowthBookFeatures":{"tengu_glimmering_blanket":{"windows":{"claude-opus-5-5":400000},"hostPercent":92}}}"#
+    let windows = ModelContext.windows(configJSON: json)
+    #expect(windows == ["claude-opus-5-5": 400_000])
+    #expect(ModelContext.window(for: "claude-opus-5-5", windows: windows) == 400_000)
+    #expect(ModelContext.window(for: "claude-opus-5-5[1m]", windows: windows) == 1_000_000)
+    #expect(ModelContext.window(for: "claude-sonnet-5-5", windows: windows) == 1_000_000)     // not listed: the table
+    #expect(ModelContext.window(for: "claude-opus-5-5", used: 450_000, windows: windows) == 1_000_000)
+    // The older key, and junk.
+    #expect(ModelContext.windows(configJSON: #"{"cachedFeatureFlags":{"tengu_glimmering_blanket":{"windows":{"claude-opus-5":400000}}}}"#) == ["claude-opus-5": 400_000])
+    #expect(ModelContext.windows(configJSON: "{}").isEmpty)
+    #expect(ModelContext.windows(configJSON: "not json").isEmpty)
+    #expect(ModelContext.configFile(configDir: "/Users/n/.claude", home: "/Users/n") == "/Users/n/.claude.json")
+    #expect(ModelContext.configFile(configDir: "/Users/n/.claude2", home: "/Users/n") == "/Users/n/.claude2/.claude.json")
+}
+
+@Test func meterMatchesClaudeCodesStatusLine() {
+    // The statusline's `used_percentage`: input tokens over the window, rounded (28 138 of 1M shows 3%).
+    #expect(ContextMeter(ModelUsage(model: "claude-opus-5-5", contextTokens: 28_138)).percent == 3)
+    let m = ContextMeter(ModelUsage(model: "claude-opus-5-5", contextTokens: 79_000), windows: ["claude-opus-5-5": 400_000])
+    #expect(m.percent == 20)
+    #expect(m.windowTokens == 400_000)
 }

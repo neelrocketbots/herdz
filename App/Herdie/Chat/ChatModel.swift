@@ -257,7 +257,22 @@ final class ChatModel {
     }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
 
-    var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
+    var contextMeter: ContextMeter? { usage.map { ContextMeter($0, windows: contextWindows) } }
+    /// Claude Code's per-model windows for the session's account (its statusline's `ctx %` uses them).
+    private(set) var contextWindows: [String: Int] = [:]
+    @ObservationIgnored private var windowsConfigDir: String?
+
+    /// Reads the account's windows from the config's `.claude.json`, once per config dir. Quiet on failure:
+    /// the table applies.
+    func loadContextWindows() async {
+        guard let configDir = session?.configDir, configDir != windowsConfigDir else { return }
+        windowsConfigDir = configDir
+        let path = ModelContext.configFile(configDir: configDir, home: FilePaths.home(configDir: configDir))
+        guard let text = try? await deps.source.read(path: path, offset: 1, limit: nil).text,
+              configDir == session?.configDir else { return }
+        let windows = ModelContext.windows(configJSON: text)
+        if windows != contextWindows { contextWindows = windows }
+    }
 
     /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
     var pendingApproval: ApprovalTarget? { approvalTarget(for: isBlocked ? blockedPrompt : nil) }
@@ -380,6 +395,7 @@ final class ChatModel {
             await refreshSubagents(tails: isBlocked ? .unfinished : .running)
         }
         await refreshRepo()
+        await loadContextWindows()
     }
 
     /// Blocked with no call named, and no subagent listing from after the block began (none landed, or each failed):
