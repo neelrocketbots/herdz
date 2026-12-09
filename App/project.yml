@@ -58,6 +58,14 @@ targets:
     dependencies:
       - target: Herdie
 schemes:
+  # Declaring any scheme stops XcodeGen making the default one, which the app test command uses.
+  Herdie:
+    build:
+      targets:
+        Herdie: all
+        HerdieTests: [test]
+    test:
+      targets: [HerdieTests]
   HerdieUI:
     build:
       targets:
