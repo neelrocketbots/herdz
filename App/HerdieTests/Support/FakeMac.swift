@@ -15,6 +15,8 @@ final class FakeMac: Sendable {
     let onKeys = Mutex<(@Sendable ([String]) async -> Void)?>(nil)
     /// What `terminal.get` says (`ComposerDeps.status`); tests change it to model the Mac.
     let live = Mutex(LiveStatus(state: "working", statusMs: 1))
+    /// What each `terminal.keys` reports (the status it pressed into).
+    let keysOutcome = Mutex(KeysOutcome())
     /// `stop` calls (the chat's Stop: `terminal.interrupt`), and what each returns.
     let stops = Mutex(0)
     let stopOutcome = Mutex("stopped")
@@ -42,6 +44,7 @@ final class FakeMac: Sendable {
             keys: { _, k in
                 self.keys.withLock { $0.append(k) }
                 await self.onKeys.withLock { $0 }?(k)
+                return self.keysOutcome.withLock { $0 }
             },
             put: { _, name, data in self.puts.withLock { $0.append(name) }; self.putData.withLock { $0.append(data) }; return "/Users/n/.hc/put/\(name)" },
             catalog: catalog,

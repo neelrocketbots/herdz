@@ -55,7 +55,8 @@ public final class ConnectionController {
     public private(set) var state: ConnectionState = .idle
     public private(set) var requests: HCClient?
     public private(set) var hcVersion: String?
-    public private(set) var configDirs: [String] = []
+    /// The session's Claude config dirs; nil while not connected.
+    public private(set) var configDirs: ConfigDirectories?
     public let store: HerdrStore
 
     @ObservationIgnored private let timing: Timing
@@ -273,7 +274,7 @@ public final class ConnectionController {
         let seq: UInt64
         let terminals: [JSONValue]
         let layout: HerdrLayout
-        let configDirs: [String]
+        let configDirs: ConfigDirectories
     }
 
     /// hello → open events/docs → subscribe both → doc.get → config dirs, all within `limit`.
@@ -314,8 +315,10 @@ public final class ConnectionController {
         let snapshot = try await events.call("events.subscribe")
         _ = try await docs.call("events.subscribe", ["docs": .array([.string("herdr-app")])])
         let layout = try await fetchLayout(req)
-        let dirs = (try? await SessionLocator.discoverConfigDirs(client: req)) ?? []
+        // A failed discovery is unknown, not none: the chat asks again when it needs them.
+        let found = try? await SessionLocator.discoverConfigDirs(client: req)
         try Task.checkCancellation()   // the `try?` above swallows a cancellation
+        let dirs = ConfigDirectories(known: found, attemptedAt: .now) { try await SessionLocator.discoverConfigDirs(client: req) }
         return SessionSetup(
             req: req, events: events, docs: docs,
             version: hello.version,

@@ -9,6 +9,7 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
     private(set) var channels: [FakeChannel] = []
     private var _shutdowns = 0
     private var _silent: Set<String> = []
+    private var _failing: Set<String> = []
     private var _holdShutdown = false
     private var _hangClose = false
     private var _listed: [JSONValue]?
@@ -25,6 +26,11 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
     var listed: [JSONValue]? {
         get { lock.withLock { _listed } }
         set { lock.withLock { _listed = newValue } }
+    }
+    /// Methods the fake hc answers with an error.
+    var failing: Set<String> {
+        get { lock.withLock { _failing } }
+        set { lock.withLock { _failing = newValue } }
     }
     /// Methods the fake hc never answers (to simulate a stalled or half-open link).
     var silent: Set<String> {
@@ -58,6 +64,7 @@ final class FakeOpener: HCChannelOpener, @unchecked Sendable {
         let box = ChannelBox()
         let ch = FakeChannel { [weak self, box] req in
             if let method = req["method"]?.stringValue, self?.silent.contains(method) == true { return nil }
+            if let method = req["method"]?.stringValue, self?.failing.contains(method) == true { return replyError(req, kind: "unavailable") }
             switch req["method"]?.stringValue {
             case "hello": return reply(req, .object(["version": .string(version), "generation": .int(1), "methods": .array([])]))
             case "events.subscribe":

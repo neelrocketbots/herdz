@@ -64,7 +64,10 @@ schemes:
       targets:
         Herdie: all
         HerdieTests: [test]
+    run:
+      config: Debug
     test:
+      config: Debug
       targets: [HerdieTests]
   HerdieUI:
     build:

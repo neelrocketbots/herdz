@@ -36,10 +36,13 @@ final class TerminalScreenModel {
     func refresh() async -> Bool {
         refreshGeneration += 1
         let generation = refreshGeneration
+        // What the store showed before the read: the screen that comes back shows at least that.
+        let before = LiveStatus(stored: terminal)
         do {
             let text = try await deps.screen(terminalID, TerminalCalls.screenHistory)
             guard generation == refreshGeneration, !Task.isCancelled else { return true }
             lastReadError = nil
+            shownStatus = before
             let new = ScreenText.lines(text)
             if new != lines { lines = new }
             return true
@@ -109,13 +112,31 @@ final class TerminalScreenModel {
 
     func press(_ key: TerminalKey) async { await press(KeyCombo(key)) }
 
+    /// The store's status when the screen on display was read: a prompt is on it only if it was open by then.
+    @ObservationIgnored private var shownStatus: LiveStatus?
+
     /// `claimed`: `interceptTyped` already took the pressing slot for this combo, so it can't be dropped.
+    /// The raw screen is the escape hatch, so keys mostly go as typed. Enter, digits and arrows first check a fresh
+    /// `terminal.get` (`LiveStatus.allowsOnScreen`): not while the agent works (hc presses after ~3 s of quiet and
+    /// a prompt opening meanwhile would take them), and on a prompt only once the screen on display shows it.
     func press(_ combo: KeyCombo, claimed: Bool = false) async {
         guard claimed || canPress else { return }
         isPressing = true
         defer { isPressing = false }
         do {
-            try await deps.keys(terminalID, [combo.hcName])
+            var wasBlocked = false
+            if combo.answersPrompt {
+                let now = try await deps.status(terminalID)
+                guard now.allowsOnScreen(combo, seen: shownStatus) else {
+                    show(now.isBlocked ? "A prompt just opened." : "Claude is working.")
+                    if now.isBlocked { await refresh() }
+                    return
+                }
+                wasBlocked = now.isBlocked
+            }
+            let outcome = try await deps.keys(terminalID, [combo.hcName])
+            // Went to a prompt that opened after the check (or one never checked for): say so.
+            if outcome.isBlocked, !wasBlocked { show("Claude needs your approval.") }
             await refresh()
         } catch is CancellationError {
         } catch {

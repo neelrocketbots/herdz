@@ -87,6 +87,16 @@ struct TerminalActionsTests {
         #expect(log.params("terminal.keys") == [.object(["terminal": .string("t9"), "keys": .array([.string("up"), .string("ctrl+u")])])])
     }
 
+    @Test func keysReportTheStatusTheyPressedInto() async throws {
+        let client = await recordingClient(CallLog()) { _, _ in .ok(.object(["status": .string("blocked"), "turn": .int(4)])) }
+        let outcome = try await TerminalActions(client: client).keys("t9", names: ["enter"])
+        #expect(outcome == KeysOutcome(state: "blocked", turn: 4))
+        #expect(outcome.isBlocked)
+        let quiet = await recordingClient(CallLog()) { _, _ in .ok(.object(["status": .null, "turn": .int(1)])) }
+        let none = try await TerminalActions(client: quiet).keys("t9", names: ["enter"])
+        #expect(none.state == nil && !none.isBlocked)
+    }
+
     @Test func putReturnsThePath() async throws {
         let log = CallLog()
         let client = await recordingClient(log) { _, _ in .ok(.object(["path": .string("/h/files/t9/a.png"), "bytes": .int(3)])) }

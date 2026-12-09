@@ -210,7 +210,7 @@ final class AppModel {
             if chatModelsMacID != nil { let cache = transcriptCache; Task { await cache.clear() } }
             chatModelsMacID = configs.currentID
         }
-        for evicted in recentChats.touch(terminalID) { chatModels[evicted] = nil }
+        for evicted in recentChats.touch(terminalID, pinned: mustKeepChat) { chatModels[evicted] = nil }
         if let m = chatModels[terminalID] {
             // Its `agent` stopped following the store when the chat closed: catch up before the view reads it,
             // so a block that began meanwhile isn't taken as new (haptic, sheet) on reopen.
@@ -226,10 +226,13 @@ final class AppModel {
         TerminalScreenModel(terminalID: terminalID, store: store, deps: terminalDeps)
     }
 
-    /// Memory warning: keep only the chat in use. The others reopen from the transcript cache.
+    /// Memory warning: keep only the most recent chat, and any whose state would be lost (`ChatModel.mustKeep`:
+    /// on screen, a draft, attachments, pending sends). The others reopen from the transcript cache.
     func trimChatModels() {
-        for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
+        for evicted in recentChats.keep(1, pinned: mustKeepChat) { chatModels[evicted] = nil }
     }
+
+    private func mustKeepChat(_ terminalID: String) -> Bool { chatModels[terminalID]?.mustKeep ?? false }
 
     /// One per Mac (its folders' commands), bound to that Mac like the deps.
     @ObservationIgnored private var slashCatalogStore: (mac: UUID?, catalog: SlashCatalog)?
@@ -257,9 +260,10 @@ final class AppModel {
         return ChatDeps(
             locate: { [weak self] pid in
                 // No link is "not connected", not "no session": the chat must not say the conversation is missing.
-                guard let self, let client = await requests(for: mac), let connection = await connection else { throw ActionError.offline }
-                let dirs = await connection.configDirs
-                return try await SessionLocator(configDirs: dirs, files: HCFileReader(client: client)).locate(pid: pid)
+                guard let self, let client = await requests(for: mac), let dirs = await connection?.configDirs else { throw ActionError.offline }
+                return try await dirs.locate(pid: pid, files: HCFileReader(client: client)) { pid in
+                    try await SessionLocator.processStart(client: client, pid: pid)
+                }
             },
             source: LiveTranscriptSource(client: client),
             send: { t, text in try await AgentActions(client: Self.require(client)).reply(terminal: t, text: text) },
@@ -305,6 +309,7 @@ final class AppModel {
             screen: { t, history in try await terminal().screen(t, history: history) },
             send: { t, text in try await terminal().send(t, text: text) },
             keys: { t, keys in try await terminal().keys(t, names: keys) },
+            status: { t in try await terminal().status(t) },
             interrupt: { t in try await terminal().interrupt(t) },
             close: { t in try await terminal().close(t) },
             restart: { t in

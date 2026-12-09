@@ -103,7 +103,9 @@ final class PreviewDialogScreen: Sendable {
     static let input = ["", String(repeating: "─", count: 60), "❯\u{a0}", String(repeating: "─", count: 60), "  ? for shortcuts"].joined(separator: "\n")
 
     var screen: @Sendable (String) async throws -> String { { _ in self.open.withLock { $0 } ? Self.cost : Self.input } }
-    var keys: @Sendable (String, [String]) async throws -> Void { { _, k in if k == ["esc"] { self.open.withLock { $0 = false } } } }
+    var keys: @Sendable (String, [String]) async throws -> KeysOutcome {
+        { _, k in if k == ["esc"] { self.open.withLock { $0 = false } }; return KeysOutcome() }
+    }
 }
 
 /// A fake Mac screen for `-herdiePreviewQueued`: one message waits in Claude Code's queue while it works.
@@ -158,7 +160,7 @@ enum ChatPreviewData {
         }
         if queued {
             deps.screen = { _ in PreviewQueuedScreen.screen }
-            deps.composer = ComposerDeps(keys: { _, _ in }, status: { _ in LiveStatus(state: "working", statusMs: 1) })
+            deps.composer = ComposerDeps(keys: { _, _ in KeysOutcome() }, status: { _ in LiveStatus(state: "working", statusMs: 1) })
         }
         if suggestion {
             // Empty first, then the ghost text, as the Mac shows it after a turn. By time, not by read count:
@@ -168,7 +170,7 @@ enum ChatPreviewData {
                 ContinuousClock.now - start < .seconds(1.8) ? PreviewDialogScreen.input
                     : PreviewDialogScreen.input.replacingOccurrences(of: "❯\u{a0}", with: "❯\u{a0}run the tests again")
             }
-            deps.composer = ComposerDeps(keys: { _, _ in })
+            deps.composer = ComposerDeps(keys: { _, _ in KeysOutcome() })
         }
         let model = ChatModel(terminalID: "t1", store: store, deps: deps)
         // Seeded through the real read (ruling 19), once the rows are up.

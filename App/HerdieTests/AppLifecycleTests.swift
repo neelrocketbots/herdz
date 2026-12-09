@@ -230,3 +230,46 @@ struct ForegroundReturnTests {
     #expect(c.state == .failed(.keyUnavailable))
     await app.stopConnection()
 }
+
+@MainActor private func appWithChats(_ n: Int) throws -> (AppModel, [ChatModel]) {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let configs = MacConfigStore(defaults: defaults)
+    configs.add(MacConfig(id: UUID(), name: "a", target: SSHTarget(host: "a", username: "u"), pinnedHostKey: "k"))
+    let model = AppModel(configs: configs, defaults: defaults)
+    return (model, (0..<n).map { model.chatModel(for: "t\($0)") })
+}
+
+/// A memory warning keeps any chat whose state would be lost: a draft, an attachment, or the chat on screen.
+@MainActor
+@Test func memoryWarningKeepsChatsWithUnsentWork() async throws {
+    let (model, chats) = try appWithChats(4)                           // t3 is the most recent
+    chats[0].draft = "half a thought"
+    chats[1].attach(ComposerAttachment(id: UUID(), data: Data([1]), format: .png, thumbnail: Data()))
+    model.trimChatModels()
+    #expect(model.chatModel(for: "t0") === chats[0])
+    #expect(model.chatModel(for: "t1") === chats[1])
+    #expect(model.chatModel(for: "t2") !== chats[2])                   // nothing to lose: dropped
+}
+
+@MainActor
+@Test func memoryWarningKeepsTheChatOnScreen() async throws {
+    let (model, chats) = try appWithChats(2)
+    let onScreen = chats[0]
+    _ = model.chatModel(for: "t1")                                     // t1 is the most recent, t0 still on screen
+    let running = Task { await onScreen.run() }
+    for _ in 0..<500 where !onScreen.isOnScreen { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(onScreen.isOnScreen)
+    model.trimChatModels()
+    #expect(model.chatModel(for: "t0") === onScreen)
+    running.cancel()
+    await running.value
+}
+
+/// Opening more chats than are kept never pushes out one holding a draft.
+@MainActor
+@Test func recentChatsCapKeepsDrafts() throws {
+    let (model, chats) = try appWithChats(1)
+    chats[0].draft = "keep me"
+    for i in 1...AppModel.keptChats { _ = model.chatModel(for: "t\(i)") }
+    #expect(model.chatModel(for: "t0") === chats[0])
+}
