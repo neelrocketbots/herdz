@@ -73,7 +73,7 @@ struct CheckingView: View {
             switch state {
             case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-            case .checking: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
+            case .checking: ProgressView()
             case .pending: Image(systemName: "circle").foregroundStyle(.secondary)
             }
             Text(title).fixedSize(horizontal: false, vertical: true)
