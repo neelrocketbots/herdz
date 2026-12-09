@@ -251,3 +251,33 @@ private final class ModelBox: @unchecked Sendable { var model: ChatModel?; var s
     #expect(model.pendingItems.map(\.text) == ["hello world"])
     #expect(model.pendingItems.first?.stale == true)
 }
+
+@MainActor @Test func aNewSessionsFirstSendResolvesFromAnEarlierPage() async throws {
+    // Sent before the session file existed. By the time it is found, Claude Code has written 40 more lines after
+    // the user record (attachments, the reply), so the first read (the last 30 lines) misses it and the backfill
+    // page brings it in. That page must still resolve the send, not mark the record as older than it.
+    let src = MemorySource()
+    let path = "/c/projects/-r/s1.jsonl"
+    let found = Mutex(false)
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: composerT1JSON)])
+    let mac = FakeMac([claudeScreen("")])
+    var deps = ChatDeps(
+        locate: { _ in found.withLock { $0 } ? SessionRef(configDir: "/c", sessionID: "s1", cwd: "/r", transcriptPath: path, updatedAt: nil) : nil },
+        source: src, send: { _, _ in nil }, stop: { _ in "stopped" }, approve: { _, _, _, _ in })
+    deps.screen = mac.screen
+    deps.composer = mac.deps()
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps)
+    await model.refresh()
+    #expect(model.phase == .noSession)
+    model.draft = "first words"
+    await model.send()
+    var lines = [#"{"type":"user","uuid":"u1","message":{"content":"first words"}}"#]
+    for i in 0..<40 { lines.append(#"{"type":"attachment","uuid":"x\#(i)","attachment":{"type":"date"}}"#) }
+    src.set(path, lines.joined(separator: "\n") + "\n")
+    found.withLock { $0 = true }
+    await model.refresh()
+    #expect(model.pendingItems.count == 1)            // not in the first window
+    await model.loadEarlier()
+    #expect(model.pendingItems.isEmpty)
+}

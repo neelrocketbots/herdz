@@ -86,6 +86,9 @@ final class ChatModel {
         var stale = false
         /// User record ids that existed at send time (or were claimed since); a match must be outside this set.
         var baseline: Set<String>
+        /// The session file read at send time; nil when none was known yet. Only that file's earlier pages
+        /// hold records older than the send.
+        var sessionPath: String?
     }
     /// True while a send call is in flight (the network write), not until the transcript echoes it.
     var isSending: Bool { sendsInFlight > 0 }
@@ -715,6 +718,11 @@ final class ChatModel {
                 let earlier = await reader.hasEarlier
                 let restoredUsage = await reader.usage
                 if reader === self.reader {
+                    // A saved copy holds only records from before this run: none of them is a send still pending.
+                    let old = Set(restored.items.compactMap { item -> String? in
+                        switch item { case .user(let id, _, _), .command(let id, _): id; default: nil }
+                    })
+                    for i in pending.indices { pending[i].baseline.formUnion(old) }
                     // Published together (no await between): a view update must not see the items with the old phase.
                     transcript = restored
                     hasEarlier = earlier
@@ -840,9 +848,16 @@ final class ChatModel {
             transcript = page.transcript
             hasEarlier = earlier
             // Older records revealed by paging are not new sends. Only the items this page inserted count:
-            // a new tail record that arrived meanwhile must still match its pending send.
+            // a new tail record that arrived meanwhile must still match its pending send. And only for sends made
+            // while this file was already read: a send into a session found later (a new session's first message)
+            // can be on its first page, when the file outgrew the first read's window before it was found.
             let added = Set(userRecords().map(\.id)).intersection(page.inserted)
-            for i in pending.indices { pending[i].baseline.formUnion(added) }
+            let path = session?.transcriptPath
+            for i in pending.indices where pending[i].sessionPath != nil && pending[i].sessionPath == path {
+                pending[i].baseline.formUnion(added)
+            }
+            // A send this page holds goes now, in the same update as its record.
+            resolvePending()
             return true
         } catch is CancellationError {
             return false
@@ -938,7 +953,8 @@ final class ChatModel {
     /// A Retry's failure (`restoring`) puts its stale bubble back where it was instead.
     private func deliver(text: String, files: [ComposerAttachment], mayQueue: Bool, merging: Bool = false,
                          restoring stale: (entry: Pending, index: Int)? = nil) async {
-        let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)))
+        let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)),
+                            sessionPath: session?.transcriptPath)
         pending.append(entry)
         func putBack() {
             pending.removeAll { $0.token == entry.token }
