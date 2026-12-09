@@ -20,7 +20,7 @@ struct CheckingView: View {
 
     var body: some View {
         List {
-            row(.ssh, "SSH to \(draft.target.host)")
+            row(.ssh, "SSH to \(SettingsInfo.address(draft.target))")
             row(.herdr, "Herdr found", detail: report.map { "hc \($0.hcVersion)" })
             row(.connected, "Connected to Herdr", detail: report.map { "\($0.terminalCount) terminals" })
             row(.sessions, "Claude Code sessions", detail: report.map { "\($0.sessionsFound) of \($0.agentCount) agents" })
@@ -36,7 +36,7 @@ struct CheckingView: View {
             }
             if let failure {
                 Section {
-                    Text(failure.message).foregroundStyle(.red)
+                    Text(failure.message(port: draft.target.port)).foregroundStyle(.red)
                     if case .hostKeyChanged(let expected, let received) = failure {
                         HostKeyChangedView(expected: expected, received: received)
                     }
@@ -58,7 +58,7 @@ struct CheckingView: View {
             }
         }
         .onChange(of: failure) { _, new in
-            if let new { AccessibilityNotification.Announcement(new.message).post() }
+            if let new { AccessibilityNotification.Announcement(new.message(port: draft.target.port)).post() }
         }
         .task { await run() }
     }
