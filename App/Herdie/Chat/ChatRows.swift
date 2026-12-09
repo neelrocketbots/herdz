@@ -156,6 +156,10 @@ struct ToolRow: View {
                     } else if let target = s.target {
                         Text(target).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    // Your answer, the plan's approval or feedback, or the note sent with a deny.
+                    if let outcome = s.outcome {
+                        Text(outcome).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(4)
+                    }
                 }
                 Spacer()
             }
