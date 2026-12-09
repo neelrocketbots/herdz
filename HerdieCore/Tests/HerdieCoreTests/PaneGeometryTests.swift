@@ -73,4 +73,22 @@ struct PaneGeometryTests {
         #expect(rows.map(\.needsYou) == [true, false])
         #expect(rows.map(\.isWorking) == [false, true])
     }
+
+    @Test func spacesWithOneNameShowWhereTheyAre() throws {
+        let doc = try JSONValue(parsing: #"""
+        {"spaces":[
+         {"id":"s1","name":"","folder":"/Users/me/Dev/web","tabs":[]},
+         {"id":"s2","name":"","folder":"/Users/me/Work/web","tabs":[]},
+         {"id":"s3","name":"","folder":"/Users/me/Dev/api","tabs":[]},
+         {"id":"s4","name":"","folder":"/a/x/y/api","tabs":[]}
+        ]}
+        """#)
+        let rows = SpacesList.rows(layout: try HerdrLayout(doc: doc), terminals: [])
+        #expect(rows.map(\.name) == ["web", "web", "api", "api"])
+        #expect(rows.map(\.detail) == ["Dev/web", "Work/web", "Dev/api", "y/api"])
+        #expect(SpacesList.distinguishing(["/a/b/c", "/z/b/c"]) == ["a/b/c", "z/b/c"])
+        // Nothing tells the same folder apart; a lone name needs nothing.
+        #expect(SpacesList.distinguishing(["/a/web", "/a/web"]) == [nil, nil])
+        #expect(SpacesList.distinguishing(["/a/web"]) == [nil])
+    }
 }

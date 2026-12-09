@@ -59,10 +59,36 @@ public struct SpaceRow: Equatable, Sendable, Identifiable {
     public var isWorking: Bool
     /// An agent in the space is blocked on you: the row shows a hand.
     public var needsYou: Bool
+    /// Where it is ("Dev/web"), only when another space has the same name.
+    public var detail: String? = nil
 }
 
 public enum SpacesList {
     public static func rows(layout: HerdrLayout, terminals: [Terminal]) -> [SpaceRow] {
+        var rows = plainRows(layout: layout, terminals: terminals)
+        for indices in Dictionary(grouping: rows.indices, by: { rows[$0].name }).values where indices.count > 1 {
+            for (i, detail) in zip(indices, distinguishing(indices.map { rows[$0].folder })) { rows[i].detail = detail }
+        }
+        return rows
+    }
+
+    /// For each path, its shortest tail (two parts or more) that no other path in the list ends with.
+    /// Nil where the paths are the same.
+    public static func distinguishing(_ paths: [String]) -> [String?] {
+        guard paths.count > 1 else { return paths.map { _ in nil } }
+        let parts = paths.map { $0.split(separator: "/").map(String.init) }
+        return parts.enumerated().map { i, mine in
+            guard mine.count >= 1 else { return nil }
+            for k in min(2, mine.count)...mine.count {
+                let tail = mine.suffix(k)
+                let clash = parts.enumerated().contains { j, other in j != i && other.suffix(k) == tail }
+                if !clash { return tail.joined(separator: "/") }
+            }
+            return nil
+        }
+    }
+
+    private static func plainRows(layout: HerdrLayout, terminals: [Terminal]) -> [SpaceRow] {
         let working = Set(terminals.filter { $0.status?.phase == .working }.map(\.address))
         let blocked = Set(terminals.filter { $0.isClaudeAgent && $0.status?.phase == .blocked }.map(\.address))
         return layout.spaces.map { space in

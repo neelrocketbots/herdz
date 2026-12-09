@@ -57,7 +57,12 @@ struct SpaceRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             LetterTile(name: row.name, colorKey: row.id)
-            Text(row.name).font(.body.weight(.semibold)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.name).font(.body.weight(.semibold)).lineLimit(1)
+                if let detail = row.detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                }
+            }
             Spacer(minLength: 8)
             HStack(spacing: 4) {
                 ForEach(row.tabs.prefix(Self.maxThumbnails)) { TabThumbnailView(thumbnail: $0, tint: .space(row.id)) }
@@ -75,7 +80,7 @@ struct SpaceRowView: View {
         .frame(minHeight: 52)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(row.name), \(row.tabs.count) tab\(row.tabs.count == 1 ? "" : "s")\(row.needsYou ? ", needs you" : "")\(row.isWorking ? ", working" : "")")
+        .accessibilityLabel("\(row.name)\(row.detail.map { ", \($0)" } ?? ""), \(row.tabs.count) tab\(row.tabs.count == 1 ? "" : "s")\(row.needsYou ? ", needs you" : "")\(row.isWorking ? ", working" : "")")
         .accessibilityAddTraits(.isButton)
     }
 }

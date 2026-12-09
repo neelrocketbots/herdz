@@ -318,7 +318,7 @@ final class AppModel {
                 try await layout().createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
             },
             newSpace: { folder in
-                _ = try await layout().createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
+                try await layout().createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
             }
         )
     }
