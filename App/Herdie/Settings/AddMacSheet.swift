@@ -181,7 +181,7 @@ struct TailscaleOnlyWarning: View {
     var body: some View {
         if !host.isEmpty, !TailscaleHost.isTailscale(host) {
             Label("The key works over Tailscale only (100.x or .ts.net).", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.needsYou)
         }
     }
 }

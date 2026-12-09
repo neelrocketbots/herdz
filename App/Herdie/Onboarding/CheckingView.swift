@@ -76,7 +76,7 @@ struct CheckingView: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
         return layout {
             switch state {
-            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.done)
             case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
             case .checking: ProgressView()
             case .pending: Image(systemName: "circle").foregroundStyle(.secondary)
