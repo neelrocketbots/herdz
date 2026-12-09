@@ -72,6 +72,12 @@ public struct ApprovalPrompt: Equatable, Sendable {
         screenLines = screen.promptBlock
     }
 
+    /// The target is a file path (a file tool's), not a command or pattern: it may be shown shortened.
+    public var targetIsPath: Bool {
+        guard unwritten == nil, let tool, let target, target.hasPrefix("/") else { return false }
+        return ["Read", "Write", "Edit", "MultiEdit", "NotebookEdit"].contains(tool)
+    }
+
     public static func label(_ decision: ApprovalDecision) -> String {
         switch decision {
         case .yes: "Allow"

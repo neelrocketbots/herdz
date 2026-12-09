@@ -8,16 +8,22 @@ public struct InboxRow: Equatable, Sendable, Identifiable {
     /// "/ N": the agent's position among its space's agents, only when the space has more than one.
     public var ordinal: Int?
     /// Claude's session title, else Herdr's status message.
+    /// A shell (search only): the command that runs, or the shell's name.
     public var title: String
     public var isWorking: Bool
     public var statusMs: UInt64?
-    /// `title` is Claude's session title, not a status message.
+    /// `title` names the row (Claude's session title, a shell's command), not a status message.
     public var isSessionTitle: Bool
+    /// A Claude agent (opens its chat); false for a shell found by search (opens its terminal).
+    public var isAgent: Bool
+    /// What a blocked agent asks for ("approve Bash: …"); nil otherwise.
+    public var ask: String?
 
     public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?,
-                isSessionTitle: Bool = false) {
+                isSessionTitle: Bool = false, isAgent: Bool = true, ask: String? = nil) {
         self.id = id; self.spaceKey = spaceKey; self.spaceName = spaceName; self.ordinal = ordinal
         self.title = title; self.isWorking = isWorking; self.statusMs = statusMs; self.isSessionTitle = isSessionTitle
+        self.isAgent = isAgent; self.ask = ask
     }
 
     /// "acme-web / 2": the number only when the space has more than one agent.
@@ -36,11 +42,13 @@ public struct InboxSections: Equatable, Sendable {
     public var working: [InboxRow] = []
     public var done: [InboxRow] = []
     public var idle: [InboxRow] = []
+    /// Live shells that match the search; empty without one.
+    public var terminals: [InboxRow] = []
     public init() {}
-    public init(needsYou: [InboxRow], working: [InboxRow], done: [InboxRow], idle: [InboxRow]) {
-        self.needsYou = needsYou; self.working = working; self.done = done; self.idle = idle
+    public init(needsYou: [InboxRow], working: [InboxRow], done: [InboxRow], idle: [InboxRow], terminals: [InboxRow] = []) {
+        self.needsYou = needsYou; self.working = working; self.done = done; self.idle = idle; self.terminals = terminals
     }
-    public var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && done.isEmpty && idle.isEmpty }
+    public var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && done.isEmpty && idle.isEmpty && terminals.isEmpty }
     public func row(id: String) -> InboxRow? { (needsYou + working + done + idle).first { $0.id == id } }
 }
 
@@ -52,8 +60,13 @@ public enum Inbox {
         let groups = AgentGroups.make(from: terminals)
         let places = AgentNaming.places(terminals: terminals, layout: layout)
 
+        func place(_ t: Terminal) -> AgentPlace {
+            places[t.address] ?? AgentPlace(spaceKey: "", spaceName: Self.cwdName(t.cwd), ordinal: nil)
+        }
+
         func row(_ t: Terminal) -> InboxRow {
-            let place = places[t.address] ?? AgentPlace(spaceKey: "", spaceName: Self.cwdName(t.cwd), ordinal: nil)
+            let place = place(t)
+            let ask = t.status?.phase == .blocked ? t.status?.msg.flatMap { $0.isEmpty ? nil : $0 } : nil
             return InboxRow(
                 id: t.address,
                 spaceKey: place.spaceKey,
@@ -62,20 +75,36 @@ public enum Inbox {
                 title: t.title.isEmpty ? (t.status?.msg ?? "") : t.title,
                 isWorking: t.status?.phase == .working,
                 statusMs: t.statusMs,
-                isSessionTitle: !t.title.isEmpty
+                isSessionTitle: !t.title.isEmpty,
+                ask: ask
             )
         }
 
+        func shellRow(_ t: Terminal) -> InboxRow {
+            let place = place(t)
+            return InboxRow(id: t.address, spaceKey: place.spaceKey, spaceName: place.spaceName, ordinal: nil,
+                            title: t.paneTitle, isWorking: false, statusMs: nil, isSessionTitle: true, isAgent: false)
+        }
+
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        func matches(_ r: InboxRow) -> Bool {
+        /// The space name, the row's title, the folder (Herdr's and the program's own) and the terminal's name.
+        func matches(_ r: InboxRow, _ t: Terminal) -> Bool {
             guard !q.isEmpty else { return true }
             let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-            return r.spaceName.range(of: q, options: options) != nil || r.title.range(of: q, options: options) != nil
+            let fields = [r.spaceName, r.title, t.title, Self.cwdName(t.cwd), Self.cwdName(t.foreground?.cwd ?? ""), t.name ?? ""]
+            return fields.contains { $0.range(of: q, options: options) != nil }
         }
-        func rows(_ ts: [Terminal]) -> [InboxRow] { ts.map(row).filter(matches) }
+        func rows(_ ts: [Terminal]) -> [InboxRow] { ts.compactMap { t in let r = row(t); return matches(r, t) ? r : nil } }
 
-        return InboxSections(needsYou: rows(groups.needsYou), working: rows(groups.working), done: rows(groups.done), idle: rows(groups.idle))
+        // Shells only while searching: the inbox is for agents, but "Jump to a terminal" means any of them.
+        let shells: [InboxRow] = q.isEmpty ? [] : terminals.filter { $0.isLive && !$0.isClaudeAgent }
+            .compactMap { t in let r = shellRow(t); return matches(r, t) ? r : nil }
+
+        return InboxSections(needsYou: rows(groups.needsYou), working: rows(groups.working), done: rows(groups.done), idle: rows(groups.idle), terminals: shells)
     }
+
+    /// Agents blocked on you: the Inbox tab's badge.
+    public static func needsYouCount(_ terminals: [Terminal]) -> Int { terminals.count { $0.isClaudeAgent && $0.status?.phase == .blocked } }
 
     /// The last path component of a cwd; "" for "/" or an empty path.
     static func cwdName(_ cwd: String) -> String {
@@ -91,7 +120,7 @@ public enum Inbox {
 }
 
 /// What the inbox shows depends on: the terminals, with a titled agent's progress message blanked (it changes on
-/// nearly every event and isn't shown), and the layout. Equal inputs mean equal sections.
+/// nearly every event and isn't shown; a blocked agent's request is kept), and the layout. Equal inputs mean equal sections.
 public struct InboxInputs: Equatable, Sendable {
     public var terminals: [Terminal]
     public var layout: HerdrLayout
@@ -102,7 +131,8 @@ extension Inbox {
     public static func inputs(terminals: [Terminal], layout: HerdrLayout) -> InboxInputs {
         InboxInputs(terminals: terminals.map { t in
             var t = t
-            if !t.title.isEmpty { t.status?.msg = nil }
+            // A blocked agent's message is its request, which the row shows.
+            if !t.title.isEmpty, t.status?.phase != .blocked { t.status?.msg = nil }
             return t
         }, layout: layout)
     }

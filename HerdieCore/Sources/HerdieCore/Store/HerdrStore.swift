@@ -216,3 +216,26 @@ extension AgentGroups {
         return g
     }
 }
+
+extension HerdrStore {
+    /// True once the layout has the space, false at `timeout` (or for no id). A new space shows up in the
+    /// layout a moment after its terminal starts.
+    public func waitForSpace(_ id: String, timeout: Duration) async -> Bool {
+        guard !id.isEmpty else { return false }
+        if layout.space(id: id) != nil { return true }
+        let laidOut = watchAll { $0.layout.space(id: id) != nil }
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await present in laidOut where present { return true }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+    }
+}

@@ -15,21 +15,36 @@ struct OnboardingFlow: View {
             WelcomeView { path.append(.findMac) }
                 .navigationDestination(for: OnboardingStep.self) { step in
                     switch step {
-                    case .findMac: FindMacView(draft: $draft.value) { path.append(.key) }
+                    // The same form as Settings › Add Mac.
+                    case .findMac:
+                        AddMacForm(draft: $draft.value, title: "Connect a Mac") { path.append(.key) }
+                            .scrollContentBackground(.hidden).background(AppBackground())
                     case .key: KeyView(draft: draft.value) { path.append(.checking) }
-                    case .checking: CheckingView(draft: draft.value)
+                    case .checking: CheckingView(draft: draft.value, onEdit: { path = [.findMac] })
                     }
                 }
         }
     }
 }
 
-@Observable final class DraftBox { var value = MacDraft() }
+@Observable final class DraftBox {
+    var value: MacDraft
+    init(_ value: MacDraft = MacDraft()) { self.value = value }
+}
 
 struct MacDraft: Equatable {
     var host = ""
     var username = ""
     var port = "22"
+
+    init(host: String = "", username: String = "", port: String = "22") {
+        self.host = host
+        self.username = username
+        self.port = port
+    }
+
+    /// A saved Mac's address, to edit.
+    init(target: SSHTarget) { self.init(host: target.host, username: target.username, port: String(target.port)) }
     /// 1–65535, or nil.
     var portNumber: Int? { Int(port.trimmingCharacters(in: .whitespaces)).flatMap { (1...65535).contains($0) ? $0 : nil } }
     var target: SSHTarget {

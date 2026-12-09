@@ -7,6 +7,8 @@ import HerdieCore
 final class PanePreviewModel {
     let terminalID: String
     private(set) var lines: [String] = []
+    /// A Claude pane: the card shows its conversation or dialog, not its input box and footer.
+    @ObservationIgnored var isAgent = false
     @ObservationIgnored private let screen: @Sendable (String, Int) async throws -> String
 
     init(terminalID: String, screen: @escaping @Sendable (String, Int) async throws -> String) {
@@ -19,7 +21,7 @@ final class PanePreviewModel {
     @discardableResult
     func refresh() async -> Bool {
         guard let text = try? await screen(terminalID, 0) else { return false }
-        lines = ScreenText.preview(text)
+        lines = isAgent ? ScreenText.agentPreview(text) : ScreenText.preview(text)
         return true
     }
 

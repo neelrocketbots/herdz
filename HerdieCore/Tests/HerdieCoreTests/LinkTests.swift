@@ -144,3 +144,13 @@ func rejectsUnsafeOwnerOrName(remote: String) {
     flip.fail = false
     #expect(await origin.repo(cwd: "/x") == GitHubRepo(owner: "me", name: "herdie"))
 }
+
+@Test func bareFileNamesAreNotWebLinks() {
+    // `main.rs` and `notes.md` are country domains to the detector; written in chat they are files.
+    #expect(PlainLinks.spans(in: "edit main.rs and notes.md", repo: nil).isEmpty)
+    #expect(PlainLinks.spans(in: "see src/main.rs", repo: nil).isEmpty)
+    // Real addresses stay links.
+    #expect(PlainLinks.spans(in: "visit example.com", repo: nil).map(\.url.absoluteString) == ["http://example.com"])
+    #expect(PlainLinks.spans(in: "go to https://main.rs now", repo: nil).map(\.url.absoluteString) == ["https://main.rs"])
+    #expect(PlainLinks.spans(in: "www.notes.md", repo: nil).count == 1)
+}

@@ -12,8 +12,18 @@ final class AgentBanners {
     }
 
     private(set) var current: Banner?
-    /// The chat on screen: its own changes never banner.
-    var visibleChatID: String?
+    /// Agents whose chat or Terminal screen is showing, counted: going from a chat to its terminal shows the
+    /// new screen before the old one goes. Their own changes never banner.
+    @ObservationIgnored private var onScreen: [String: Int] = [:]
+    var onScreenIDs: Set<String> { Set(onScreen.keys) }
+
+    func appeared(_ id: String) { onScreen[id, default: 0] += 1 }
+    func disappeared(_ id: String) {
+        guard let n = onScreen[id] else { return }
+        onScreen[id] = n > 1 ? n - 1 : nil
+    }
+    /// Another Mac: nothing of the old one is on screen.
+    func clearOnScreen() { onScreen = [:] }
     @ObservationIgnored private var last: [String: AlertWatch]?
 
     /// A new connection or Mac: banners start over from `baseline`, or from the next snapshot when nil.
@@ -25,7 +35,7 @@ final class AgentBanners {
     func observe(_ snapshot: [String: AlertWatch], names: (String) -> (name: String, detail: String)?) {
         defer { last = snapshot }
         guard let old = last else { return }
-        for alert in AgentAlerts.changes(from: old, to: snapshot, excluding: visibleChatID) {
+        for alert in AgentAlerts.changes(from: old, to: snapshot, excluding: nil) where onScreen[alert.address] == nil {
             guard let n = names(alert.address) else { continue }
             // A showing blocked banner is not replaced by a finished one.
             if case .blocked? = current?.alert, case .finished = alert { return }
@@ -50,7 +60,7 @@ final class AgentBanners {
     }
 }
 
-/// The banner, over everything at the root. A tap opens its chat; a swipe up dismisses it.
+/// The banner, at the root, just under the navigation bar. A tap pushes its chat on the tab in use; a swipe up dismisses it.
 /// It stays 4 s, or 10 s with VoiceOver, which announces it. Reduce Motion fades it instead of sliding it.
 struct AgentBannerOverlay: View {
     @Environment(AppModel.self) private var app
@@ -64,10 +74,12 @@ struct AgentBannerOverlay: View {
             if let banner = banners.current {
                 Button {
                     banners.dismiss(banner.id)
-                    app.open(.chat(banner.alert.address))
+                    app.push(.chat(banner.alert.address))
                 } label: { content(banner) }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 12)
+                // Below the navigation bar, so Back, Settings and + stay reachable while it shows.
+                .padding(.top, Self.navigationBarHeight)
                 .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height < -12 { banners.dismiss(banner.id) } })
                 .accessibilityLabel(AgentNaming.spoken("\(banner.name), \(Self.word(banner.alert)), \(banner.detail)"))
                 .accessibilityHint("Opens the chat")
@@ -99,6 +111,9 @@ struct AgentBannerOverlay: View {
         .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.75)).interactive(), in: .rect(cornerRadius: 20))
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
+
+    /// The inline navigation bar's height on iOS 26.
+    static let navigationBarHeight: CGFloat = 54
 
     static func word(_ alert: AgentAlert) -> String { if case .blocked = alert { "Needs you" } else { "Done" } }
     static func symbol(_ alert: AgentAlert) -> String { if case .blocked = alert { StateSymbol.needsYou.symbol } else { StateSymbol.done.symbol } }

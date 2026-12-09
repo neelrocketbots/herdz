@@ -33,19 +33,26 @@ struct PreviewScreen: View {
                     model.previewHcVersion = "0.1.23"
                     model.previewConnectionState = .connected
                     if model.configs.macs.count == 1 {
-                        model.configs.add(MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio", username: "me"), pinnedHostKey: nil), makeCurrent: false)
+                        model.configs.add(MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio", username: "me"), pinnedHostKey: nil, verified: false), makeCurrent: false)
                     }
                 }
             case .keybar: NavigationStack { KeyBarEditor() }
             case .theme: NavigationStack { ThemePicker() }
             case .font: NavigationStack { FontPicker() }
             case .addmac: Color.clear.sheet(isPresented: .constant(true)) { AddMacSheet() }
-            case .space: NavigationStack { SpaceView(spaceID: "spWeb").routeDestinations() }
+            case .space: NavigationStack { SpaceView(spaceID: Self.argument(after: "-herdiePreviewSpaceID") ?? "spWeb").routeDestinations() }
             case .terminal: NavigationStack { TerminalView(model: model.terminalScreenModel(for: "t2")) }
             }
         }
         .environment(model)
         .environment(model.preferences)
+    }
+
+    /// The launch argument after `flag` (`-herdiePreviewSpaceID spUp`).
+    static func argument(after flag: String) -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+        return args[i + 1]
     }
 }
 

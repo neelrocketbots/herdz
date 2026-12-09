@@ -927,6 +927,16 @@ private func blockedJSON(statusMs: Int, msg: String = "approve Bash: ls") -> Str
     #expect(!model.claimAutoPresent(online: true))
 }
 
+@MainActor @Test func reviewFromTheInboxOpensTheSheetOnce() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(!model.takeReviewRequest())
+    model.requestReview()
+    #expect(model.takeReviewRequest())
+    #expect(!model.takeReviewRequest())
+}
+
 @MainActor @Test func approveSheetNeverAutoPresentsOffline() async throws {
     let store = HerdrStore()
     store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])

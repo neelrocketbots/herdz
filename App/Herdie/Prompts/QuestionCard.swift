@@ -40,33 +40,54 @@ struct QuestionCard: View {
                     PromptButton(title: "Chat", symbol: "bubble.left.and.bubble.right", spoken: "Chat about this") { act(.chatAboutQuestion) }
                         .disabled(!enabled)
                 }
-                PromptButton(title: "Skip", symbol: "xmark", role: .deny, spoken: "Decline to answer") { act(.cancel) }
+                PromptButton(title: "Skip", symbol: "forward", spoken: "Decline to answer") { act(.cancel) }
                     .disabled(!enabled)
             }
         }
     }
 
+    /// Every tab on one line when it fits; else headers give way to numbers; else it scrolls. Review is never cut.
     private var tabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Array(set.questions.enumerated()), id: \.offset) { i, q in
-                    let done = drafts[i].answer(for: q) != nil
-                    Button { page = i } label: {
-                        Label(q.header.isEmpty ? "\(i + 1)" : q.header, systemImage: done ? "checkmark.circle.fill" : "circle")
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(page == i ? .accentColor : .secondary)
-                    .accessibilityValue(done ? "Answered" : "Not answered")
-                    .accessibilityAddTraits(page == i ? .isSelected : [])
-                }
-                Button { page = reviewPage } label: {
-                    Label("Review", systemImage: "list.bullet").frame(minHeight: 44)
+        ViewThatFits(in: .horizontal) {
+            tabRow(compact: false)
+            tabRow(compact: true)
+            ScrollView(.horizontal, showsIndicators: false) { tabRow(compact: true) }
+        }
+    }
+
+    private func tabRow(compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            ForEach(Array(set.questions.enumerated()), id: \.offset) { i, q in
+                let done = drafts[i].answer(for: q) != nil
+                let name = q.header.isEmpty ? "\(i + 1)" : q.header
+                Button { page = i } label: {
+                    Label(compact ? "\(i + 1)" : name, systemImage: done ? "checkmark.circle.fill" : "circle")
+                        .lineLimit(1)
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(.bordered)
-                .tint(page == reviewPage ? .accentColor : .secondary)
-                .accessibilityAddTraits(page == reviewPage ? .isSelected : [])
+                .tint(page == i ? .accentColor : .secondary)
+                .accessibilityLabel(name)
+                .accessibilityValue(done ? "Answered" : "Not answered")
+                .accessibilityAddTraits(page == i ? .isSelected : [])
             }
+            Button { page = reviewPage } label: {
+                Label("Review", systemImage: "list.bullet")
+                    .labelStyle(TabLabelStyle(iconOnly: compact))
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .tint(page == reviewPage ? .accentColor : .secondary)
+            .accessibilityLabel("Review")
+            .accessibilityAddTraits(page == reviewPage ? .isSelected : [])
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private struct TabLabelStyle: LabelStyle {
+        let iconOnly: Bool
+        @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+            if iconOnly { configuration.icon } else { Label(configuration).lineLimit(1) }
         }
     }
 
@@ -128,9 +149,9 @@ struct QuestionCard: View {
                 .disabled(text.isEmpty || (tapSends && !enabled))
             }
         }
-        if q.multiSelect, !text.isEmpty, TypedKeys.names(for: text) == nil {
-            Label("Lowercase letters, digits and spaces", systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(.orange)
+        if q.multiSelect, let problem = TypedKeys.problem(in: text) {
+            Label(problem, systemImage: "exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(Color.needsYou)
         }
     }
 

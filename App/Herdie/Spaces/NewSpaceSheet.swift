@@ -1,7 +1,7 @@
 import SwiftUI
 import HerdieCore
 
-/// Opens a shell in a folder on the Mac, in a new space.
+/// Opens a shell in a folder on the Mac, in a new space, then opens that space.
 struct NewSpaceSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -60,8 +60,11 @@ struct NewSpaceSheet: View {
         defer { isCreating = false }
         let deps = model.terminalDeps
         do {
-            try await deps.newSpace(path)
+            let id = try await deps.newSpace(path)
+            // Herdr lays the space out a moment later: open it once it's there, so it isn't "gone" on arrival.
+            let shown = await model.store.waitForSpace(id, timeout: .seconds(5))
             dismiss()
+            if shown { model.push(.space(id)) }
         } catch is CancellationError {
         } catch {
             self.error = TerminalScreenModel.message(error, fallback: "Couldn't create the space.")

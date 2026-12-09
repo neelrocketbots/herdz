@@ -10,6 +10,8 @@ struct CheckingView: View {
     var adding = false
     /// Settings › Add Mac: the checks passed for this Mac (its id), before Done is tapped.
     var onPassed: ((UUID) -> Void)? = nil
+    /// Back to the address form, after a failure (onboarding, Add Mac, Edit).
+    var onEdit: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @State private var report: ProbeReport?
     @State private var failure: ConnectionError?
@@ -20,7 +22,7 @@ struct CheckingView: View {
 
     var body: some View {
         List {
-            row(.ssh, "SSH to \(draft.target.host)")
+            row(.ssh, "SSH to \(SettingsInfo.address(draft.target))")
             row(.herdr, "Herdr found", detail: report.map { "hc \($0.hcVersion)" })
             row(.connected, "Connected to Herdr", detail: report.map { "\($0.terminalCount) terminals" })
             row(.sessions, "Claude Code sessions", detail: report.map { "\($0.sessionsFound) of \($0.agentCount) agents" })
@@ -36,11 +38,14 @@ struct CheckingView: View {
             }
             if let failure {
                 Section {
-                    Text(failure.message).foregroundStyle(.red)
+                    Text(failure.message(port: draft.target.port)).foregroundStyle(.red)
                     if case .hostKeyChanged(let expected, let received) = failure {
                         HostKeyChangedView(expected: expected, received: received)
                     }
-                    Button("Try again") { Task { await run() } }
+                    Button { Task { await run() } } label: { Label("Try again", systemImage: "arrow.clockwise") }
+                    if let onEdit {
+                        Button(action: onEdit) { Label("Edit address", systemImage: "pencil") }
+                    }
                 }
             }
         }
@@ -58,7 +63,7 @@ struct CheckingView: View {
             }
         }
         .onChange(of: failure) { _, new in
-            if let new { AccessibilityNotification.Announcement(new.message).post() }
+            if let new { AccessibilityNotification.Announcement(new.message(port: draft.target.port)).post() }
         }
         .task { await run() }
     }
@@ -71,9 +76,9 @@ struct CheckingView: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
         return layout {
             switch state {
-            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.done)
             case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-            case .checking: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
+            case .checking: ProgressView()
             case .pending: Image(systemName: "circle").foregroundStyle(.secondary)
             }
             Text(title).fixedSize(horizontal: false, vertical: true)
@@ -95,6 +100,7 @@ struct CheckingView: View {
             let o = try await model.opener(for: mac)()
             opener = o
             report = try await ConnectionProbe.run(opener: o)
+            model.markVerified(mac.id)
             onPassed?(mac.id)
         } catch {
             failure = SSHErrorMapping.map(error)

@@ -13,6 +13,9 @@ struct KeyView: View {
     @State private var working = false
     @State private var error: String?
     @State private var errorDetails: String?
+    @State private var copies = 0
+    @State private var copied = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Form {
@@ -21,10 +24,18 @@ struct KeyView: View {
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .lineLimit(6)
-                HStack {
-                    Button("Copy") { UIPasteboard.general.string = KeyInstaller.command(for: publicKey) }
-                    Spacer()
-                    ShareLink(item: KeyInstaller.command(for: publicKey)) { Text("AirDrop") }
+                // Borderless: in a form row, plain buttons all fire on any tap in the row (Copy opened AirDrop too).
+                // At accessibility sizes each gets its own row, so the words don't break.
+                if typeSize.isAccessibilitySize {
+                    copyButton
+                    shareButton
+                } else {
+                    HStack {
+                        copyButton
+                        Spacer()
+                        shareButton
+                    }
+                    .buttonStyle(.borderless)
                 }
                 Button("I ran it", action: next).bold()
             } header: {
@@ -70,6 +81,27 @@ struct KeyView: View {
         }
     }
 
+    private var copyButton: some View {
+        Button {
+            UIPasteboard.general.string = KeyInstaller.command(for: publicKey)
+            copies += 1
+            copied = true
+        } label: {
+            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .haptic(.success, trigger: copies)
+        .task(id: copies) { if (try? await Task.sleep(for: .seconds(2))) != nil { copied = false } }
+        .disabled(publicKey.isEmpty)
+    }
+
+    private var shareButton: some View {
+        ShareLink(item: KeyInstaller.command(for: publicKey)) {
+            Label("AirDrop", systemImage: "square.and.arrow.up").frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .disabled(publicKey.isEmpty)
+    }
+
     private func install() async {
         working = true
         error = nil
@@ -88,7 +120,7 @@ struct KeyView: View {
             errorDetails = failed.details
         } catch {
             self.error = SSHErrorMapping.map(error) == .authRefused
-                ? "Password not accepted. Use the command below instead."
+                ? "Password not accepted. Use the command above instead."
                 : SSHErrorMapping.map(error).message
         }
     }

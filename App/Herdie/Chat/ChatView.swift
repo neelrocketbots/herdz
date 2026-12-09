@@ -293,7 +293,11 @@ struct ChatView: View {
             }
         }
         // Keyed on the instance: a different model for this screen restarts the loop.
-        .task(id: ObjectIdentifier(model)) { await model.run { if model.isBlocked, !otherSheetOpen, typingAllowsPresent, claimAutoPresent() { showApprove = true } } }
+        .task(id: ObjectIdentifier(model)) {
+            await model.run {
+                if model.isBlocked, !otherSheetOpen, model.takeReviewRequest() || (typingAllowsPresent && claimAutoPresent()) { showApprove = true }
+            }
+        }
         .onChange(of: composerFocused) { _, focused in if !focused { focusLostAt = .now } }
         // Edit put the queued text in the draft: carry on typing.
         .onChange(of: model.focusTick) { _, _ in composerFocused = true }
@@ -308,8 +312,11 @@ struct ChatView: View {
         .onChange(of: model.dialogShown) { _, _ in if model.dialog != nil, !model.isBlocked, !showApprove { showDialog = true } }
         .sheet(isPresented: $showDialog) { DialogSheet(model: model) }
         .onDisappear { handoff?.cancel(); handoff = nil }
-        .onAppear { app.banners.visibleChatID = model.terminalID }
-        .onDisappear { if app.banners.visibleChatID == model.terminalID { app.banners.visibleChatID = nil } }
+        .onAppear {
+            app.banners.appeared(model.terminalID)
+            if model.isBlocked, model.takeReviewRequest() { showApprove = true }
+        }
+        .onDisappear { app.banners.disappeared(model.terminalID) }
         .sheet(isPresented: $showApprove, onDismiss: {
             if let route = routeAfterApprove { routeAfterApprove = nil; app.push(route) }
         }) {

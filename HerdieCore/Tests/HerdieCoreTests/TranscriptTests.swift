@@ -71,6 +71,13 @@ import Testing
     let w = ToolSummary(ToolCall(id: "w", name: "Write", input: .object(["file_path": .string("/r/a.txt"), "content": .string("x\ny")]), result: nil))
     #expect(w.title == "Write a.txt")
     #expect(w.diff == [DiffLine(kind: .added, text: "x"), DiffLine(kind: .added, text: "y")])
+    // A trailing newline ends the last line: no extra empty "+" row, and the count matches the Mac's.
+    let nl = ToolSummary(ToolCall(id: "w", name: "Write", input: .object(["file_path": .string("/r/a.txt"), "content": .string("x\ny\n")]), result: nil))
+    #expect(nl.diff == [DiffLine(kind: .added, text: "x"), DiffLine(kind: .added, text: "y")])
+    let blank = ToolSummary(ToolCall(id: "w", name: "Write", input: .object(["file_path": .string("/r/a.txt"), "content": .string("x\n\n")]), result: nil))
+    #expect(blank.diff == [DiffLine(kind: .added, text: "x"), DiffLine(kind: .added, text: "")])
+    let edit = ToolSummary(ToolCall(id: "e", name: "Edit", input: .object(["file_path": .string("/r/a.txt"), "old_string": .string("a\n"), "new_string": .string("b\n")]), result: nil))
+    #expect(edit.diff == [DiffLine(kind: .removed, text: "a"), DiffLine(kind: .added, text: "b")])
     let unknown = ToolSummary(ToolCall(id: "u", name: "mcp__thing__do", input: .object([:]), result: nil))
     #expect(unknown.title == "mcp__thing__do")
     #expect(unknown.target == nil)

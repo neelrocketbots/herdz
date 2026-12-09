@@ -16,19 +16,20 @@ import Testing
 
 @Test func pushGoesOnTheTabInUse() {
     let s = RootNavigation.State(tab: .spaces, inbox: [.chat("t1")], spaces: [.space("s1")])
-    let r = RootNavigation.apply(NavigationRequest(route: .terminal("t2"), replace: false), to: s)
+    let r = RootNavigation.apply(NavigationRequest(route: .terminal("t2")), to: s)
     #expect(r == RootNavigation.State(tab: .spaces, inbox: [.chat("t1")], spaces: [.space("s1"), .terminal("t2")]))
 }
 
-@Test func openReplacesTheInboxStack() {
-    let s = RootNavigation.State(tab: .spaces, inbox: [.chat("t1"), .space("s1")], spaces: [.space("s1")])
-    let r = RootNavigation.apply(NavigationRequest(route: .chat("t9"), replace: true), to: s)
-    #expect(r == RootNavigation.State(tab: .inbox, inbox: [.chat("t9")], spaces: [.space("s1")]))
+@Test func aBannersChatGoesOnTheTabInUse() {
+    // A banner tapped on Spaces stays on Spaces; Back returns to the space.
+    let s = RootNavigation.State(tab: .spaces, inbox: [], spaces: [.space("s1")])
+    let r = RootNavigation.apply(NavigationRequest(route: .chat("t9")), to: s)
+    #expect(r == RootNavigation.State(tab: .spaces, inbox: [], spaces: [.space("s1"), .chat("t9")]))
 }
 
 @Test func pushingTheScreenAlreadyOnTopDoesNothing() {
     let s = RootNavigation.State(tab: .inbox, inbox: [.chat("t1"), .terminal("t1")], spaces: [])
-    #expect(RootNavigation.apply(NavigationRequest(route: .terminal("t1"), replace: false), to: s) == s)
+    #expect(RootNavigation.apply(NavigationRequest(route: .terminal("t1")), to: s) == s)
 }
 
 @MainActor @Test func appModelPublishesRequests() throws {
@@ -36,12 +37,9 @@ import Testing
     let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
     app.push(.terminal("t1"))
     #expect(app.navigationRequest?.route == .terminal("t1"))
-    #expect(app.navigationRequest?.replace == false)
     let first = app.navigationRequest?.id
     app.push(.terminal("t1"))
     #expect(app.navigationRequest?.id != first)          // the same route twice is still a new request
-    app.open(.chat("t2"))
-    #expect(app.navigationRequest?.replace == true)
 }
 
 @MainActor @Test func paneMenuOffersTerminalOnlyForClaude() throws {

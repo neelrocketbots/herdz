@@ -111,3 +111,14 @@ func invalidLineKeepsPathWithoutLine(token: String) {
     let info = "```\n```swift\n`a.swift`\n```\n`b.swift`"
     #expect(MarkdownLinks.rewrite(info) == "```\n```swift\n`a.swift`\n```\n[`b.swift`](\(link("b.swift")))")
 }
+
+@Test func pathsShowRelativeOnlyWhenPlainlyInside() {
+    #expect(FilePaths.relative("/Users/me/p/src/a.swift", to: "/Users/me/p") == "src/a.swift")
+    #expect(FilePaths.relative("/Users/me/p/src/a.swift", to: "/Users/me/p/") == "src/a.swift")
+    #expect(FilePaths.relative("/Users/me/p2/a.swift", to: "/Users/me/p") == nil)
+    #expect(FilePaths.relative("/Users/me/p/../q/a.swift", to: "/Users/me/p") == nil)
+    #expect(FilePaths.relative("/Users/me/p//a.swift", to: "/Users/me/p") == nil)
+    #expect(FilePaths.relative("/Users/me/p", to: "/Users/me/p") == nil)
+    #expect(FilePaths.relative("/a.swift", to: "/") == nil)
+    #expect(FilePaths.relative("/Users/me/p/a.swift", to: nil) == nil)
+}

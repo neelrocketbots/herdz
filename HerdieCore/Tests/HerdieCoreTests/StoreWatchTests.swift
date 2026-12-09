@@ -73,3 +73,19 @@ private func terminal(_ a: String, state: String = "idle", turn: Int64 = 1, msg:
     #expect(ChatAgentState(nil) == ChatAgentState(nil))
     #expect(!ChatAgentState(nil).exists)
 }
+
+@MainActor @Test func waitingForASpaceEndsWhenItIsLaidOut() async throws {
+    let store = HerdrStore()
+    let doc = try JSONValue(parsing: #"{"spaces":[{"id":"sp1","name":"","folder":"/a","tabs":[]}]}"#)
+    let waiter = Task { await store.waitForSpace("sp1", timeout: .seconds(5)) }
+    try await Task.sleep(for: .milliseconds(50))
+    store.setLayout(try HerdrLayout(doc: doc))
+    #expect(await waiter.value)
+    #expect(await store.waitForSpace("sp1", timeout: .milliseconds(10)))      // already there
+}
+
+@MainActor @Test func waitingForASpaceGivesUpAtTheTimeout() async {
+    let store = HerdrStore()
+    #expect(await store.waitForSpace("nope", timeout: .milliseconds(50)) == false)
+    #expect(await store.waitForSpace("", timeout: .seconds(5)) == false)
+}

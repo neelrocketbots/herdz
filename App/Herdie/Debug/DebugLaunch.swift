@@ -49,6 +49,8 @@ enum DebugLaunch {
         } catch {
             print("herdieDebug: connect to \(target.host) failed: \(error)")
         }
+        // Saved as is, even if refused: scripts use this to look at failure states in the app.
+        model.markVerified(mac.id)
         model.finishOnboarding()
     }
 }

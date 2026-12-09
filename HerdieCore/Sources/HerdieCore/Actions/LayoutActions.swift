@@ -69,6 +69,85 @@ public enum HerdrDocEdit {
         }
     }
 
+    /// Where a pane sits: its split, its place among the split's children, and its size.
+    public struct PaneSpot: Equatable, Sendable {
+        public var parentID: String
+        public var index: Int
+        public var size: JSONValue?
+        public init(parentID: String, index: Int, size: JSONValue?) { self.parentID = parentID; self.index = index; self.size = size }
+    }
+
+    /// The spot of the pane showing `terminal`, or nil when no pane shows it.
+    public static func spot(of terminal: String, in doc: JSONValue) -> PaneSpot? {
+        switch doc {
+        case .object(let o):
+            if let id = o["id"]?.stringValue, let children = o["children"]?.arrayValue,
+               let i = children.firstIndex(where: { $0["content"]?["terminal"]?.stringValue == terminal }) {
+                return PaneSpot(parentID: id, index: i, size: children[i]["size"])
+            }
+            for value in o.values { if let found = spot(of: terminal, in: value) { return found } }
+            return nil
+        case .array(let items):
+            for item in items { if let found = spot(of: terminal, in: item) { return found } }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// Moves the pane showing `terminal` to `spot` (with the spot's size). Unchanged when either is missing.
+    public static func placing(_ doc: JSONValue, terminal: String, at spot: PaneSpot) -> JSONValue {
+        var block: JSONValue?
+        let without = removingBlock(doc, terminal: terminal, into: &block)
+        guard var block, containsSplit(without, id: spot.parentID) else { return doc }
+        if let size = spot.size, case .object(var b) = block { b["size"] = size; block = .object(b) }
+        return inserting(block, into: without, parentID: spot.parentID, at: spot.index)
+    }
+
+    private static func removingBlock(_ doc: JSONValue, terminal: String, into found: inout JSONValue?) -> JSONValue {
+        switch doc {
+        case .object(var o):
+            if var children = o["children"]?.arrayValue,
+               let i = children.firstIndex(where: { $0["content"]?["terminal"]?.stringValue == terminal }), found == nil {
+                found = children.remove(at: i)
+                o["children"] = .array(children)
+            }
+            for (key, value) in o where key != "content" { o[key] = removingBlock(value, terminal: terminal, into: &found) }
+            return .object(o)
+        case .array(let items):
+            return .array(items.map { removingBlock($0, terminal: terminal, into: &found) })
+        default:
+            return doc
+        }
+    }
+
+    private static func containsSplit(_ doc: JSONValue, id: String) -> Bool {
+        switch doc {
+        case .object(let o):
+            if o["id"]?.stringValue == id, o["children"] != nil { return true }
+            return o.values.contains { containsSplit($0, id: id) }
+        case .array(let items): return items.contains { containsSplit($0, id: id) }
+        default: return false
+        }
+    }
+
+    private static func inserting(_ block: JSONValue, into doc: JSONValue, parentID: String, at index: Int) -> JSONValue {
+        switch doc {
+        case .object(var o):
+            if o["id"]?.stringValue == parentID, var children = o["children"]?.arrayValue {
+                children.insert(block, at: min(max(index, 0), children.count))
+                o["children"] = .array(children)
+                return .object(o)
+            }
+            for (key, value) in o { o[key] = inserting(block, into: value, parentID: parentID, at: index) }
+            return .object(o)
+        case .array(let items):
+            return .array(items.map { inserting(block, into: $0, parentID: parentID, at: index) })
+        default:
+            return doc
+        }
+    }
+
     public static func removingSpace(_ doc: JSONValue, spaceID: String) throws -> JSONValue {
         var root = try object(doc)
         root["spaces"] = .array((root["spaces"]?.arrayValue ?? []).filter { $0["id"]?.stringValue != spaceID })
@@ -203,15 +282,42 @@ public struct LayoutActions: Sendable {
         return terminal
     }
 
-    /// With the doc recipe the pane keeps its place: its terminal id is swapped before the old terminal is removed.
+    /// The pane keeps its place. With the doc recipe its terminal id is swapped before the old terminal is
+    /// removed. With labels, Herdr drops the finished pane and appends the new one to the tab, so the old
+    /// pane's spot is read first and the new pane is moved back into it once Herdr has placed it. Moving it is
+    /// best effort: the restart has worked either way.
     @discardableResult
     public func restart(_ terminal: Terminal, recipe: LayoutRecipe) async throws -> String {
         guard recipe != .unsupported else { throw ActionError.other(Self.unsupportedMessage) }
+        let spot: HerdrDocEdit.PaneSpot? = recipe == .labels ? await currentSpot(of: terminal.address) : nil
+        let actions = self
         return try await terminals.restart(terminal) { new in
-            if recipe == .doc {
-                try await update { HerdrDocEdit.replacingTerminal($0, old: terminal.address, new: new) }
+            switch recipe {
+            case .doc:
+                try await actions.update { HerdrDocEdit.replacingTerminal($0, old: terminal.address, new: new) }
+            case .labels:
+                guard let spot, await actions.waitForPane(new) else { return }
+                try? await actions.update { HerdrDocEdit.placing($0, terminal: new, at: spot) }
+            case .unsupported:
+                break
             }
         }
+    }
+
+    private func currentSpot(of terminal: String) async -> HerdrDocEdit.PaneSpot? {
+        guard let doc = try? await client.call("doc.get", ["name": .string(Self.docName)]) else { return nil }
+        return HerdrDocEdit.spot(of: terminal, in: doc["value"] ?? .null)
+    }
+
+    /// Polls the doc until a pane shows `terminal`: true when one does within `timeout`.
+    func waitForPane(_ terminal: String, timeout: Duration = .seconds(3), every interval: Duration = .milliseconds(150)) async -> Bool {
+        let end = ContinuousClock.now + timeout
+        while ContinuousClock.now < end, !Task.isCancelled {
+            if let doc = try? await client.call("doc.get", ["name": .string(Self.docName)]),
+               HerdrDocEdit.spot(of: terminal, in: doc["value"] ?? .null) != nil { return true }
+            try? await Task.sleep(for: interval)
+        }
+        return false
     }
 
     /// Integration-test cleanup only; the app never removes spaces.

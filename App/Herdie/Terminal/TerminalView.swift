@@ -6,14 +6,42 @@ import HerdieCore
 struct TerminalView: View {
     @State private var model: TerminalScreenModel
     @Environment(Preferences.self) private var prefs
+    @Environment(AppModel.self) private var app
 
     init(model: TerminalScreenModel) { _model = State(initialValue: model) }
 
     /// Within this many points of the end counts as "at the bottom".
     private static let nearBottom: CGFloat = 48
     @State private var atBottom = true
+    /// Return would end editing; the field keeps the keyboard so the next command can follow.
+    @FocusState private var commandFocused: Bool
 
     var body: some View {
+        // The controls sit under the screen, not over it: terminal text never shows through their clear glass,
+        // and they need no fill of their own (the theme's background runs behind both).
+        VStack(spacing: 0) {
+            screen
+                .overlay(alignment: .bottom) { errorBanner }
+                .animation(.default, value: model.error)
+            controls
+        }
+        .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
+        .navigationTitle(model.terminal?.paneTitle ?? "Terminal")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
+        .task(id: model.terminalID) { await model.run() }
+        // An agent's raw terminal is its chat too: no banner about what's on screen.
+        .onAppear { app.banners.appeared(model.terminalID) }
+        .onDisappear { app.banners.disappeared(model.terminalID) }
+        .onChange(of: model.draft) { old, new in
+            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
+        }
+        .onChange(of: model.error) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+    }
+
+    private var screen: some View {
         ScrollViewReader { proxy in
             ScrollView([.vertical, .horizontal]) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -33,20 +61,6 @@ struct TerminalView: View {
             .onChange(of: model.lines) {
                 if atBottom { proxy.scrollTo("bottom", anchor: .bottomLeading) }
             }
-        }
-        .overlay(alignment: .bottom) { errorBanner }
-        .animation(.default, value: model.error)
-        .background(prefs.terminalTheme.backgroundColor.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) { controls }
-        .navigationTitle(model.terminal?.programName ?? "Terminal")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarColorScheme(prefs.terminalTheme.isLight ? .light : .dark, for: .navigationBar)
-        .task(id: model.terminalID) { await model.run() }
-        .onChange(of: model.draft) { old, new in
-            if let combo = model.interceptTyped(from: old, to: new) { Task { await model.press(combo, claimed: true) } }
-        }
-        .onChange(of: model.error) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
         }
     }
 
@@ -72,10 +86,14 @@ struct TerminalView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.send)
-                    .onSubmit { Task { await model.send() } }
-                    .disabled(model.isSending)
+                    .focused($commandFocused)
+                    .onSubmit {
+                        commandFocused = true
+                        Task { await model.send() }
+                    }
                     .padding(10)
                     .background(.ultraThinMaterial, in: .rect(cornerRadius: 18))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .accessibilityLabel("Command")
                 Button { Task { await model.send() } } label: {
                     Image(systemName: model.isSending ? "hourglass" : "arrow.up").frame(width: 36, height: 36)
@@ -128,10 +146,14 @@ struct KeyBar: View {
                     .glassEffect(armed ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
                     .accessibilityLabel(item.spokenName)
                     .accessibilityAddTraits(armed ? .isSelected : [])
+                    .accessibilityShowsLargeContentViewer { KeyCap(item: item, escapeSymbol: escapeSymbol) }
                 }
             }
         }
         .scrollClipDisabled()
+        // Keys stop growing at the first accessibility size, so the row still holds a useful handful;
+        // a long press shows the key large.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 

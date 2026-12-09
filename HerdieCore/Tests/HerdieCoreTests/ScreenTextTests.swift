@@ -84,3 +84,25 @@ struct ScreenTextTests {
         #expect(out.first == "x")
     }
 }
+
+@Test func anAgentCardShowsTheConversationNotTheFooter() throws {
+    let text = try Fixture.text("screen-try.txt")
+    let lines = ScreenText.agentPreview(text)
+    #expect(lines.last?.contains("plan3d/work") == true, "\(lines)")                 // the last line above the input box
+    #expect(!lines.contains { $0.contains("Opus 5.5 · medium") })        // not the status footer
+    #expect(!lines.contains { $0.contains("auto mode on") })
+    #expect(!lines.contains { $0.hasPrefix("─") })
+    #expect(!lines.contains { $0.contains("/effort") })                  // a right-aligned hint
+}
+
+@Test func aBlockedAgentCardShowsTheQuestionAndEveryOption() throws {
+    let lines = ScreenText.agentPreview(try Fixture.text("prompt-bash-perm2.txt"))
+    #expect(lines.suffix(5).map { $0.trimmingCharacters(in: .whitespaces) }.first == "Do you want to proceed?")
+    #expect(lines.last?.trimmingCharacters(in: .whitespaces) == "4. No")
+    #expect(!lines.contains { $0.contains("Esc to cancel") })
+    #expect(!lines.contains { $0.hasPrefix("╌") })
+}
+
+@Test func aScreenWithoutClaudesChromeIsTheShellPreview() {
+    #expect(ScreenText.agentPreview("a\nb\n\nc\n") == ScreenText.preview("a\nb\n\nc\n"))
+}
