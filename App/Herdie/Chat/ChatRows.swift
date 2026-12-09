@@ -141,7 +141,7 @@ struct ToolRow: View {
                     Text(s.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                     if let ref = ToolSummary.fileRef(call), let target = s.target {
                         Button { openFile(ref) } label: {
-                            Text(target).font(.caption.monospaced()).foregroundStyle(Color(rgb: 0x5AA2FF)).lineLimit(1).truncationMode(.head)
+                            Text(target).font(.caption.monospaced()).foregroundStyle(Color.link).lineLimit(1).truncationMode(.head)
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Open \((target as NSString).lastPathComponent)")
