@@ -258,7 +258,9 @@ final class AppModel {
             locate: { [weak self] pid in
                 // No link is "not connected", not "no session": the chat must not say the conversation is missing.
                 guard let self, let client = await requests(for: mac), let dirs = await connection?.configDirs else { throw ActionError.offline }
-                return try await dirs.locate(pid: pid, files: HCFileReader(client: client))
+                return try await dirs.locate(pid: pid, files: HCFileReader(client: client)) { pid in
+                    try await SessionLocator.processStart(client: client, pid: pid)
+                }
             },
             source: LiveTranscriptSource(client: client),
             send: { t, text in try await AgentActions(client: Self.require(client)).reply(terminal: t, text: text) },

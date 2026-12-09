@@ -63,10 +63,12 @@ public final class ConfigDirectories: Sendable {
 
     /// Finds `pid`'s session. Not found: looks for new config dirs (one may have appeared since connecting) and
     /// tries those.
-    public func locate(pid: Int32, files: any RemoteFileReader) async throws -> SessionRef? {
+    public func locate(
+        pid: Int32, files: any RemoteFileReader, processStart: SessionLocator.ProcessStart? = nil
+    ) async throws -> SessionRef? {
         let dirs = try await current()
-        if let ref = try await SessionLocator(configDirs: dirs, files: files).locate(pid: pid) { return ref }
+        if let ref = try await SessionLocator(configDirs: dirs, files: files, processStart: processStart).locate(pid: pid) { return ref }
         guard let fresh = try await rediscover(), fresh != dirs else { return nil }
-        return try await SessionLocator(configDirs: fresh, files: files).locate(pid: pid)
+        return try await SessionLocator(configDirs: fresh, files: files, processStart: processStart).locate(pid: pid)
     }
 }
