@@ -33,8 +33,7 @@ public enum BackgroundCommands {
         for item in items {
             switch item {
             case .tool(let call) where call.name == "Bash":
-                guard call.input["run_in_background"] == .bool(true), let result = call.result, !result.isError,
-                      let taskID = started(result.text) else { continue }
+                guard let result = call.result, !result.isError, let taskID = started(result.text) else { continue }
                 let command = call.input["command"]?.stringValue ?? ""
                 let description = call.input["description"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
                 index[taskID] = tasks.count
@@ -58,11 +57,13 @@ public enum BackgroundCommands {
         Set(derive(items).filter(\.isRunning).map(\.toolUseID))
     }
 
-    private static let startPrefix = "Command running in background with ID: "
+    /// `run_in_background`, and a foreground command Claude Code moved there (timeout, or a message arriving).
+    private static let startPrefixes = ["Command running in background with ID: ", "moved to the background (ID: "]
 
     static func started(_ text: String) -> String? {
-        guard let start = text.range(of: startPrefix) else { return nil }
-        let id = text[start.upperBound...].prefix { !$0.isWhitespace && $0 != "." && $0 != "," }
+        guard let start = startPrefixes.lazy.compactMap({ text.range(of: $0) }).first,
+              text.hasPrefix("Command") else { return nil }
+        let id = text[start.upperBound...].prefix { !$0.isWhitespace && $0 != "." && $0 != "," && $0 != ")" }
         return id.isEmpty ? nil : String(id)
     }
 

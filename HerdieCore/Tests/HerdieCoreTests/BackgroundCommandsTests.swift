@@ -67,3 +67,12 @@ private func transcript(_ records: [TranscriptRecord]) -> Transcript {
     #expect(ToolState(call, agentWorking: false, inBackground: true) == .running)
     #expect(ToolState(call, agentWorking: false) == .done)
 }
+
+@Test func aCommandMovedToTheBackgroundCounts() {
+    let t = transcript([
+        bash("t1", "swift test", background: false, result: nil),
+        .toolResult(toolUseID: "t1", text: "Command did not complete within its 120s timeout and was moved to the background (ID: b7g). Output is being written to: /private/tmp/x/tasks/b7g.output. You will be notified when it completes.", isError: false),
+    ])
+    #expect(BackgroundCommands.derive(t.items) == [BackgroundCommand(id: "b7g", toolUseID: "t1", label: "swift test", command: "swift test",
+                                                                   outputPath: "/private/tmp/x/tasks/b7g.output", state: .running)])
+}
