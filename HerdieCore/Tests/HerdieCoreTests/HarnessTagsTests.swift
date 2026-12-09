@@ -79,3 +79,21 @@ import Testing
     let parts = HarnessTags.classify(text)
     #expect(parts == [.text(text.trimmingCharacters(in: .whitespacesAndNewlines))])
 }
+
+@Test func anInterruptIsANoticeAndWhatFollowsKeepsItsOwnKind() {
+    #expect(HarnessTags.classify("[Request interrupted by user]") == [.notice(title: "Interrupted", detail: nil)])
+    #expect(HarnessTags.classify("[Request interrupted by user for tool use]") == [.notice(title: "Interrupted", detail: nil)])
+    // A queued message taken with the interrupt lands in the same record.
+    #expect(HarnessTags.classify("[Request interrupted by user]\n\n<hc from=\"t4\">after that, say bye</hc>")
+            == [.notice(title: "Interrupted", detail: nil), .text("after that, say bye")])
+    #expect(HarnessTags.classify("[Request interrupted by user]\n<bash-input>ls</bash-input>")
+            == [.notice(title: "Interrupted", detail: nil), .command("! ls")])
+    // Only at the start: quoting it is text.
+    #expect(HarnessTags.classify("why [Request interrupted by user]?") == [.text("why [Request interrupted by user]?")])
+}
+
+@Test func anInterruptedRecordStillMatchesTheQueuedSend() {
+    let line = #"{"type":"user","uuid":"u9","message":{"content":[{"type":"text","text":"[Request interrupted by user]\n"},{"type":"text","text":"after that, say bye"}]}}"#
+    let records = TranscriptParser.parse(line: line)
+    #expect(records == [.notice(uuid: "u9#h0", title: "Interrupted", detail: nil), .user(uuid: "u9", text: "after that, say bye", imageCount: 0)])
+}

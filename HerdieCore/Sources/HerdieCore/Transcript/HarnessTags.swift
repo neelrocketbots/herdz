@@ -20,6 +20,8 @@ public enum HarnessTags {
     public static func classify(_ raw: String) -> [HarnessContent] {
         let text = clean(raw)
         if text.isEmpty || text.hasPrefix("<local-command-stdout>") { return [] }
+        // Esc mid-turn: Claude Code's own line, with any message queued meanwhile after it in the same record.
+        if let rest = afterInterrupt(text) { return [.notice(title: "Interrupted", detail: nil)] + classify(rest) }
         if text.hasPrefix("<command-"), let name = body(of: "command-name", in: text), onlyCommandBlocks(text) {
             return [.command(commandLine(name: name, args: body(of: "command-args", in: text)))]
         }
@@ -37,6 +39,17 @@ public enum HarnessTags {
         }
         return [.text(text)]
     }
+
+    /// `[Request interrupted by user]` (or `… for tool use]`) at the start of `text`: what follows it, else nil.
+    static func afterInterrupt(_ text: String) -> String? {
+        guard text.hasPrefix(interruptPrefix), let close = text.firstIndex(of: "]") else { return nil }
+        let tail = text[text.index(after: close)...]
+        let inside = text[text.index(text.startIndex, offsetBy: interruptPrefix.count)..<close]
+        guard inside.isEmpty || inside == " for tool use" else { return nil }
+        return String(tail)
+    }
+
+    static let interruptPrefix = "[Request interrupted by user"
 
     /// The text without reminder blocks and `hc` envelopes, trimmed.
     public static func clean(_ raw: String) -> String {
