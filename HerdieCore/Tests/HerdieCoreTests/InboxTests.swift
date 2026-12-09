@@ -139,3 +139,39 @@ private func titled(_ title: String, msg: String) throws -> Terminal {
     let b = Inbox.inputs(terminals: [TestTerminals.agent("t1", "blocked", title: "Fix", msg: "approve Write: b")], layout: .empty)
     #expect(a != b)
 }
+
+private func shellRunning(_ address: String, _ argv: [String], cwd: String, name: String? = nil, where w: String? = nil) throws -> Terminal {
+    var o: [String: JSONValue] = [
+        "address": .string(address), "state": .string("live"), "pid": .int(10), "cwd": .string(cwd),
+        "argv": .array([.string("/bin/zsh"), .string("-l")]),
+        "labels": .object(w.map { ["where": .string($0)] } ?? [:]),
+        "foreground": .object(["pid": .int(11), "argv": .array(argv.map(JSONValue.string)), "name": .string("x"), "cwd": .string(cwd)]),
+    ]
+    if let name { o["name"] = .string(name) }
+    return try JSONValue.object(o).decode(Terminal.self)
+}
+
+@Test func searchFindsShellsByProgramFolderOrName() throws {
+    let all = [
+        TestTerminals.agent("t1", "idle", title: "Notes", where: "alpha / 1"),
+        try shellRunning("t2", ["npm", "run", "dev"], cwd: "/Users/me/web", where: "alpha / 1"),
+        try shellRunning("t7", ["sleep", "9"], cwd: "/Users/me/api", name: "watcher"),
+    ]
+    let l = try TestTerminals.layout()
+    // No query: shells stay out of the inbox.
+    #expect(Inbox.sections(terminals: all, layout: l).terminals.isEmpty)
+    let npm = Inbox.sections(terminals: all, layout: l, query: "npm")
+    #expect(npm.terminals.map(\.id) == ["t2"])
+    #expect(npm.terminals.first?.title == "npm run dev")
+    #expect(npm.terminals.first?.isAgent == false)
+    #expect(npm.terminals.first?.spaceName == "alpha")
+    #expect(!npm.isEmpty)
+    #expect(Inbox.sections(terminals: all, layout: l, query: "api").terminals.map(\.id) == ["t7"])        // folder
+    #expect(Inbox.sections(terminals: all, layout: l, query: "watch").terminals.map(\.id) == ["t7"])      // name
+    // The space name finds its agents and its shells.
+    let alpha = Inbox.sections(terminals: all, layout: l, query: "alpha")
+    #expect(alpha.idle.map(\.id) == ["t1"] && alpha.terminals.map(\.id) == ["t2"])
+    // An agent by its folder.
+    let agentIn = try JSONValue(parsing: #"{"address":"t9","state":"live","cwd":"/Users/me/herdie","status":{"app":"claude-code","state":"idle"},"foreground":{"pid":1,"argv":["claude"]}}"#).decode(Terminal.self)
+    #expect(Inbox.sections(terminals: [agentIn], layout: .empty, query: "herdie").idle.map(\.id) == ["t9"])
+}

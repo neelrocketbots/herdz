@@ -8,13 +8,16 @@ public struct InboxRow: Equatable, Sendable, Identifiable {
     /// "/ N": the agent's position among its space's agents, only when the space has more than one.
     public var ordinal: Int?
     /// What a blocked agent asks for; else Claude's session title, else Herdr's status message.
+    /// A shell (search only): the command that runs, or the shell's name.
     public var title: String
     public var isWorking: Bool
     public var statusMs: UInt64?
+    /// A Claude agent (opens its chat); false for a shell found by search (opens its terminal).
+    public var isAgent: Bool
 
-    public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?) {
+    public init(id: String, spaceKey: String, spaceName: String, ordinal: Int?, title: String, isWorking: Bool, statusMs: UInt64?, isAgent: Bool = true) {
         self.id = id; self.spaceKey = spaceKey; self.spaceName = spaceName; self.ordinal = ordinal
-        self.title = title; self.isWorking = isWorking; self.statusMs = statusMs
+        self.title = title; self.isWorking = isWorking; self.statusMs = statusMs; self.isAgent = isAgent
     }
 
     /// "acme-web / 2": the number only when the space has more than one agent.
@@ -26,11 +29,13 @@ public struct InboxSections: Equatable, Sendable {
     public var working: [InboxRow] = []
     public var done: [InboxRow] = []
     public var idle: [InboxRow] = []
+    /// Live shells that match the search; empty without one.
+    public var terminals: [InboxRow] = []
     public init() {}
-    public init(needsYou: [InboxRow], working: [InboxRow], done: [InboxRow], idle: [InboxRow]) {
-        self.needsYou = needsYou; self.working = working; self.done = done; self.idle = idle
+    public init(needsYou: [InboxRow], working: [InboxRow], done: [InboxRow], idle: [InboxRow], terminals: [InboxRow] = []) {
+        self.needsYou = needsYou; self.working = working; self.done = done; self.idle = idle; self.terminals = terminals
     }
-    public var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && done.isEmpty && idle.isEmpty }
+    public var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && done.isEmpty && idle.isEmpty && terminals.isEmpty }
     public func row(id: String) -> InboxRow? { (needsYou + working + done + idle).first { $0.id == id } }
 }
 
@@ -51,16 +56,21 @@ public enum Inbox {
             }
         }
 
-        func row(_ t: Terminal) -> InboxRow {
-            let request = t.status?.phase == .blocked ? t.status?.msg.flatMap { $0.isEmpty ? nil : $0 } : nil
+        func spaceName(_ t: Terminal) -> (key: String, name: String) {
             let location = layout.location(of: t)
             let name = location.flatMap { names[$0.spaceID] }
                 ?? SpaceNames.wherePrefix(t.labels["where"])
                 ?? Self.cwdName(t.cwd)
+            return (location?.spaceID ?? name, name)
+        }
+
+        func row(_ t: Terminal) -> InboxRow {
+            let space = spaceName(t)
+            let request = t.status?.phase == .blocked ? t.status?.msg.flatMap { $0.isEmpty ? nil : $0 } : nil
             return InboxRow(
                 id: t.address,
-                spaceKey: location?.spaceID ?? name,
-                spaceName: name,
+                spaceKey: space.key,
+                spaceName: space.name,
                 ordinal: ordinals[t.address],
                 title: request ?? (t.title.isEmpty ? (t.status?.msg ?? "") : t.title),
                 isWorking: t.status?.phase == .working,
@@ -68,15 +78,27 @@ public enum Inbox {
             )
         }
 
+        func shellRow(_ t: Terminal) -> InboxRow {
+            let space = spaceName(t)
+            return InboxRow(id: t.address, spaceKey: space.key, spaceName: space.name, ordinal: nil,
+                            title: t.paneTitle, isWorking: false, statusMs: nil, isAgent: false)
+        }
+
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        func matches(_ r: InboxRow) -> Bool {
+        /// The space name, the row's title, the folder (Herdr's and the program's own) and the terminal's name.
+        func matches(_ r: InboxRow, _ t: Terminal) -> Bool {
             guard !q.isEmpty else { return true }
             let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-            return r.spaceName.range(of: q, options: options) != nil || r.title.range(of: q, options: options) != nil
+            let fields = [r.spaceName, r.title, t.title, Self.cwdName(t.cwd), Self.cwdName(t.foreground?.cwd ?? ""), t.name ?? ""]
+            return fields.contains { $0.range(of: q, options: options) != nil }
         }
-        func rows(_ ts: [Terminal]) -> [InboxRow] { ts.map(row).filter(matches) }
+        func rows(_ ts: [Terminal]) -> [InboxRow] { ts.compactMap { t in let r = row(t); return matches(r, t) ? r : nil } }
 
-        return InboxSections(needsYou: rows(groups.needsYou), working: rows(groups.working), done: rows(groups.done), idle: rows(groups.idle))
+        // Shells only while searching: the inbox is for agents, but "Jump to a terminal" means any of them.
+        let shells: [InboxRow] = q.isEmpty ? [] : terminals.filter { $0.isLive && !$0.isClaudeAgent }
+            .compactMap { t in let r = shellRow(t); return matches(r, t) ? r : nil }
+
+        return InboxSections(needsYou: rows(groups.needsYou), working: rows(groups.working), done: rows(groups.done), idle: rows(groups.idle), terminals: shells)
     }
 
     /// The last path component of a cwd; "" for "/" or an empty path.

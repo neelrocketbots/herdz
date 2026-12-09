@@ -25,6 +25,7 @@ struct InboxView: View {
                     Button("Show \(idle.hidden) more") { withAnimation { showAllIdle = true } }
                         .font(.footnote.weight(.semibold)).padding(.horizontal, 6)
                 }
+                section("Terminals", .secondary, sections.terminals)
                 if sections.isEmpty {
                     if model.connectionState == .connected {
                         Text(searching ? "No terminal matches “\(inbox.query)”." : "No Claude agents running in Herdr.")
@@ -62,7 +63,7 @@ struct InboxView: View {
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(rows) { row in
-                    NavigationLink(value: Route.chat(row.id)) { InboxRowView(row: row) }
+                    NavigationLink(value: row.isAgent ? Route.chat(row.id) : Route.terminal(row.id)) { InboxRowView(row: row) }
                         .buttonStyle(.plain)
                     if row.id != rows.last?.id { Divider().opacity(0.3) }
                 }
