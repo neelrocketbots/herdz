@@ -165,6 +165,8 @@ final class ChatModel {
     }
     /// The dialog open in the terminal (`/model`, `/config`, …), as its screen lines; nil when none is known.
     private(set) var dialog: [String]?
+    /// The `/` command last sent from here ("/cost"): what an open dialog is called. Nil when none was sent.
+    private(set) var dialogCommand: String?
     /// Bumped to ask the view to present the dialog sheet.
     private(set) var dialogShown = 0
     /// True while `pressDialogKey` runs; the sheet's keys wait for it.
@@ -255,6 +257,10 @@ final class ChatModel {
         return subagents.agents.contains { $0.phase != .done } ? nil : transcript.pendingToolUse?.id
     }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
+
+    #if DEBUG
+    func previewDialogCommand(_ command: String) { dialogCommand = command }
+    #endif
 
     var contextMeter: ContextMeter? { usage.map(ContextMeter.init) }
 
@@ -946,7 +952,10 @@ final class ChatModel {
                 pending[i].paths = paths
                 pending[i].sent = sent
             }
-            if text.hasPrefix("/") { lastSlashSendAt = .now }
+            if text.hasPrefix("/") {
+                lastSlashSendAt = .now
+                if let c = DialogTitle.command(sent: text), c != dialogCommand { dialogCommand = c }
+            }
             let started = try await deps.send(terminalID, sent)
             error = nil
             // Still in a turn (working, or blocked mid-turn) when it returned: Claude Code queued it.
