@@ -28,7 +28,13 @@ public struct SubagentMeta: Equatable, Sendable {
 public struct SubagentFile: Equatable, Sendable {
     public var id: String
     public var modified: Int64
-    public init(id: String, modified: Int64) { self.id = id; self.modified = modified }
+    /// When the file was made: the subagent's start (Mac clock, seconds). Nil from an older listing.
+    public var created: Int64?
+    /// Its tool calls so far, counted on the Mac; nil when not counted (written over `quietAfter` ago).
+    public var toolUses: Int?
+    public init(id: String, modified: Int64, created: Int64? = nil, toolUses: Int? = nil) {
+        self.id = id; self.modified = modified; self.created = created; self.toolUses = toolUses
+    }
 }
 
 public struct SubagentListing: Equatable, Sendable {
@@ -49,10 +55,15 @@ public enum SubagentPaths {
     public static func transcript(directory: String, id: String) -> String { "\(directory)/agent-\(id).jsonl" }
     public static func meta(directory: String, id: String) -> String { "\(directory)/agent-\(id).meta.json" }
 
-    /// Prints the Mac's time, then `<mtime> agent-<id>.jsonl` per transcript. A missing folder is an empty list.
+    /// Prints the Mac's time, then `<birth> <mtime> <tool calls|-> agent-<id>.jsonl` per transcript. A missing
+    /// folder is an empty list. Tool calls are counted only in files written within `SubagentPhase.quietAfter`
+    /// (the running ones and the just finished): an unescaped `"type":"tool_use"` occurs only as a block's own key,
+    /// since quotes inside JSON strings are escaped.
     public static func listLine(directory: String) -> String {
-        "cd \(ShellQuote.single(directory)) 2>/dev/null || { date +%s; exit 0; }; date +%s; "
-            + "for f in agent-*.jsonl; do [ -f \"$f\" ] && stat -f '%m %N' \"$f\"; done; exit 0"
+        "cd \(ShellQuote.single(directory)) 2>/dev/null || { date +%s; exit 0; }; now=$(date +%s); echo \"$now\"; "
+            + "for f in agent-*.jsonl; do [ -f \"$f\" ] || continue; set -- $(stat -f '%B %m' \"$f\"); n=-; "
+            + "[ $((now - $2)) -le \(SubagentPhase.quietAfter) ] && n=$(grep -o '\"type\":\"tool_use\"' \"$f\" | wc -l | tr -d ' '); "
+            + "echo \"$1 $2 $n $f\"; done; exit 0"
     }
 
     /// Ids are what Claude Code writes (hex, or a teammate's name and hex): letters, digits, `-` and `_` only.
@@ -65,12 +76,19 @@ public enum SubagentPaths {
         guard let first = lines.next(), let now = Int64(first.trimmingCharacters(in: .whitespaces)) else { return nil }
         var files: [SubagentFile] = []
         while let line = lines.next() {
-            let parts = line.split(separator: " ", maxSplits: 1)
+            // `<birth> <mtime> <count|-> <name>`, or the older `<mtime> <name>`.
+            let four = line.split(separator: " ", maxSplits: 3)
+            let parts: [Substring], created: Int64?, toolUses: Int?
+            if four.count == 4, let birth = Int64(four[0]), Int64(four[1]) != nil {
+                parts = [four[1], four[3]]; created = birth; toolUses = Int(four[2])
+            } else {
+                parts = line.split(separator: " ", maxSplits: 1); created = nil; toolUses = nil
+            }
             guard parts.count == 2, let modified = Int64(parts[0]),
                   parts[1].hasPrefix("agent-"), parts[1].hasSuffix(".jsonl") else { continue }
             let id = parts[1].dropFirst("agent-".count).dropLast(".jsonl".count)
             guard isValidID(id) else { continue }
-            files.append(SubagentFile(id: String(id), modified: modified))
+            files.append(SubagentFile(id: String(id), modified: modified, created: created, toolUses: toolUses))
         }
         files.sort { ($0.modified, $0.id) > ($1.modified, $1.id) }
         return SubagentListing(now: now, files: files)
@@ -110,11 +128,15 @@ public struct SubagentState: Equatable, Sendable, Identifiable {
     /// When `transcript` was last actually read: the listing's `now` (Mac clock, seconds) of the refresh
     /// that read it. A cached transcript keeps its old time; nil when never read.
     public var transcriptReadAtSec: Int?
+    /// When its transcript was made: its start (Mac clock, seconds); nil when unknown.
+    public var created: Int64?
+    /// Its tool calls, as last counted on the Mac; nil when never counted.
+    public var toolUses: Int?
 
     public init(id: String, meta: SubagentMeta?, modified: Int64, phase: SubagentPhase, transcript: Transcript?,
-                transcriptReadAtSec: Int? = nil) {
+                transcriptReadAtSec: Int? = nil, created: Int64? = nil, toolUses: Int? = nil) {
         self.id = id; self.meta = meta; self.modified = modified; self.phase = phase; self.transcript = transcript
-        self.transcriptReadAtSec = transcriptReadAtSec
+        self.transcriptReadAtSec = transcriptReadAtSec; self.created = created; self.toolUses = toolUses
     }
 
     /// The newest thing it said or did, one line: assistant text, else the latest tool call's title.

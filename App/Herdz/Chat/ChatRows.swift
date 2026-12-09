@@ -40,7 +40,7 @@ struct ChatItemRow: View {
             HStack { Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: 4) {
                     if images > 0 { PastedImageStrip(uuid: id, count: images) }
-                    if !text.isEmpty { LinkedText(text: text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
+                    if !text.isEmpty { UserMessageText(text: text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16)) }
                 }
             }
             // Who said it. A container, not combined: links in the text stay reachable.

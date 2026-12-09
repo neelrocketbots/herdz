@@ -192,7 +192,7 @@ struct ChatView: View {
         .environment(\.subagents, model.subagents)
         .environment(\.openSubagent, OpenSubagentAction { openSubagentID = $0 })
         .navigationDestination(item: $openSubagentID) { id in
-            if let sub = model.subagentChatModel(for: id) { SubagentChatView(model: sub) }
+            if let sub = model.subagentChatModel(for: id) { SubagentChatView(model: sub, main: model) }
         }
         // A bar, not a plain inset: the scroll edge effect then covers the strip too, so text scrolling
         // under it fades instead of showing through the chips.
@@ -210,7 +210,8 @@ struct ChatView: View {
             // Screenshot hooks: `-herdzPreviewFooter` opens the footer, `-herdzPreviewSubagentChat` the first subagent.
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-herdzPreviewFooter") { showFooter = true }
-            if args.contains("-herdzPreviewSubagentChat") { openSubagentID = "a1" }
+            if args.contains("-herdzPreviewSubagentChat") { openSubagentID = PreviewScreen.argument(after: "-herdzPreviewSubagentID") ?? "a1" }
+            if args.contains("-herdzPreviewActivity") { showActivity = true }
             // `-herdzPreviewDialog`: the preview screen shows /cost's dialog (the chip); `-herdzPreviewDialogSheet` opens it.
             if args.contains("-herdzPreviewDialog") {
                 Task { await model.checkForDialog(); if args.contains("-herdzPreviewDialogSheet") { showDialog = true } }
@@ -254,6 +255,7 @@ struct ChatView: View {
                     DialogChip(open: { showDialog = true }, escape: { Task { await model.pressDialogKey(.esc) } },
                                busy: model.isPressingDialogKey, command: model.dialogCommand)
                 }
+                ActivityRunningLine(subagents: model.subagents, tasks: model.backgroundTasks) { showActivity = true }
                 Composer(model: model, focused: $composerFocused, isOnline: app.connectionState?.isOnline ?? false)
             }
             // Just above the inset, so it shows over the replies whichever part of a tall one was tapped.
@@ -408,7 +410,8 @@ struct PendingBubble: View {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 2) {
                 if !pending.text.isEmpty {
-                    Text(pending.text).padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
+                    Group { if SubagentRelay.parse(pending.text) != nil { UserMessageText(text: pending.text) } else { Text(pending.text) } }
+                        .padding(10).background(.blue.opacity(0.35), in: .rect(cornerRadius: 16))
                         .messageActions(pending.text)
                 }
                 HStack(spacing: 4) {

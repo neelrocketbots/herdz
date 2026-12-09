@@ -312,6 +312,33 @@ final class ChatModel {
         return try await deps.source.read(path: path, offset: start, limit: lines).text
     }
 
+    /// Start, last write and last line of each background command's output file, by task id (`refreshBackgroundInfo`).
+    private(set) var backgroundInfo: [String: BackgroundFileInfo] = [:]
+    /// The Mac's clock minus the phone's, in seconds, from the latest listing or probe: running times tick on the phone.
+    private(set) var macClockOffset: TimeInterval?
+
+    /// The Mac's clock now, as far as the phone can tell (the phone's when no listing has come yet).
+    func macNow(_ date: Date = .now) -> TimeInterval { date.timeIntervalSince1970 + (macClockOffset ?? 0) }
+
+    /// Reads start, last write and last line of the background commands' output files, in one `machine.exec`. Quiet on failure.
+    func refreshBackgroundInfo() async {
+        guard let runner = deps.runner else { return }
+        let tasks = backgroundTasks.filter { $0.outputPath.map(BackgroundProbe.isOutputFile) == true }
+        let paths = tasks.compactMap(\.outputPath)
+        guard !paths.isEmpty,
+              let result = try? await runner.run(BackgroundProbe.line(paths: paths), timeout: 10), result.code == 0,
+              let parsed = BackgroundProbe.parse(result.stdoutText, paths: paths) else { return }
+        macClockOffset = TimeInterval(parsed.now) - Date.now.timeIntervalSince1970
+        var info: [String: BackgroundFileInfo] = [:]
+        for task in tasks { if let path = task.outputPath, let i = parsed.files[path] { info[task.id] = i } }
+        if info != backgroundInfo { backgroundInfo = info }
+    }
+
+    /// A subagent's state, time, tool calls and report, from its listing and the main transcript.
+    func subagentSummary(_ agent: SubagentState) -> SubagentSummary {
+        SubagentSummary.make(agent, items: transcript.items, now: subagents.now)
+    }
+
     /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
     var pendingApproval: ApprovalTarget? { approvalTarget(for: isBlocked ? blockedPrompt : nil) }
 
@@ -398,6 +425,7 @@ final class ChatModel {
         let snapshot = try await tracker.refresh(session: session, linkedIDs: linked, tails: tails)
         guard session == self.session else { throw ActionError.promptChanged }
         if snapshot != subagents { subagents = snapshot }
+        if snapshot.now > 0 { macClockOffset = TimeInterval(snapshot.now) - Date.now.timeIntervalSince1970 }
         // A subagent's call may be the prompt the sheet is waiting for.
         updatePromptRead()
     }
@@ -967,6 +995,17 @@ final class ChatModel {
         await deliver(text: text, files: files, mayQueue: true)
     }
 
+    /// A message for a subagent, relayed by the main agent (`SubagentRelay`): sent like a typed message, with the same
+    /// guards and gate, and queued while Claude works. On failure nothing goes into the main draft; false tells the
+    /// subagent screen to keep its text.
+    func relay(to agentID: String, text: String) async -> Bool {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, !isBlocked, !isGating, !isQueueActionBusy, !isPressingKey, !isRetrying, !isRunningPromptCard else { return false }
+        let message = SubagentRelay.message(description: subagents.agent(id: agentID)?.meta?.description, agentID: agentID, text: typed)
+        guard await passesGate() else { return false }
+        return await deliver(text: message, files: [], mayQueue: true, relayed: true)
+    }
+
     /// A send into an open dialog presses Enter there (it picks an option or changes a setting): the draft stays
     /// and the sheet shows what is open. A failed read sends, unless a dialog is known or likely (a recent `/`
     /// from here): then it is refused. After a queue action left text in the Mac's input, a send waits until
@@ -1006,8 +1045,10 @@ final class ChatModel {
     /// Steps 5-9 of `send`, for text and pictures already taken from the composer. On failure they go back to the
     /// draft: ahead of anything typed since when `merging` (Send now's withdrawn message), else only into an empty one.
     /// A Retry's failure (`restoring`) puts its stale bubble back where it was instead.
+    /// `relayed`: a subagent screen's message, which keeps its own text on failure (the main draft is left alone).
+    @discardableResult
     private func deliver(text: String, files: [ComposerAttachment], mayQueue: Bool, merging: Bool = false,
-                         restoring stale: (entry: Pending, index: Int)? = nil) async {
+                         restoring stale: (entry: Pending, index: Int)? = nil, relayed: Bool = false) async -> Bool {
         let entry = Pending(text: text, sent: text, images: files.count, files: files, baseline: Set(userRecords().map(\.id)),
                             sessionPath: session?.transcriptPath)
         pending.append(entry)
@@ -1017,6 +1058,7 @@ final class ChatModel {
                 pending.insert(stale.entry, at: min(stale.index, pending.count))
                 return
             }
+            if relayed { return }
             if draft.isEmpty { draft = text } else if merging { draft = QueueEdit.merge(queued: text, draft: draft) }
             attachments = Array((files + attachments).prefix(ImageUploadPolicy.maxImages))
         }
@@ -1058,13 +1100,16 @@ final class ChatModel {
                 // Claude didn't start, and a dialog is open: it took the text, so nothing reached Claude. Put it back.
                 putBack()
                 dialogShown += 1
+                return false
             }
+            return true
         } catch {
             // Keep anything typed or attached while the send was in flight.
             putBack()
             if !(error is CancellationError) {
                 self.error = (error as? ActionError)?.message ?? "Couldn't send."
             }
+            return false
         }
     }
 

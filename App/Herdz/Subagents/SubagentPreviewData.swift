@@ -12,7 +12,9 @@ enum SubagentPreviewData {
 {"type":"user","uuid":"u1","sessionId":"s1","message":{"role":"user","content":"Clean the build and check the tests"}}
 {"type":"assistant","uuid":"a1","sessionId":"s1","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"I'll hand the test run to a background agent and clean up with another."},{"type":"tool_use","id":"toolu_bg","name":"Agent","input":{"description":"Run the tests","subagent_type":"general-purpose","model":"sonnet","prompt":"Run the tests."}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":800,"cache_read_input_tokens":268000}}}
 {"type":"user","uuid":"u2","sessionId":"s1","message":{"role":"user","content":[{"tool_use_id":"toolu_bg","type":"tool_result","content":[{"type":"text","text":"Async agent launched successfully.\nagentId: b2 (internal ID)"}]}]}}
-{"type":"user","uuid":"u3","sessionId":"s1","message":{"role":"user","content":"<task-notification>\n<task-id>b2</task-id>\n<tool-use-id>toolu_bg</tool-use-id>\n<status>completed</status>\n<summary>Agent \"Run the tests\" finished</summary>\n<result>All 42 tests pass.</result>\n</task-notification>"}}
+{"type":"user","uuid":"u3","sessionId":"s1","message":{"role":"user","content":"<task-notification>\n<task-id>b2</task-id>\n<tool-use-id>toolu_bg</tool-use-id>\n<status>completed</status>\n<summary>Agent \"Run the tests\" finished</summary>\n<result>All 42 tests pass.\n\nNo flaky ones this run; the slowest suite took 8 s.</result>\n<usage><subagent_tokens>9000</subagent_tokens><tool_uses>5</tool_uses><duration_ms>94000</duration_ms></usage>\n</task-notification>"}}
+{"type":"assistant","uuid":"a1b","sessionId":"s1","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_dev","name":"Bash","input":{"command":"npm run dev","description":"Start the dev server","run_in_background":true}}]}}
+{"type":"user","uuid":"u3b","sessionId":"s1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_dev","content":"Command running in background with ID: bgs1. Output is being written to: /private/tmp/claude/tasks/bgs1.output."}]}}
 {"type":"assistant","uuid":"a2","sessionId":"s1","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_fg","name":"Agent","input":{"description":"Clean the build","subagent_type":"general-purpose","model":"haiku","prompt":"Remove build output."}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":300,"cache_read_input_tokens":270000}}}
 """#
 
@@ -23,7 +25,7 @@ enum SubagentPreviewData {
 
     static let tester = #"""
 {"isSidechain":true,"agentId":"b2","type":"user","uuid":"t-u1","message":{"role":"user","content":"Run the tests."}}
-{"isSidechain":true,"agentId":"b2","type":"assistant","uuid":"t-a1","message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"All 42 tests pass."}]}}
+{"isSidechain":true,"agentId":"b2","type":"assistant","uuid":"t-a1","message":{"model":"claude-sonnet-5-5","content":[{"type":"text","text":"All 42 tests pass.\n\nNo flaky ones this run; the slowest suite took 8 s."}]}}
 """#
 
     static let footer = """
@@ -35,9 +37,20 @@ enum SubagentPreviewData {
       5h ████████░░ 80% · resets 18:00
     """
 
+    /// `-herdzPreviewRelay`: a message for the cleaner, relayed by the main agent, as the transcript records it.
+    static var relayLine: String {
+        let text = SubagentRelay.message(description: "Clean the build", agentID: "a1", text: "Keep the cache folder.")
+        let content = String(decoding: try! JSONEncoder().encode(text), as: UTF8.self)
+        return #"{"type":"user","uuid":"u9","sessionId":"s1","message":{"role":"user","content":"# + content + "}}"
+    }
+
+    static let outputPath = "/private/tmp/claude/tasks/bgs1.output"
+    static let outputLog = (1...30).map { "  vite: hmr update /src/page\($0).tsx" }.joined(separator: "\n") + "\n  ✓ ready in 412 ms"
+
     static var files: [String: String] {
         [
-            mainPath: main + "\n",
+            outputPath: outputLog + "\n",
+            mainPath: main + "\n" + (ProcessInfo.processInfo.arguments.contains("-herdzPreviewRelay") ? relayLine + "\n" : ""),
             SubagentPaths.transcript(directory: dir, id: "a1"): cleaner + "\n",
             SubagentPaths.meta(directory: dir, id: "a1"): #"{"agentType":"general-purpose","description":"Clean the build","toolUseId":"toolu_fg","model":"haiku"}"#,
             SubagentPaths.transcript(directory: dir, id: "b2"): tester + "\n",
@@ -63,7 +76,9 @@ enum SubagentPreviewData {
             let now = Int(Date().timeIntervalSince1970)
             let out = line.hasPrefix("git -C")
                 ? "plan-3c\n\u{1E}{\"number\":123,\"state\":\"OPEN\",\"url\":\"https://github.com/o/r/pull/123\"}"
-                : "\(now)\n\(now - 2) agent-a1.jsonl\n\(now - 300) agent-b2.jsonl\n"
+                : line.hasPrefix("date +%s; for p in")
+                ? "\(now)\n\(now - 130) \(now - 1)   ✓ ready in 412 ms\n"
+                : "\(now)\n\(now - 95) \(now - 2) 3 agent-a1.jsonl\n\(now - 394) \(now - 300) 5 agent-b2.jsonl\n"
             return ExecResult(code: 0, stdout: Data(out.utf8))
         }
     }

@@ -32,6 +32,8 @@ public actor SubagentTracker {
     private var readers: [String: TranscriptReader] = [:]
     private var transcripts: [String: Transcript] = [:]
     private var readAt: [String: Int] = [:]
+    /// The last tool-call count per subagent: the listing counts only recently written files.
+    private var toolCounts: [String: Int] = [:]
     private var last: Task<SubagentSnapshot, Error>?
 
     public init(source: any TranscriptSource, runner: any CommandRunner, deadline: Duration = SubagentTracker.refreshDeadline) {
@@ -70,7 +72,7 @@ public actor SubagentTracker {
     private func perform(session: SessionRef, linkedIDs: Set<String>, tails: Tails) async throws -> SubagentSnapshot {
         let dir = SubagentPaths.directory(transcriptPath: session.transcriptPath)
         if dir != directory {
-            directory = dir; metas = [:]; readers = [:]; transcripts = [:]; readAt = [:]
+            directory = dir; metas = [:]; readers = [:]; transcripts = [:]; readAt = [:]; toolCounts = [:]
         }
         let result = try await runner.run(SubagentPaths.listLine(directory: dir), timeout: Self.listTimeout)
         guard result.code == 0, let listing = SubagentPaths.parseListing(result.stdoutText) else { return .empty }
@@ -85,9 +87,11 @@ public actor SubagentTracker {
         let readMetas = try await Self.bounded(metaIDs) { id in try await Self.readMeta(source: source, directory: dir, id: id) }
         for (id, meta) in readMetas { if let meta { metas[id] = meta } }
 
+        for f in listing.files { if let n = f.toolUses { toolCounts[f.id] = n } }
         var states = listing.files.map { f in
             SubagentState(id: f.id, meta: metas[f.id], modified: f.modified,
-                          phase: SubagentPhase.of(meta: metas[f.id], modified: f.modified, now: listing.now), transcript: nil)
+                          phase: SubagentPhase.of(meta: metas[f.id], modified: f.modified, now: listing.now), transcript: nil,
+                          created: f.created, toolUses: toolCounts[f.id])
         }
         let reading: [String] = switch tails {
         case .none: []
@@ -122,6 +126,7 @@ public actor SubagentTracker {
         transcripts = transcripts.filter { listed.contains($0.key) }
         metas = metas.filter { listed.contains($0.key) }
         readAt = readAt.filter { listed.contains($0.key) }
+        toolCounts = toolCounts.filter { listed.contains($0.key) }
         for i in states.indices {
             states[i].transcript = transcripts[states[i].id]
             states[i].transcriptReadAtSec = readAt[states[i].id]
