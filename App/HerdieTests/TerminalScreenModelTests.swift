@@ -74,7 +74,7 @@ private final class Log: @unchecked Sendable {
 @MainActor @Test func keyBarSendsHcKeyNames() async {
     let log = Log()
     var d = TerminalDeps.noop
-    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); return KeysOutcome() }
     let m = screenModel(d)
     await m.press(.ctrlC)
     await m.press(.down)
@@ -144,7 +144,7 @@ private final class Log: @unchecked Sendable {
     let log = Log()
     var d = TerminalDeps.noop
     d.send = { _, text in log.add("send:\(text)") }
-    d.keys = { _, keys in log.add("keys:\(keys.count)") }
+    d.keys = { _, keys in log.add("keys:\(keys.count)"); return KeysOutcome() }
     let m = screenModel(d)
     m.draft = "ls\n"
     await m.send()
@@ -257,7 +257,7 @@ private final class Log: @unchecked Sendable {
 @MainActor @Test func terminalModifiersCombineWithTheNextKey() async {
     let log = Log()
     var d = TerminalDeps.noop
-    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); return KeysOutcome() }
     let m = screenModel(d)
     await m.tap(.alt)
     await m.tap(.key(.left))
@@ -268,7 +268,7 @@ private final class Log: @unchecked Sendable {
 @MainActor @Test func terminalTypedCharacterWithCtrlIsAKey() async {
     let log = Log()
     var d = TerminalDeps.noop
-    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); return KeysOutcome() }
     let m = screenModel(d)
     await m.tap(.ctrl)
     m.draft = "r"
@@ -294,7 +294,7 @@ private final class Log: @unchecked Sendable {
     let gate = AsyncStream<Void>.makeStream()
     let log = Log()
     var d = TerminalDeps.noop
-    d.keys = { _, keys in log.add(keys.joined(separator: ",")); for await _ in gate.stream { break } }
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); for await _ in gate.stream { break }; return KeysOutcome() }
     let m = screenModel(d)
     let first = Task { await m.press(.esc) }
     while log.all.isEmpty { await Task.yield() }
@@ -323,7 +323,7 @@ private final class Log: @unchecked Sendable {
 @MainActor @Test func interceptedComboIsNotDroppedByAQueuedTap() async {
     let log = Log()
     var d = TerminalDeps.noop
-    d.keys = { _, keys in log.add(keys.joined(separator: ",")) }
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); return KeysOutcome() }
     let m = screenModel(d)
     await m.tap(.ctrl)
     m.draft = "r"
@@ -333,4 +333,76 @@ private final class Log: @unchecked Sendable {
     if let combo { await m.press(combo, claimed: true) }
     #expect(log.all == ["ctrl+r"])
     #expect(m.canPress)
+}
+
+/// t2 as a Claude terminal showing `state` since `ms`.
+@MainActor private func claudeTerminal(_ store: HerdrStore, _ state: String, ms: UInt64, seq: UInt64 = 10) {
+    let json = #"{"address":"t2","state":"live","turn":1,"status_ms":\#(ms),"status":{"state":"\#(state)","app":"claude-code"},"foreground":{"pid":42,"argv":["claude"]}}"#
+    store.applySnapshot(seq: seq, terminals: [try! JSONValue(parsing: json)])
+}
+
+@MainActor private func claudeScreenModel(_ store: HerdrStore, live: LiveStatus, log: Log, outcome: KeysOutcome = KeysOutcome()) -> TerminalScreenModel {
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); return outcome }
+    d.status = { _ in live }
+    return TerminalScreenModel(terminalID: "t2", store: store, deps: d)
+}
+
+@MainActor @Test func terminalRefusesPromptAnsweringKeysWhileClaudeWorks() async {
+    let store = HerdrStore(), log = Log()
+    claudeTerminal(store, "working", ms: 3)
+    let m = claudeScreenModel(store, live: LiveStatus(state: "working", statusMs: 3), log: log)
+    await m.refresh()
+    await m.press(.enter)
+    await m.press(.one)
+    await m.press(.down)
+    #expect(log.all.isEmpty)
+    #expect(m.error == "Claude is working.")
+    await m.press(.esc)
+    await m.press(.ctrlC)
+    #expect(log.all == ["esc", "ctrl+c"])
+}
+
+@MainActor @Test func terminalAnswersAPromptItShows() async {
+    let store = HerdrStore(), log = Log()
+    claudeTerminal(store, "blocked", ms: 9)
+    let m = claudeScreenModel(store, live: LiveStatus(state: "blocked", statusMs: 9), log: log,
+                              outcome: KeysOutcome(state: "blocked", turn: 1))
+    await m.refresh()                                     // read while the store showed this prompt
+    await m.press(.two)
+    #expect(log.all == ["2"])
+    #expect(m.error == nil)                               // pressed into the prompt on purpose: no warning
+}
+
+@MainActor @Test func terminalRefusesAPromptTheScreenDoesNotShowYet() async {
+    let store = HerdrStore(), log = Log()
+    claudeTerminal(store, "idle", ms: 3)
+    let m = claudeScreenModel(store, live: LiveStatus(state: "blocked", statusMs: 9), log: log)
+    await m.refresh()                                     // the screen on display is from before the prompt
+    await m.press(.enter)
+    #expect(log.all.isEmpty)
+    #expect(m.error == "A prompt just opened.")
+}
+
+@MainActor @Test func terminalKeyThatLandedOnAPromptSaysSo() async {
+    let store = HerdrStore(), log = Log()
+    claudeTerminal(store, "idle", ms: 3)
+    let m = claudeScreenModel(store, live: LiveStatus(state: "idle", statusMs: 3), log: log,
+                              outcome: KeysOutcome(state: "blocked", turn: 2))
+    await m.refresh()
+    await m.press(.tab)
+    #expect(log.all == ["tab"])
+    #expect(m.error == "Claude needs your approval.")
+}
+
+@MainActor @Test func terminalStatusFailureRefusesOnlyPromptKeys() async {
+    let log = Log()
+    var d = TerminalDeps.noop
+    d.keys = { _, keys in log.add(keys.joined(separator: ",")); return KeysOutcome() }
+    d.status = { _ in throw ActionError.offline }
+    let m = screenModel(d)
+    await m.press(.enter)
+    await m.press(.esc)
+    #expect(log.all == ["esc"])
+    #expect(m.error != nil)
 }

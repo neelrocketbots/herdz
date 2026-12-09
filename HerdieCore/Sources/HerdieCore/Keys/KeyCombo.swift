@@ -40,6 +40,13 @@ public struct KeyCombo: Hashable, Sendable {
         let hasCtrl = ctrl || parts.dropLast().contains("ctrl")
         return key == "enter" || (key.count == 1 && key.first?.isNumber == true) || (hasCtrl && (key == "m" || key == "j"))
     }
+
+    /// Could answer a prompt that opens before hc presses it: anything that selects, or an arrow (moves the
+    /// highlighted option). esc, ^C, tab and ⇧tab are not: they interrupt or switch modes, so they go while working.
+    public var answersPrompt: Bool {
+        selects || Self.arrows.contains(base.split(separator: "+").last.map(String.init) ?? "")
+    }
+    static let arrows: Set<String> = ["up", "down", "left", "right"]
 }
 
 /// ctrl and alt from the key row. Armed, they apply to the next key or typed character, then let go.

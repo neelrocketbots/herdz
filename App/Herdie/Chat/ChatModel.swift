@@ -5,7 +5,8 @@ import HerdieCore
 /// What the composer needs beyond the chat: keys and uploads to the terminal, and the slash catalog.
 /// The screen read is `ChatDeps.screen`.
 struct ComposerDeps: Sendable {
-    var keys: @Sendable (String, [String]) async throws -> Void
+    /// Presses hc key names; returns what hc saw (blocked: they went to a prompt).
+    var keys: @Sendable (String, [String]) async throws -> KeysOutcome
     var put: @Sendable (String, String, Data) async throws -> String = { _, _, _ in throw ActionError.unavailable }
     var catalog: SlashCatalog?
     /// Waits between screen reads; tests pass `{ _ in }`.
@@ -546,7 +547,7 @@ final class ChatModel {
                 error = now == nil ? "Couldn't check the Mac." : "Claude's status changed."
                 return
             }
-            do { try await composer.keys(terminalID, [key.hcName]) } catch {
+            do { _ = try await composer.keys(terminalID, [key.hcName]) } catch {
                 if !(error is CancellationError) { self.error = (error as? ActionError)?.message ?? "Couldn't press \(key.spokenName)." }
                 return
             }
@@ -1005,7 +1006,9 @@ final class ChatModel {
 
     /// One key from the key row, bound to the status the phone shows, like the queue keys:
     /// never while blocked (by the store or a fresh `terminal.get`), and only while `terminal.get` still says
-    /// what the store says (state and `status_ms`; unknown refuses). A plain Enter or digit picks an option in a
+    /// what the store says (state and `status_ms`; unknown refuses). Enter, digits and arrows only while idle or
+    /// done (`LiveStatus.allows`): hc presses after ~3 s of quiet, and a prompt that opens meanwhile would take
+    /// them (Enter approves). esc, ^C, tab and ⇧tab go while working. A plain Enter or digit picks an option in a
     /// picker, so with a dialog open (known, or seen by a fresh read) the dialog sheet opens instead; a failed or
     /// impossible read refuses. After a press the Mac's input may hold text (Up recalls history, Tab takes the
     /// suggestion): the next send reads it first.
@@ -1019,17 +1022,19 @@ final class ChatModel {
         guard !isBlocked else { return }
         let shown = LiveStatus(stored: terminal)
         guard shown.isKnown else { error = "Couldn't check the Mac."; return }
+        if combo.answersPrompt, !shown.isSettled { error = "Claude is working."; return }
         if combo.selects {
             if dialog != nil { dialogShown += 1; return }
             guard let read = await readDialogScreen() else { error = "Couldn't check the Mac."; return }
             if read.open { dialogShown += 1; return }
         }
         do {
-            guard try await mayPress(since: shown, c) else { error = "Claude's status changed."; return }
+            guard try await mayPress(since: shown, c, combo: combo) else { error = "Claude's status changed."; return }
             // Before the call: it may land and still throw, and a later send must read the Mac's input first.
             macInputSuspect = true
             ghostSinceFlag = nil
-            try await c.keys(terminalID, [combo.hcName])
+            // hc pressed into a prompt that opened after the check: say so, the approval bar follows.
+            if try await c.keys(terminalID, [combo.hcName]).isBlocked { error = "Claude needs your approval." }
         } catch is CancellationError {
         } catch {
             self.error = (error as? ActionError)?.message ?? "Couldn't press that key."
@@ -1113,12 +1118,14 @@ final class ChatModel {
 
     /// The one status check before any key: not blocked by the store (before and after the call) or a fresh
     /// `terminal.get`, and that call still says `shown` (state and `status_ms`, both known).
-    private func mayPress(since shown: LiveStatus, _ c: ComposerDeps) async throws -> Bool {
+    /// With `combo`, also `LiveStatus.allows`: a key that could answer a prompt only while idle or done.
+    private func mayPress(since shown: LiveStatus, _ c: ComposerDeps, combo: KeyCombo? = nil) async throws -> Bool {
         syncAgent()
         guard !isBlocked else { return false }
         let now = try await c.status(terminalID)
         syncAgent()
-        return !isBlocked && now.canPress(since: shown)
+        guard !isBlocked else { return false }
+        return combo.map { now.allows($0, since: shown) } ?? now.canPress(since: shown)
     }
 
     /// A queue action failed after Up: what it pulled may be in the Mac's input, or still queued. The bubbles stay
@@ -1165,7 +1172,7 @@ final class ChatModel {
         if QueueEdit.queuedOnMacToo(screen: before.screen, phoneQueued: entries.count) { error = "Queued on the Mac too."; return .handled }
         guard try await mayPress(after: before, c) else { error = "Claude's status changed."; return .handled }
         upSent = true                                           // before the call: it may land and still throw
-        try await c.keys(terminalID, ["up"])
+        _ = try await c.keys(terminalID, ["up"])
         // hc presses after ~3 s of quiet: read until the input fills.
         var after: QueueRead?
         for _ in 0..<QueueEdit.maxReads {
@@ -1305,7 +1312,7 @@ final class ChatModel {
             if input.isEmpty { return true }
             if round == 0, input != shown { return false }        // changed under us: not ours to clear
             guard try await mayPress(after: r, c) else { return false }
-            try await c.keys(terminalID, QueueEdit.clearKeys(for: input))
+            _ = try await c.keys(terminalID, QueueEdit.clearKeys(for: input))
             var next: QueueRead?
             for _ in 0..<QueueEdit.maxReads {
                 try await c.pause(QueueEdit.readInterval)

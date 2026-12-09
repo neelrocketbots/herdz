@@ -305,6 +305,7 @@ final class AppModel {
             screen: { t, history in try await terminal().screen(t, history: history) },
             send: { t, text in try await terminal().send(t, text: text) },
             keys: { t, keys in try await terminal().keys(t, names: keys) },
+            status: { t in try await terminal().status(t) },
             interrupt: { t in try await terminal().interrupt(t) },
             close: { t in try await terminal().close(t) },
             restart: { t in
