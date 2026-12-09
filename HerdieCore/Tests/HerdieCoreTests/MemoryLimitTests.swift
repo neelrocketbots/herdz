@@ -33,6 +33,24 @@ import Testing
     #expect(r.keys == ["d"])
 }
 
+/// Pinned keys (a chat on screen, or one holding a draft) are never pushed out; the rest go as usual.
+@Test func recentKeysNeverEvictPinnedKeys() {
+    var r = RecentKeys<String>(capacity: 2)
+    r.touch("a"); r.touch("b")
+    #expect(r.touch("c", pinned: { $0 == "a" }) == ["b"])  // a is older but pinned: b goes
+    #expect(r.keys == ["c", "a"])
+    #expect(r.touch("d", pinned: { _ in true }).isEmpty)    // all pinned: over capacity rather than lose one
+    #expect(r.keys == ["d", "c", "a"])
+    #expect(r.keep(1, pinned: { $0 == "a" }) == ["d", "c"]) // oldest unpinned first, until one is left
+    #expect(r.keys == ["a"])
+    r.touch("e"); r.touch("f", pinned: { $0 == "a" })
+    #expect(r.keys == ["f", "a"])
+    #expect(r.touch("g") == ["a"])                          // unpinned: the oldest goes again
+    #expect(r.keys == ["g", "f"])
+    #expect(r.touch("h", pinned: { $0 != "h" }).isEmpty)   // the key just used is never the one pushed out
+    #expect(r.keys == ["h", "g", "f"])
+}
+
 private func assistant(_ n: Int) -> String {
     #"{"type":"assistant","uuid":"a\#(n)","message":{"content":[{"type":"text","text":"m\#(n)"}]}}"#
 }

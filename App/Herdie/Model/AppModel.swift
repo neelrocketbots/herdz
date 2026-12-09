@@ -210,7 +210,7 @@ final class AppModel {
             if chatModelsMacID != nil { let cache = transcriptCache; Task { await cache.clear() } }
             chatModelsMacID = configs.currentID
         }
-        for evicted in recentChats.touch(terminalID) { chatModels[evicted] = nil }
+        for evicted in recentChats.touch(terminalID, pinned: mustKeepChat) { chatModels[evicted] = nil }
         if let m = chatModels[terminalID] {
             // Its `agent` stopped following the store when the chat closed: catch up before the view reads it,
             // so a block that began meanwhile isn't taken as new (haptic, sheet) on reopen.
@@ -226,10 +226,13 @@ final class AppModel {
         TerminalScreenModel(terminalID: terminalID, store: store, deps: terminalDeps)
     }
 
-    /// Memory warning: keep only the chat in use. The others reopen from the transcript cache.
+    /// Memory warning: keep only the most recent chat, and any whose state would be lost (`ChatModel.mustKeep`:
+    /// on screen, a draft, attachments, pending sends). The others reopen from the transcript cache.
     func trimChatModels() {
-        for evicted in recentChats.keep(1) { chatModels[evicted] = nil }
+        for evicted in recentChats.keep(1, pinned: mustKeepChat) { chatModels[evicted] = nil }
     }
+
+    private func mustKeepChat(_ terminalID: String) -> Bool { chatModels[terminalID]?.mustKeep ?? false }
 
     /// One per Mac (its folders' commands), bound to that Mac like the deps.
     @ObservationIgnored private var slashCatalogStore: (mac: UUID?, catalog: SlashCatalog)?

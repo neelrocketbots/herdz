@@ -1439,6 +1439,16 @@ final class ChatModel {
         try? await deps.markSeen(t)
     }
 
+    /// A view's `run` is active.
+    var isOnScreen: Bool { activeRuns > 0 }
+
+    /// Dropping this model would lose something: it is on screen, or holds a draft, attachments, sends not yet
+    /// seen in the transcript, or work in flight. The transcript cache restores only the conversation.
+    var mustKeep: Bool {
+        isOnScreen || !draft.isEmpty || !attachments.isEmpty || !pending.isEmpty || isSending || isPressingKey
+            || isPressingDialogKey || isQueueActionBusy || isRetrying || isRunningPromptCard
+    }
+
     /// While on screen: refresh when the terminal's turn, status or process changes; poll every 1.5 s while working.
     func run(onFirstRefresh: () -> Void = {}) async {
         activeRuns += 1
