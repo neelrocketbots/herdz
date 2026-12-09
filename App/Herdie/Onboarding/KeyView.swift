@@ -15,6 +15,7 @@ struct KeyView: View {
     @State private var errorDetails: String?
     @State private var copies = 0
     @State private var copied = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Form {
@@ -24,24 +25,18 @@ struct KeyView: View {
                     .textSelection(.enabled)
                     .lineLimit(6)
                 // Borderless: in a form row, plain buttons all fire on any tap in the row (Copy opened AirDrop too).
-                HStack {
-                    Button {
-                        UIPasteboard.general.string = KeyInstaller.command(for: publicKey)
-                        copies += 1
-                        copied = true
-                    } label: {
-                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .frame(minHeight: 44).contentShape(Rectangle())
+                // At accessibility sizes each gets its own row, so the words don't break.
+                if typeSize.isAccessibilitySize {
+                    copyButton
+                    shareButton
+                } else {
+                    HStack {
+                        copyButton
+                        Spacer()
+                        shareButton
                     }
-                    .haptic(.success, trigger: copies)
-                    .task(id: copies) { if (try? await Task.sleep(for: .seconds(2))) != nil { copied = false } }
-                    Spacer()
-                    ShareLink(item: KeyInstaller.command(for: publicKey)) {
-                        Label("AirDrop", systemImage: "square.and.arrow.up").frame(minHeight: 44).contentShape(Rectangle())
-                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
-                .disabled(publicKey.isEmpty)
                 Button("I ran it", action: next).bold()
             } header: {
                 Text("Run this in Terminal on your Mac")
@@ -84,6 +79,27 @@ struct KeyView: View {
         .task {
             do { publicKey = try model.ensureKey().openSSHPublicKey } catch { self.error = "Couldn't create a key on this iPhone." }
         }
+    }
+
+    private var copyButton: some View {
+        Button {
+            UIPasteboard.general.string = KeyInstaller.command(for: publicKey)
+            copies += 1
+            copied = true
+        } label: {
+            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .haptic(.success, trigger: copies)
+        .task(id: copies) { if (try? await Task.sleep(for: .seconds(2))) != nil { copied = false } }
+        .disabled(publicKey.isEmpty)
+    }
+
+    private var shareButton: some View {
+        ShareLink(item: KeyInstaller.command(for: publicKey)) {
+            Label("AirDrop", systemImage: "square.and.arrow.up").frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .disabled(publicKey.isEmpty)
     }
 
     private func install() async {
