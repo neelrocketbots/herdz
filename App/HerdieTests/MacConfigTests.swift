@@ -237,7 +237,7 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     app.store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: #"{"address":"t1","state":"live","turn":1,"foreground":{"pid":1,"argv":["claude"]}}"#)])
     app.store.setLayout(try HerdrLayout(doc: JSONValue(parsing: #"{"spaces":[{"id":"s","name":"web","panes":[]}]}"#)))
     #expect(!app.store.layout.spaces.isEmpty)
-    app.banners.previewShow(.blocked("t1"), heading: "web", title: "x")
+    app.banners.previewShow(.blocked("t1"), name: "web", detail: "x")
     let before = app.chatModel(for: "t1")
     await app.switchMac(to: b.id)
     #expect(configs.currentID == b.id)
@@ -315,18 +315,123 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
 
 @MainActor @Test func halfAddedMacsArePrunedAtLaunch() throws {
     let (defaults, configs, a, b) = try twoMacs()
-    configs.add(MacConfig(id: UUID(), name: "c", target: SSHTarget(host: "c", username: "u"), pinnedHostKey: nil), makeCurrent: false)
+    configs.add(MacConfig(id: UUID(), name: "c", target: SSHTarget(host: "c", username: "u"), pinnedHostKey: "ssh-ed25519 CCCC", verified: false),
+                makeCurrent: false)
     _ = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
     #expect(MacConfigStore(defaults: defaults).macs.map(\.id) == [a.id, b.id])
 }
 
-@MainActor @Test func onboardingMacIsNotPrunedAtLaunch() throws {
+// MARK: a Mac is kept only once Checking passes
+
+/// Onboarding: the attempt's host key gets pinned in the handshake, then the Mac refuses the key. Relaunching
+/// starts setup over with nothing saved, not with a pinned Mac that never worked.
+@MainActor @Test func aFailedOnboardingAttemptIsGoneAtLaunch() throws {
     let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    let m = app.macConfig(for: SSHTarget(host: "m", username: "wrong"))
+    app.pinHostKeyIfNeeded(macID: m.id, seen: "ssh-ed25519 AAAA")
+    #expect(app.configs.current?.verified == false)
+    let relaunched = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    #expect(relaunched.configs.macs.isEmpty)
+    #expect(!relaunched.isOnboarded)
+}
+
+/// Back, fix the user, Continue: the first attempt doesn't stay as a second Mac with the same name.
+@MainActor @Test func anotherAddressInOnboardingReplacesTheFailedOne() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    let wrong = app.macConfig(for: SSHTarget(host: "m", username: "wrong"))
+    app.pinHostKeyIfNeeded(macID: wrong.id, seen: "ssh-ed25519 AAAA")
+    let right = app.macConfig(for: SSHTarget(host: "m", username: "u"))
+    #expect(app.configs.macs.map(\.id) == [right.id])
+    #expect(app.configs.currentID == right.id)
+    #expect(app.macConfig(for: right.target).id == right.id)    // Try again reuses it
+}
+
+@MainActor @Test func onlyAPassedCheckFinishesOnboarding() async throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let app = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let m = app.macConfig(for: SSHTarget(host: "m", username: "u"))
+    app.pinHostKeyIfNeeded(macID: m.id, seen: "ssh-ed25519 AAAA")
+    app.finishOnboarding()
+    #expect(!app.isOnboarded)                            // pinned isn't enough
+    app.markVerified(m.id)
+    #expect(app.isOnboarded)
+    let relaunched = AppModel(configs: MacConfigStore(defaults: defaults), defaults: defaults)
+    #expect(relaunched.configs.macs.map(\.id) == [m.id])
+    #expect(relaunched.isOnboarded)
+    await app.stopConnection()
+}
+
+/// Add Mac: trying a second address drops the first attempt; an unverified Mac can't be switched to, even pinned.
+@MainActor @Test func addMacKeepsOneAttemptAndNeverSwitchesToAnUnverifiedOne() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let c = app.draftMac(for: SSHTarget(host: "c", port: 2299, username: "u")).mac
+    app.pinHostKeyIfNeeded(macID: c.id, seen: "ssh-ed25519 CCCC")
+    let d = app.draftMac(for: SSHTarget(host: "c", username: "u")).mac
+    #expect(configs.macs.map(\.id) == [a.id, b.id, d.id])
+    app.pinHostKeyIfNeeded(macID: d.id, seen: "ssh-ed25519 CCCC")
+    await app.switchMac(to: d.id)
+    #expect(configs.currentID == a.id)
+    app.markVerified(d.id)
+    await app.switchMac(to: d.id)
+    #expect(configs.currentID == d.id)
+    await app.stopConnection()
+}
+
+@MainActor @Test func macsSavedBeforeTheFlagAreVerifiedWhenPinned() throws {
+    let defaults = try #require(UserDefaults(suiteName: "herdie-tests-\(UUID())"))
+    let json = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"a","target":{"host":"a","port":22,"username":"u"},"pinnedHostKey":"ssh-ed25519 AAAA"},"#
+        + #"{"id":"7F9619FF-8B86-D011-B42D-00C04FC964FF","name":"b","target":{"host":"b","port":22,"username":"u"}}]"#
+    defaults.set(Data(json.utf8), forKey: MacConfigStore.defaultsKey)
     let configs = MacConfigStore(defaults: defaults)
-    let m = MacConfig(id: UUID(), name: "m", target: SSHTarget(host: "m", username: "u"), pinnedHostKey: nil)
-    configs.add(m)
+    #expect(configs.macs.map(\.verified) == [true, false])
+    _ = AppModel(configs: configs, defaults: defaults)
+    #expect(configs.macs.map(\.name) == ["a"])
+}
+
+// MARK: Edit
+
+@MainActor @Test func editingAnotherMacChangesItOnlyOnceChecked() async throws {
+    let (defaults, configs, a, b) = try twoMacs()
     let app = AppModel(configs: configs, defaults: defaults)
-    #expect(app.configs.macs.map(\.id) == [m.id])
+    let draft = app.draftMac(for: SSHTarget(host: "b2", username: "u"), pinning: nil).mac
+    await app.applyEdit(of: b.id, from: draft.id)        // not checked yet: nothing changes
+    #expect(configs.macs.first { $0.id == b.id }?.target.host == "b")
+    app.pinHostKeyIfNeeded(macID: draft.id, seen: "ssh-ed25519 NEW")
+    app.markVerified(draft.id)
+    await app.applyEdit(of: b.id, from: draft.id)
+    let edited = try #require(configs.macs.first { $0.id == b.id })
+    #expect(edited.target == SSHTarget(host: "b2", username: "u"))
+    #expect(edited.name == "b2")                         // named after its address, so it follows
+    #expect(edited.pinnedHostKey == "ssh-ed25519 NEW")
+    #expect(configs.macs.map(\.id) == [a.id, b.id])     // the draft went
+    #expect(configs.currentID == a.id)
+    #expect(app.otherMac(at: a.target, than: b.id)?.id == a.id)
+    #expect(app.otherMac(at: edited.target, than: b.id) == nil)
+}
+
+@MainActor @Test func editingTheCurrentMacStartsOverOnTheNewAddress() async throws {
+    let (defaults, configs, a, _) = try twoMacs()
+    let app = AppModel(configs: configs, defaults: defaults,
+                       keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
+                       connect: { _, _, _, _ in throw ConnectionError.other("offline") })
+    let g0 = app.macGeneration
+    let draft = app.draftMac(for: SSHTarget(host: "a", port: 2222, username: "u"), pinning: a.pinnedHostKey).mac
+    #expect(draft.pinnedHostKey == a.pinnedHostKey)       // same host: same key expected
+    app.markVerified(draft.id)
+    await app.applyEdit(of: a.id, from: draft.id)
+    #expect(configs.current?.target.port == 2222)
+    #expect(configs.current?.id == a.id)
+    #expect(app.macGeneration == g0 + 1)
+    #expect(app.connection != nil)
+    #expect(app.isOnboarded)
+    await app.stopConnection()
 }
 
 @MainActor @Test func forgetCurrentPromotesAPinnedMacNotAnUnpinnedOne() async throws {
@@ -431,14 +536,14 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
                        keyProvider: { SSHKey.p256(P256.Signing.PrivateKey()) },
                        connect: { _, _, _, _ in throw ConnectionError.other("offline") })
     let g0 = app.macGeneration
-    app.banners.visibleChatID = "t7"
+    app.banners.appeared("t7")
     await app.switchMac(to: b.id)
     #expect(app.macGeneration == g0 + 1)
-    #expect(app.banners.visibleChatID == nil)
-    app.banners.visibleChatID = "t7"
+    #expect(app.banners.onScreenIDs.isEmpty)
+    app.banners.appeared("t7")
     await app.forgetCurrentMac()
     #expect(app.macGeneration == g0 + 2)
-    #expect(app.banners.visibleChatID == nil)
+    #expect(app.banners.onScreenIDs.isEmpty)
     await app.stopConnection()
 }
 
@@ -466,4 +571,19 @@ private final class MemoryStorage: CacheStorage, @unchecked Sendable {
     _ = await catalog.load(configDir: "/c", cwd: "/r")
     #expect(macC.log.all.filter { $0 == "machine.exec" }.count > execs)
     await app.stopConnection()
+}
+
+@MainActor @Test func machineRowDetailSaysStateVersionAndPlace() {
+    let a = MacConfig(id: UUID(), name: "my-macbook-pro", target: SSHTarget(host: "my-macbook-pro", username: "neel"), pinnedHostKey: nil)
+    let b = MacConfig(id: UUID(), name: "studio", target: SSHTarget(host: "studio.local", username: "neel"), pinnedHostKey: nil)
+    #expect(MachineRow.detail(mac: a, status: .connected, others: [a, b], hcVersion: "0.1.23") == "Connected · hc 0.1.23")
+    #expect(MachineRow.detail(mac: a, status: .connecting, others: [a, b], hcVersion: "0.1.23") == "Connecting")
+    #expect(MachineRow.detail(mac: b, status: .other, others: [a, b], hcVersion: nil) == "studio.local")
+}
+
+@MainActor @Test func machineRowDetailShowsTheUserWhenTwoMacsShareAHost() {
+    let a = MacConfig(id: UUID(), name: "work", target: SSHTarget(host: "127.0.0.1", username: "neel"), pinnedHostKey: nil)
+    let b = MacConfig(id: UUID(), name: "test", target: SSHTarget(host: "127.0.0.1", username: "ci"), pinnedHostKey: nil)
+    #expect(MachineRow.detail(mac: b, status: .other, others: [a, b], hcVersion: nil) == "ci@127.0.0.1")
+    #expect(MachineRow.detail(mac: a, status: .failed, others: [a, b], hcVersion: nil) == "Can't connect · neel@127.0.0.1")
 }

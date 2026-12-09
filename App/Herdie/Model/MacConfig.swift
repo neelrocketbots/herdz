@@ -7,6 +7,30 @@ struct MacConfig: Codable, Identifiable, Equatable {
     var name: String
     var target: SSHTarget
     var pinnedHostKey: String?
+    /// Checking passed for this address. A Mac being set up (onboarding, Add Mac, Edit) is saved unverified: the host
+    /// key is pinned mid-handshake, before the Mac accepts the key, so a pin alone doesn't mean it works.
+    /// Unverified Macs never become usable and go at the next launch.
+    var verified = true
+
+    init(id: UUID, name: String, target: SSHTarget, pinnedHostKey: String?, verified: Bool = true) {
+        self.id = id
+        self.name = name
+        self.target = target
+        self.pinnedHostKey = pinnedHostKey
+        self.verified = verified
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, target, pinnedHostKey, verified }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        target = try c.decode(SSHTarget.self, forKey: .target)
+        pinnedHostKey = try c.decodeIfPresent(String.self, forKey: .pinnedHostKey)
+        // Saved before this flag: a pinned Mac was in use, as before.
+        verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? (pinnedHostKey != nil)
+    }
 }
 
 @MainActor
@@ -55,10 +79,17 @@ final class MacConfigStore {
         persist()
     }
 
-    /// Removes a Mac. Another saved Mac, if any, becomes current: a trusted one first (a half-added one has no host key).
+    /// Removes a Mac. Another saved Mac, if any, becomes current: a verified one first.
     func remove(id: UUID) {
         macs.removeAll { $0.id == id }
-        if currentID == id { currentID = (macs.first { $0.pinnedHostKey != nil } ?? macs.first)?.id }
+        if currentID == id { currentID = (macs.first(where: \.verified) ?? macs.first)?.id }
+        persist()
+    }
+
+    /// Checking passed for this Mac.
+    func markVerified(id: UUID) {
+        guard let i = macs.firstIndex(where: { $0.id == id }), !macs[i].verified else { return }
+        macs[i].verified = true
         persist()
     }
 

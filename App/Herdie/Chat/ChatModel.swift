@@ -169,6 +169,8 @@ final class ChatModel {
     }
     /// The dialog open in the terminal (`/model`, `/config`, …), as its screen lines; nil when none is known.
     private(set) var dialog: [String]?
+    /// The `/` command last sent from here ("/cost"): what an open dialog is called. Nil when none was sent.
+    private(set) var dialogCommand: String?
     /// Bumped to ask the view to present the dialog sheet.
     private(set) var dialogShown = 0
     /// True while `pressDialogKey` runs; the sheet's keys wait for it.
@@ -249,7 +251,15 @@ final class ChatModel {
     private func updateSpaceID() {
         let id = terminal.flatMap { store.layout.location(of: $0)?.spaceID }
         if id != spaceID { spaceID = id }
+        let place = AgentNaming.places(terminals: store.terminals, layout: store.layout)[terminalID]?.text
+        if place != self.place { self.place = place }
     }
+    /// "acme-web · 1" (`AgentNaming`), kept with `spaceID`.
+    private(set) var place: String?
+    /// The chat's name, as on every screen: the session title, else the place.
+    var name: String { agent.sessionTitle.isEmpty ? (place ?? title) : agent.sessionTitle }
+    /// Under the name: the place, when the name is the session title.
+    var subtitle: String? { agent.sessionTitle.isEmpty ? nil : place }
     /// The tool call the blocked agent is asking about, if it is in the transcript.
     /// Only a call the approval target names as the main agent's. With no target, the main agent's single open
     /// call counts only when no unfinished subagent could be the one asking.
@@ -259,6 +269,10 @@ final class ChatModel {
         return subagents.agents.contains { $0.phase != .done } ? nil : transcript.pendingToolUse?.id
     }
     var title: String { agent.title.isEmpty ? "Chat" : agent.title }
+
+    #if DEBUG
+    func previewDialogCommand(_ command: String) { dialogCommand = command }
+    #endif
 
     var contextMeter: ContextMeter? { usage.map { ContextMeter($0, windows: contextWindows) } }
     /// Claude Code's per-model windows for the session's account (its statusline's `ctx %` uses them).
@@ -611,6 +625,16 @@ final class ChatModel {
                 return
             }
         }
+    }
+
+    /// The Inbox's Review asked for the approve sheet; the chat opens it once, whatever Settings › Open Approve says.
+    @ObservationIgnored private var reviewRequested = false
+    func requestReview() { reviewRequested = true }
+    /// True once after `requestReview()`, while blocked.
+    func takeReviewRequest() -> Bool {
+        guard reviewRequested, isBlocked else { return false }
+        reviewRequested = false
+        return true
     }
 
     /// The prompt (`blockedPrompt`) the approve sheet last opened for by itself.
@@ -992,7 +1016,10 @@ final class ChatModel {
                 pending[i].paths = paths
                 pending[i].sent = sent
             }
-            if text.hasPrefix("/") { lastSlashSendAt = .now }
+            if text.hasPrefix("/") {
+                lastSlashSendAt = .now
+                if let c = DialogTitle.command(sent: text), c != dialogCommand { dialogCommand = c }
+            }
             let started = try await deps.send(terminalID, sent)
             error = nil
             // Still in a turn (working, or blocked mid-turn) when it returned: Claude Code queued it.

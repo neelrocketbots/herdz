@@ -14,17 +14,17 @@ import Testing
     b.observe(["t1": AlertWatch(state: "working", turn: 1)], names: { _ in nil })
     b.observe(["t1": AlertWatch(state: "blocked", turn: 1)], names: { _ in ("web / 2", "Fix the bug") })
     #expect(b.current?.alert == .blocked("t1"))
-    #expect(b.current?.heading == "web / 2")
-    #expect(b.current?.title == "Fix the bug")
+    #expect(b.current?.name == "web / 2")
+    #expect(b.current?.detail == "Fix the bug")
 }
 
 @MainActor @Test func openChatNeverBannersAndResetStartsOver() {
     let b = AgentBanners()
-    b.visibleChatID = "t1"
+    b.appeared("t1")
     b.observe(["t1": AlertWatch(state: "working", turn: 1)], names: { _ in nil })
     b.observe(["t1": AlertWatch(state: "blocked", turn: 1)], names: { _ in ("web", "") })
     #expect(b.current == nil)
-    b.visibleChatID = nil
+    b.disappeared("t1")
     b.reset()
     b.observe(["t1": AlertWatch(state: "working", turn: 2)], names: { _ in nil })
     #expect(b.current == nil)                            // a baseline again
@@ -56,5 +56,21 @@ import Testing
     b.observe(["t1": AlertWatch(state: "working", turn: 1), "t2": AlertWatch(state: "working", turn: 1)], names: { _ in nil })
     b.observe(["t1": AlertWatch(state: "blocked", turn: 1), "t2": AlertWatch(state: "working", turn: 1)], names: { _ in ("web", "") })
     b.observe(["t1": AlertWatch(state: "blocked", turn: 1), "t2": AlertWatch(state: "done", turn: 1)], names: { _ in ("web", "") })
+    #expect(b.current?.alert == .blocked("t1"))
+}
+
+@MainActor @Test func aChatsTerminalScreenAlsoKeepsItsBannersAway() {
+    let b = AgentBanners()
+    // Chat open, then its Terminal pushed: the terminal appears before the chat disappears.
+    b.appeared("t1")
+    b.appeared("t1")
+    b.disappeared("t1")
+    b.observe(["t1": AlertWatch(state: "working", turn: 1)], names: { _ in nil })
+    b.observe(["t1": AlertWatch(state: "blocked", turn: 1)], names: { _ in ("web", "") })
+    #expect(b.current == nil)
+    b.disappeared("t1")
+    #expect(b.onScreenIDs.isEmpty)
+    b.observe(["t1": AlertWatch(state: "working", turn: 1)], names: { _ in nil })
+    b.observe(["t1": AlertWatch(state: "blocked", turn: 1)], names: { _ in ("web", "") })
     #expect(b.current?.alert == .blocked("t1"))
 }

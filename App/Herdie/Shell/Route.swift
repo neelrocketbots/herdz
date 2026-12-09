@@ -15,12 +15,11 @@ enum Route: Hashable {
 
 enum RootTab: Hashable { case inbox, spaces }
 
-/// A screen a banner or a menu asked for. `replace`: Inbox, on a fresh stack (a banner). Otherwise pushed on the
-/// tab in use (a menu). A fresh id each time, so asking twice is two requests.
+/// A screen a banner or a menu asked for, pushed on the tab in use. A fresh id each time, so asking twice is
+/// two requests.
 struct NavigationRequest: Equatable {
     let id = UUID()
     let route: Route
-    let replace: Bool
 }
 
 enum RootNavigation {
@@ -32,11 +31,6 @@ enum RootNavigation {
 
     static func apply(_ request: NavigationRequest, to state: State) -> State {
         var s = state
-        if request.replace {
-            s.tab = .inbox
-            s.inbox = [request.route]
-            return s
-        }
         switch s.tab {
         case .inbox: if s.inbox.last != request.route { s.inbox.append(request.route) }
         case .spaces: if s.spaces.last != request.route { s.spaces.append(request.route) }

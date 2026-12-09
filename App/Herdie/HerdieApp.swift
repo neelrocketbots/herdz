@@ -14,7 +14,7 @@ struct HerdieApp: App {
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewWelcome") {
                     OnboardingFlow()
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewFindMac") {
-                    NavigationStack { FindMacView(draft: .constant(MacDraft(host: "my-mac", username: "me"))) {} }
+                    NavigationStack { AddMacForm(draft: .constant(MacDraft(host: "my-mac", username: "me"))) {} }
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewChecking") {
                     NavigationStack { CheckingView(draft: MacDraft(host: "my-mac.ts.net", username: "me")) }
                 } else if ProcessInfo.processInfo.arguments.contains("-herdiePreviewChat") {

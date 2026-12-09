@@ -21,12 +21,15 @@ struct ChatMarkdown: View, Equatable {
     var codeTheme: TerminalTheme = .herdie
     /// Assistant text: a tap on an inline code span copies it.
     var copyCode = false
+    /// File names in code spans open the file preview. Off where no preview can be pushed (the prompt sheet): there
+    /// they stay code, not links that look like web links and do nothing.
+    var fileLinks = true
 
     /// Compared on text and repo, so `.equatable()` at the call site skips re-parsing when only other state changes.
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo && a.selectable == b.selectable && a.codeTheme == b.codeTheme && a.copyCode == b.copyCode }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.repo == b.repo && a.selectable == b.selectable && a.codeTheme == b.codeTheme && a.copyCode == b.copyCode && a.fileLinks == b.fileLinks }
 
     @ViewBuilder var body: some View {
-        let linked = BreakableLinks.rewrite(GitHubShorthand.rewrite(MarkdownLinks.rewrite(text), repo: repo))
+        let linked = BreakableLinks.rewrite(GitHubShorthand.rewrite(fileLinks ? MarkdownLinks.rewrite(text) : text, repo: repo))
         let md = Markdown(copyCode ? InlineCodeCopy.rewrite(linked) : linked)
             .markdownTheme(.herdie(code: codeTheme, copyCode: copyCode))
             .markdownCodeSyntaxHighlighter(HerdieCodeHighlighter(theme: codeTheme))
@@ -112,7 +115,7 @@ extension Theme {
                 FontFamilyVariant(.monospaced); FontSize(.em(0.88)); BackgroundColor(Color.primary.opacity(0.09))
                 if copyCode { ForegroundColor(.primary) }
             }
-            .link { ForegroundColor(Color(rgb: 0x5AA2FF)) }
+            .link { ForegroundColor(Color.link) }
             .strong { FontWeight(.semibold) }
             .heading1 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(1), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.4)) } }
             .heading2 { c in c.label.accessibilityAddTraits(.isHeader).markdownMargin(top: .em(0.875), bottom: .em(0.5)).markdownTextStyle { FontWeight(.bold); FontSize(.em(1.25)) } }

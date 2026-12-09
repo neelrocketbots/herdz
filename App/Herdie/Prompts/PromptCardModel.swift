@@ -19,8 +19,15 @@ final class PromptCardModel {
     var isAnswering: Bool { chat?.isRunningPromptCard ?? false }
     private(set) var error: String?
     private(set) var stuck: Stuck?
+    /// Reads a text file on the Mac (`file.read`): the plan card shows the plan file, not the call's possibly stale
+    /// `input.plan`. Nil: the input is shown (the driver still binds Approve to the file).
+    @ObservationIgnored var readFile: (@Sendable (String) async throws -> String)?
+    /// The plan file as last read, for one call.
+    private var planFile: PlanFileRead?
+    struct PlanFileRead: Equatable { var callID: String; var path: String; var text: String }
 
     static let cantAnswer = "Can't answer this here. Open Terminal."
+    static let planChanged = "The plan changed. Check it again."
 
     init(chat: ChatModel) { self.chat = chat }
 
@@ -43,7 +50,31 @@ final class PromptCardModel {
                              canCancel: PromptKind.escapeIsSafe(statusKind: chat.blockedKind, msg: prompt?.msg))
         }
         return PromptCard.make(statusKind: chat.blockedKind, msg: prompt?.msg, target: chat.pendingApproval,
-                               isReading: chat.isReadingPrompt, screen: currentScreen, noOpenCall: chat.noOpenCall)
+                               isReading: chat.isReadingPrompt, screen: currentScreen, noOpenCall: chat.noOpenCall,
+                               planFile: planFileText)
+    }
+
+    /// The plan file of the pending ExitPlanMode call, when it is the call read.
+    private var planFileText: String? {
+        guard let planFile, let target = Self.planFileTarget(chat?.pendingApproval), planFile.callID == target.callID,
+              planFile.path == target.path else { return nil }
+        return planFile.text
+    }
+
+    private static func planFileTarget(_ target: ApprovalTarget?) -> (callID: String, path: String)? {
+        guard let call = target?.call, call.name == "ExitPlanMode",
+              let path = call.input["planFilePath"]?.stringValue, !path.isEmpty else { return nil }
+        return (call.id, path)
+    }
+
+    /// Reads the pending plan's file (with each screen read): the card follows its edits. A failed read keeps what
+    /// was there; Approve is bound to the file either way.
+    func readPlanFile() async {
+        guard let readFile, let target = Self.planFileTarget(chat?.pendingApproval),
+              let text = try? await readFile(target.path),
+              Self.planFileTarget(chat?.pendingApproval)?.callID == target.callID else { return }
+        let read = PlanFileRead(callID: target.callID, path: target.path, text: text)
+        if read != planFile { planFile = read }
     }
 
     /// The chat's "needs you" bar: which kind of prompt waits.
@@ -67,6 +98,7 @@ final class PromptCardModel {
         let parsed = PromptScreen.parse(text)
         if parsed != screen { screen = parsed }
         if screenFor != prompt { screenFor = prompt }
+        await readPlanFile()
     }
 
     /// Runs `action` on the prompt the card shows. True when every key went (the sheet closes). Refused while
@@ -97,6 +129,12 @@ final class PromptCardModel {
             error = ActionError.promptChanged.message
             return false
         }
+        // The plan as tapped: a file that changed during the read is shown first, never answered unseen.
+        let plan = tapped.planBinding(for: action)
+        if let plan, card.planBinding(for: action) != plan {
+            error = Self.planChanged
+            return false
+        }
         guard prompt != nil, let steps = PromptSteps.make(action, card: card, screen: currentScreen) else {
             error = Self.cantAnswer
             return false
@@ -104,7 +142,7 @@ final class PromptCardModel {
         let run = PromptRun(statusKind: card.statusKind ?? kind,
                             expected: ApprovalExpectation(toolUseID: callID, prompt: prompt,
                                                           unwritten: callID == nil ? drawn : nil),
-                            steps: steps)
+                            steps: steps, plan: plan)
         do {
             try await chat.sendPromptRun(run)
             stuck = nil
@@ -115,8 +153,19 @@ final class PromptCardModel {
             error = ActionError.promptChanged.message
             return false
         } catch let failure as PromptDriveError {
-            // Cancellation after a key arrives here too: the prompt may be half answered.
-            if case .mismatch = failure { stuck = Stuck(prompt: prompt) }
+            switch failure {
+            case .mismatch(let sent):
+                // Cancellation after a key arrives here too: the prompt may be half answered. Before any key the card
+                // stays: nothing was pressed, and a fresh screen read decides what it offers.
+                if sent > 0 { stuck = Stuck(prompt: prompt) }
+            case .planChanged(let current):
+                // Nothing was sent. Show the plan as it reads now; one that can't be read is answered on the Mac.
+                if let current, let target = Self.planFileTarget(chat.pendingApproval), target.callID == callID {
+                    planFile = PlanFileRead(callID: target.callID, path: target.path, text: current)
+                } else {
+                    stuck = Stuck(prompt: prompt)
+                }
+            }
             error = failure.message(for: run)
             return false
         } catch is CancellationError {

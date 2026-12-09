@@ -25,10 +25,12 @@ public enum PromptCard: Equatable, Sendable {
     /// Not answerable here: the screen and Open Terminal, and Esc only when `canCancel`.
     case fallback(lines: [String], canCancel: Bool)
 
-    /// - Parameter noOpenCall: `UnwrittenCall.noOpenCall` for transcripts read fresh. Only with it, once reading gives
-    ///   up, does a call-less permission prompt get a screen-bound card (`UnwrittenCall`) instead of the fallback.
+    /// - Parameters:
+    ///   - noOpenCall: `UnwrittenCall.noOpenCall` for transcripts read fresh. Only with it, once reading gives up,
+    ///     does a call-less permission prompt get a screen-bound card (`UnwrittenCall`) instead of the fallback.
+    ///   - planFile: a plan's file (`planFilePath`) as read now, for that call; nil while unread.
     public static func make(statusKind: String?, msg: String?, target: ApprovalTarget?, isReading: Bool,
-                            screen: PromptScreen?, noOpenCall: Bool = false) -> PromptCard {
+                            screen: PromptScreen?, noOpenCall: Bool = false, planFile: String? = nil) -> PromptCard {
         let kind = PromptKind.classify(statusKind: statusKind, msg: msg, tool: target?.call.name)
         let fallback = PromptCard.fallback(lines: screen?.lines ?? [],
                                            canCancel: PromptKind.escapeIsSafe(statusKind: statusKind, msg: msg))
@@ -43,15 +45,27 @@ public enum PromptCard: Equatable, Sendable {
         }
         switch kind {
         case .permission: return .permission(ApprovalPrompt(pending: call), notes: PermissionNotes(screen: screen))
-        case .plan: return PlanPrompt(call: call, screen: screen).map(PromptCard.plan) ?? fallback
+        case .plan: return PlanPrompt(call: call, screen: screen, fileText: planFile).map(PromptCard.plan) ?? fallback
         case .question: return QuestionSet(call: call).map(PromptCard.question) ?? fallback
         case .unknown: return fallback
         }
     }
 
+    public var isFallback: Bool { if case .fallback = self { true } else { false } }
+
     /// The call-less prompt a screen-bound permission card is for; nil for every other card.
     public var unwritten: UnwrittenCall? {
         if case .permission(let prompt, _) = self { prompt.unwritten } else { nil }
+    }
+
+    /// The plan file `action` must find unchanged before each key: every plan answer but Reject (Esc), which approves
+    /// nothing. Nil for other cards and for a plan without a file.
+    public func planBinding(for action: PromptAction) -> PlanBinding? {
+        guard case .plan(let plan) = self else { return nil }
+        switch action {
+        case .approvePlan, .approvePlanAuto, .revisePlan: return plan.binding
+        default: return nil
+        }
     }
 
     /// The `kind` hc must report while this card's keys go; nil: the fallback's, which the caller knows.

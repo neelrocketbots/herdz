@@ -52,6 +52,23 @@ public enum ScreenText {
         Array(lines(text).filter { !$0.allSatisfy(\.isWhitespace) }.suffix(maxLines))
     }
 
+    /// A Claude pane's card: what is above the input box (the conversation, not the status footer under it); with
+    /// no input box (a dialog), the screen without its rules and key hints, so the question and its options fit.
+    public static func agentPreview(_ text: String, maxLines: Int = previewLineCount) -> [String] {
+        let all = lines(text)
+        let body = ClaudeScreen.inputBoxMatch(all).map { Array(all[..<$0.top]) } ?? all
+        return Array(body.filter { !$0.allSatisfy(\.isWhitespace) && !isChrome($0) }.suffix(maxLines))
+    }
+
+    /// Divider rules, the "Esc to cancel · Tab to amend" hint line, and right-aligned hints ("◐ medium · /effort"),
+    /// which on a narrow card would show as a blank line.
+    static func isChrome(_ line: String) -> Bool {
+        if line.prefix(while: { $0 == " " }).count >= 40 { return true }
+        let t = line.trimmingCharacters(in: .whitespaces)
+        if t.count >= 10, t.allSatisfy({ "─╌━═-".contains($0) }) { return true }
+        return ["Esc to ", "Enter to ", "Tab to amend"].contains { t.hasPrefix($0) }
+    }
+
     /// Runs of whitespace (newlines included) become one space; ends trimmed.
     static func collapseWhitespace(_ s: String) -> String {
         s.split(whereSeparator: \.isWhitespace).joined(separator: " ")

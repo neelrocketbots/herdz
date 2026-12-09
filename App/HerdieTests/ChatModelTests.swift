@@ -726,13 +726,13 @@ private final class Flag: @unchecked Sendable { var on = false }
     #expect(model.awaitingToolID == "toolu_1")
     let call = try #require(model.transcript.pendingToolUse)
     let state = ToolState(call, agentWorking: model.isWorking, awaitingApproval: call.id == model.awaitingToolID)
-    #expect(ToolRow.icon(state) == "hand.raised")
+    #expect(StateSymbol(state) == .needsYou)
     #expect(state.spoken == "Waiting for you")
     // No longer blocked (answered, or interrupted): the open call is no longer waiting.
     store.applySnapshot(seq: 2, terminals: [try JSONValue(parsing: t1JSON)])
     model.syncAgent()
     #expect(model.awaitingToolID == nil)
-    #expect(ToolRow.icon(ToolState(call, agentWorking: false, awaitingApproval: call.id == model.awaitingToolID)) == "minus.circle")
+    #expect(StateSymbol(ToolState(call, agentWorking: false, awaitingApproval: call.id == model.awaitingToolID)) == .stopped)
 }
 
 @MainActor @Test func noLinkIsNotConnectedRatherThanNoSession() async throws {
@@ -925,6 +925,16 @@ private func blockedJSON(statusMs: Int, msg: String = "approve Bash: ls") -> Str
     model.syncAgent()
     #expect(model.claimAutoPresent(online: true))
     #expect(!model.claimAutoPresent(online: true))
+}
+
+@MainActor @Test func reviewFromTheInboxOpensTheSheetOnce() async throws {
+    let store = HerdrStore()
+    store.applySnapshot(seq: 1, terminals: [try JSONValue(parsing: blockedJSON(statusMs: 1_000))])
+    let model = ChatModel(terminalID: "t1", store: store, deps: deps(MemorySource(), path: "/x.jsonl"))
+    #expect(!model.takeReviewRequest())
+    model.requestReview()
+    #expect(model.takeReviewRequest())
+    #expect(!model.takeReviewRequest())
 }
 
 @MainActor @Test func approveSheetNeverAutoPresentsOffline() async throws {

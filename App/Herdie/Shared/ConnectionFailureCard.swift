@@ -16,10 +16,15 @@ struct ConnectionFailureCard: View {
     private var prominentRetry: Bool { if case .hostKeyChanged = error { true } else { false } }
 
     private var macName: String { model.configs.current?.name ?? "this Mac" }
+    private var target: SSHTarget? { model.configs.current?.target }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(error.message).font(.subheadline.weight(.semibold)).foregroundStyle(.red)
+            Text(target.map { error.message(port: $0.port) } ?? error.message).font(.subheadline.weight(.semibold)).foregroundStyle(.red)
+            // Which address failed: a typo in the user or port shows here.
+            if let target {
+                Text(SettingsInfo.address(target)).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             if case .hostKeyChanged(let expected, let received) = error {
                 HostKeyChangedView(expected: expected, received: received)
                 if let seen = model.newHostKey(matching: received) {

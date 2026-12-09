@@ -4,7 +4,7 @@ import HerdieCore
 import HerdieSSH
 
 /// A fixture Mac for the DEBUG preview launch arguments and #Previews: six spaces; agents blocked (t1),
-/// working (t3), done-unseen (t5) and four idle (t7–t10); three shells (t2, t4, t6) with canned screens.
+/// working (t3), done-unseen (t5) and four idle (t7–t10); three shells (t2, t4, t6) and one that exited (t11), with canned screens.
 @MainActor
 enum PreviewData {
     static let layoutJSON = #"""
@@ -21,7 +21,8 @@ enum PreviewData {
          {"id":"p3","type":"block","size":{"weight":2.0},"content":{"terminal":"t3"}},
          {"id":"sUp","type":"column","size":{"weight":1.0},"children":[
            {"id":"p4","type":"block","content":{"terminal":"t4"}},
-           {"id":"p6","type":"block","content":{"terminal":"t6"}}]}]}}]},
+           {"id":"p6","type":"block","content":{"terminal":"t6"}},
+           {"id":"p11","type":"block","content":{"terminal":"t11"}}]}]}}]},
      {"id":"spHiccup","name":"","folder":"/Users/me/Dev/hiccup","tabs":[
        {"id":"tbH","name":"","root":{"id":"tbH","type":"row","children":[{"id":"p7","type":"block","content":{"terminal":"t7"}}]}}]},
      {"id":"spNotch","name":"","folder":"/Users/me/Dev/notchkit","tabs":[
@@ -38,6 +39,7 @@ enum PreviewData {
         "t2": "\u{1B}[32m  VITE v6.0.1\u{1B}[0m  ready in 412 ms\n\n  ➜  Local:   \u{1B}[36mhttp://localhost:5173/\u{1B}[0m\n  ➜  Network: use --host to expose\n\n\u{1B}[2m12:01:33\u{1B}[0m [vite] hmr update /src/ReplyBox.vue\n",
         "t3": "⏺ Running the sync suite\n  ⎿  41 passed, 0 failed\n\n✻ Thinking…\n",
         "t4": " ✓ src/sync.test.ts (41)\n\n Test Files  1 passed (1)\n      Tests  41 passed (41)\n   Duration  1.80s\n\n PASS  Waiting for file changes...\n",
+        "t11": "me@mac upglance % make lint\nsrc/sync.ts:12: unused import\nmake: *** [lint] Error 1\n",
         "t6": "me@mac upglance % git status\nOn branch main\nYour branch is ahead of 'origin/main' by 2 commits.\n\nnothing to commit, working tree clean\nme@mac upglance % \n",
     ]
 
@@ -74,6 +76,11 @@ enum PreviewData {
                 "foreground": .object(["pid": .int(200), "argv": .array(argv.map(JSONValue.string)), "name": .string("zsh"), "cwd": .string("/Users/me/Dev")]),
             ])
         }
+        let exited: JSONValue = .object([
+            "address": .string("t11"), "state": .string("finished"), "turn": .int(0), "title": .string(""),
+            "argv": .array([.string("make"), .string("lint")]), "cwd": .string("/Users/me/Dev"), "exit_code": .int(2),
+            "labels": .object(["where": .string("upglance / 1")]),
+        ])
         return [
             agent("t1", "blocked", title: "Reply box polish", msg: "Wants to edit ReplyBox.vue", where: "acme-web / 1", ago: 60),
             shell("t2", ["npm", "run", "dev"], where: "acme-web / 1"),
@@ -85,6 +92,7 @@ enum PreviewData {
             agent("t8", "idle", title: "", msg: "Waiting for your next message", where: "notchkit / 1", ago: 7_200),
             agent("t9", "idle", title: "Logs cleanup", msg: "Waiting", where: "toolbox / 1", ago: 9_000),
             agent("t10", "idle", title: "API key alias", msg: "Waiting", where: "herdr-mods / 1", ago: 86_400),
+            exited,
         ]
     }
 }

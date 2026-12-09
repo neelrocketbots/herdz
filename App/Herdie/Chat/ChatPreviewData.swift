@@ -136,7 +136,7 @@ enum ChatPreviewData {
                 // A whole second, like the listing's clock: the block began no later than the first listing.
                 "status_ms": .int(Int64(Date().timeIntervalSince1970) * 1000),
                 "labels": .object(["where": .string("acme-web / 1")]),
-                "status": .object(["app": .string("claude-code"), "state": .string(queued ? "working" : blocked && !stale ? "blocked" : "idle"), "msg": .string("Wants to run rm -rf build")]),
+                "status": .object(["app": .string("claude-code"), "state": .string(queued ? "working" : blocked && !stale ? "blocked" : "idle"), "kind": .string("permission"), "msg": .string("approve Bash: rm -rf build")]),
                 "foreground": .object(["pid": .int(42), "name": .string("claude"), "argv": .array([.string("claude")]), "cwd": .string("/r")]),
             ]),
         ])
@@ -195,6 +195,7 @@ enum ChatPreviewData {
                 model.attach(ComposerAttachment(id: UUID(), data: png, format: .png, thumbnail: png))
             }
         }
+        if dialog { model.previewDialogCommand("/cost") }
         return model
     }
 

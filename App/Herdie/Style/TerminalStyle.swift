@@ -56,9 +56,12 @@ private struct TerminalFontModifier: ViewModifier {
     /// 12 at the default text size; grows and shrinks with Dynamic Type.
     @ScaledMetric(relativeTo: .caption) private var scaled: CGFloat = 12
     let sizeOffset: CGFloat
+    /// Growth stops here (about the first accessibility size): past it a terminal fits a few columns and is
+    /// unreadable as a grid. Settings > Font size still goes beyond.
+    static let maxScale: CGFloat = 1.6
 
     func body(content: Content) -> some View {
-        let size = max(6, (CGFloat(prefs.terminalFontSize) + sizeOffset) * scaled / 12)
+        let size = max(6, (CGFloat(prefs.terminalFontSize) + sizeOffset) * min(scaled / 12, Self.maxScale))
         content.font(TerminalFonts.font(family: prefs.terminalFont, size: size))
     }
 }

@@ -21,6 +21,7 @@ struct PaneCard: View {
     @State private var preview: PanePreviewModel
     /// The … button's size: grows with Dynamic Type, never below a 44 pt hit target.
     @ScaledMetric(relativeTo: .body) private var menuSize: CGFloat = 44
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         terminal: Terminal,
@@ -47,11 +48,16 @@ struct PaneCard: View {
     var body: some View {
         NavigationLink(value: Route.pane(terminal)) {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(terminal.paneTitle).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    stateIcon
-                    if busy { ProgressView().controlSize(.small).accessibilityLabel("Working on it") }
-                    Spacer(minLength: max(menuSize, 44) - 4)   // room for the … menu
+                // The title, with the state as its subtitle; at accessibility sizes the title wraps.
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(terminal.paneTitle).font(.subheadline.weight(.semibold))
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        busyMark
+                    }
+                    .padding(.trailing, max(menuSize, 44) - 4)   // room for the … menu
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    subtitle
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(preview.lines.enumerated()), id: \.offset) { _, line in
@@ -62,7 +68,7 @@ struct PaneCard: View {
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
                 .padding(8)
                 .background(prefs.terminalTheme.backgroundColor, in: .rect(cornerRadius: 10))
-                if let notice { Text(notice).font(.footnote).foregroundStyle(.orange) }
+                if let notice { Text(notice).font(.footnote).foregroundStyle(Color.needsYou) }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,7 +82,8 @@ struct PaneCard: View {
         // Polling runs only while the card is on screen: the LazyVStack builds visible cards and `.task` is
         // cancelled when one scrolls away. That is the bound on concurrent reads. It restarts (an immediate
         // read) when the turn or status changes. A terminal that is not live is read once, not polled.
-        .task(id: RefreshKey(turn: terminal.turn, state: terminal.status?.state, live: terminal.isLive)) {
+        .task(id: RefreshKey(turn: terminal.turn, state: terminal.status?.state, live: terminal.isLive, agent: terminal.isClaudeAgent)) {
+            preview.isAgent = terminal.isClaudeAgent
             if PanePreviewModel.polls(terminal) { await preview.run() } else { await preview.refresh() }
         }
     }
@@ -85,23 +92,62 @@ struct PaneCard: View {
         let turn: UInt64
         let state: String?
         let live: Bool
+        let agent: Bool
     }
 
-    /// SF Symbol and VoiceOver word for the pane's state.
-    private var state: (symbol: String, word: String, tint: Color)? {
-        if !terminal.isLive { return ("power", "Exited", .secondary) }
-        switch terminal.status?.phase {
-        case .blocked: return ("hand.raised.fill", "Needs you", .orange)
-        case .working: return ("sparkles", "Working", .secondary)
-        case .done: return ("checkmark.circle", "Done", .secondary)
-        default: return nil
+    /// The pane's state (`StateSymbol`), with what a shell adds: the exit code it ended with, or Running.
+    private enum PaneState: Equatable {
+        case agent(StateSymbol)
+        case exited(String?, failed: Bool)
+        case running
+
+        var word: String {
+            switch self {
+            case .agent(let s): s.spoken
+            case .exited(let text, _): text.map { "Exited, \($0)" } ?? "Exited"
+            case .running: "Running"
+            }
         }
     }
 
-    @ViewBuilder private var stateIcon: some View {
+    private var state: PaneState? {
+        let activity = terminal.shellActivity
+        if !terminal.isLive {
+            let failed = activity != .exited(code: 0, signal: nil) && activity.endText != nil
+            return .exited(activity.endText, failed: failed)
+        }
+        if let s = StateSymbol(terminal) { return .agent(s) }
+        if !terminal.isClaudeAgent, case .running = activity { return .running }
+        return nil
+    }
+
+    @ViewBuilder private var subtitle: some View {
         if let state {
-            Image(systemName: state.symbol).font(.caption).foregroundStyle(state.tint).accessibilityLabel(state.word)
+            HStack(spacing: 4) {
+                switch state {
+                case .agent(let s):
+                    StateIcon(state: s)
+                    Text(s.spoken).foregroundStyle(s == .needsYou ? Color.needsYou : .secondary)
+                case .exited(let text, let failed):
+                    Group {
+                        Image(systemName: StateSymbol.exited.symbol)
+                        Text(text ?? StateSymbol.exited.spoken).monospacedDigit()
+                    }
+                    .foregroundStyle(failed ? .red : .secondary)
+                case .running:
+                    Image(systemName: "play.fill").foregroundStyle(Color.done)
+                    Text("Running").foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.word)
         }
+    }
+
+    @ViewBuilder private var busyMark: some View {
+        if busy { ProgressView().controlSize(.small).accessibilityLabel("Working on it") }
     }
 
     private var label: String {

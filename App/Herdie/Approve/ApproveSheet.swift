@@ -64,13 +64,22 @@ struct ApproveSheet: View {
                     case .fallback(let lines, let canCancel):
                         fallback(lines: lines, canCancel: canCancel, target: key.target, shown: key.prompt)
                     }
-                    if let error = model.approveError ?? model.prompts.error {
-                        Text(error).font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                    if model.isAnswering || model.isRunningPromptCard {
+                        // The keys go one by one, each after a screen check: say it is under way.
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 44).accessibilityLabel("Sending")
+                    } else if let error = model.approveError ?? model.prompts.error {
+                        Text(error).font(.footnote.weight(.semibold)).foregroundStyle(Color.needsYou)
+                        // A card that refused keeps its buttons; the Mac is one tap away (the fallback has its own).
+                        if !card.isFallback, let openTerminal {
+                            PromptButton(title: "Terminal", symbol: "apple.terminal", spoken: "Open terminal", action: openTerminal)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
+            // A drag puts the keyboard away, so it never hides the buttons for long (AX5).
+            .scrollDismissesKeyboard(.interactively)
             .onAppear { model.clearApproveError(); model.prompts.clearError() }
             .onChange(of: model.approveError) { _, error in
                 if let error { AccessibilityNotification.Announcement(error).post() }
@@ -87,7 +96,8 @@ struct ApproveSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Label("Later", systemImage: "xmark") }
+                    // Not an xmark: that means Deny on this sheet. This only puts the prompt off.
+                    Button { dismiss() } label: { Label("Later", systemImage: "chevron.down") }
                 }
             }
         }
@@ -139,9 +149,12 @@ struct ApproveSheet: View {
             act(.cancel, shown: shown)
         }
         #if DEBUG
-        Text(model.debugPromptFacts)
-            .font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
-            .textSelection(.enabled)
+        // Diagnostics only on request: they are not product UI (`-herdieDebugPromptFacts`).
+        if ProcessInfo.processInfo.arguments.contains("-herdieDebugPromptFacts") {
+            Text(model.debugPromptFacts)
+                .font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
         #endif
     }
 
@@ -151,13 +164,13 @@ struct ApproveSheet: View {
         let withNote = rule.hasNote
         Text(prompt.question).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
         subagentLabel(target)
-        ApprovalRequestCard(prompt: prompt)
+        ApprovalRequestCard(prompt: prompt, cwd: model.previewCwd)
         if notes.allow { NoteField(text: $note, placeholder: "Note", spoken: "Note for Claude") }
         // The decisions sit after the whole request, never over it: reaching Allow means scrolling past it.
         VStack(spacing: 8) {
             ForEach(prompt.decisions, id: \.self) { d in
                 PromptButton(title: ApprovalPrompt.label(d),
-                             symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "xmark.message" : "xmark"),
+                             symbol: d == .yes ? (withNote ? "checkmark.message" : "checkmark") : (withNote ? "exclamationmark.message" : "xmark"),
                              role: d == .yes ? .allow : .deny,
                              spoken: withNote ? "\(ApprovalPrompt.label(d)) with note" : nil) {
                     Task { await answer(d, shown: shown, unwritten: prompt.unwritten) }
@@ -230,7 +243,11 @@ struct PermissionNoteRule {
 /// yet, the Mac's prompt).
 struct ApprovalRequestCard: View {
     let prompt: ApprovalPrompt
+    /// The chat's working folder: a file inside it shows relative to it.
+    var cwd: String? = nil
     @State private var copies = 0
+    /// A long path shows its start and end; a tap shows it all.
+    @State private var pathExpanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -242,7 +259,7 @@ struct ApprovalRequestCard: View {
                 }
                 if prompt.isTruncated {
                     Label("Cut short", systemImage: "scissors")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.needsYou)
                         .accessibilityLabel("Cut short. Check it on your Mac.")
                 }
                 Spacer()
@@ -257,7 +274,21 @@ struct ApprovalRequestCard: View {
                 }
             }
             if let target = prompt.target {
-                Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if prompt.targetIsPath {
+                    // A command is always shown whole; a path may be cut in the middle (the file name stays), and
+                    // VoiceOver and Copy get it in full.
+                    Text(FilePaths.relative(target, to: cwd) ?? target)
+                        .font(.callout.monospaced())
+                        .lineLimit(pathExpanded ? nil : 2).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentShape(Rectangle())
+                        .onTapGesture { pathExpanded.toggle() }
+                        .accessibilityLabel(target)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint(pathExpanded ? "" : "Shows the whole path")
+                } else {
+                    Text(target).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
             }
             if !prompt.diff.isEmpty { DiffView(lines: prompt.diff) }
             // A call not written yet: the request is what the Mac's prompt shows, verbatim.

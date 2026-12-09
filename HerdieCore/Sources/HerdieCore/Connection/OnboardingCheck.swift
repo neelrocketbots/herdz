@@ -36,6 +36,10 @@ public enum OnboardingCheck {
             return step.rawValue < failed.rawValue ? .done : .pending
         }
         if step == .ssh, hostPinned { return .done }
-        return running ? .checking : .pending
+        guard running else { return .pending }
+        // One step at a time: SSH until the host key is in, then Herdr (the probe does the rest in one go).
+        let current: CheckStep = hostPinned ? .herdr : .ssh
+        if step == current { return .checking }
+        return step.rawValue < current.rawValue ? .done : .pending
     }
 }

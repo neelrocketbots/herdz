@@ -317,4 +317,5 @@ final class Counter: @unchecked Sendable {
     private var value = 0
     /// Returns the current value, then increments it.
     func next() -> Int { lock.withLock { defer { value += 1 }; return value } }
+    func peek() -> Int { lock.withLock { value } }
 }

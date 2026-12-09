@@ -71,10 +71,8 @@ final class AppModel {
 
     /// A screen to show, applied by `RootView`.
     private(set) var navigationRequest: NavigationRequest?
-    /// On the tab in use (a menu's Terminal or Space).
-    func push(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: false) }
-    /// Inbox, on a fresh stack (a banner's tap).
-    func open(_ route: Route) { navigationRequest = NavigationRequest(route: route, replace: true) }
+    /// On the tab in use (a menu's Terminal or Space, a banner's chat): Back returns to where you were.
+    func push(_ route: Route) { navigationRequest = NavigationRequest(route: route) }
 
     init(
         configs: MacConfigStore = MacConfigStore(),
@@ -102,14 +100,14 @@ final class AppModel {
         // Read state lives in Herdr's shared `herdr.seen` label now; drop the old phone-only copy.
         UserDefaults.standard.removeObject(forKey: "herdie.lastSeenTurn")
         onboardingComplete = defaults.bool(forKey: "herdie.onboardingComplete")
-        // Add Mac saves a Mac before its key is trusted; one left over (the app was killed mid-sheet) goes.
-        // The current Mac stays even untrusted: onboarding is still checking it.
-        for mac in configs.macs where mac.pinnedHostKey == nil && mac.id != configs.currentID { configs.remove(id: mac.id) }
+        // Setup saves a Mac before Checking passes; one left over (the app was killed mid-setup, or the check
+        // failed and the user went away) goes, current or not: setup starts over at Welcome anyway.
+        for mac in configs.macs where !mac.verified { configs.remove(id: mac.id) }
     }
 
     /// Set only by "Open Herdie" on the Checking screen — pinning the host key mid-check must not switch screens.
     private(set) var onboardingComplete: Bool
-    var isOnboarded: Bool { onboardingComplete && configs.current?.pinnedHostKey != nil }
+    var isOnboarded: Bool { onboardingComplete && configs.current?.verified == true && configs.current?.pinnedHostKey != nil }
 
     func finishOnboarding() {
         onboardingComplete = true
@@ -218,6 +216,7 @@ final class AppModel {
             return m
         }
         let m = ChatModel(terminalID: terminalID, store: store, deps: chatDeps())
+        m.prompts.readFile = planFileReader()
         chatModels[terminalID] = m
         return m
     }
@@ -288,6 +287,13 @@ final class AppModel {
         )
     }
 
+    /// Reads a text file whole, for the plan card (the plan file, not the call's possibly stale `input.plan`).
+    private func planFileReader() -> @Sendable (String) async throws -> String {
+        let mac = configs.currentID
+        let source = LiveTranscriptSource(client: { [weak self] in await self?.requests(for: mac) })
+        return { path in try await source.read(path: path, offset: 1, limit: nil).text }
+    }
+
     private static func require(_ client: @Sendable () async -> HCClient?) async throws -> HCClient {
         guard let c = await client() else { throw ActionError.offline }
         return c
@@ -323,29 +329,70 @@ final class AppModel {
                 try await layout().createTab(spaceID: space, folder: folder, recipe: LayoutCapabilities.newTab)
             },
             newSpace: { folder in
-                _ = try await layout().createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
+                try await layout().createSpace(folder: folder, recipe: LayoutCapabilities.newSpace)
             }
         )
     }
 
-    /// The saved config for this target, or a new one (added and made current). Never duplicates per target.
+    /// Onboarding: the saved config for this target, or a new unverified one (added and made current). Never
+    /// duplicates per target. An earlier attempt at another address (unverified) goes: one Mac per setup.
     func macConfig(for target: SSHTarget) -> MacConfig {
+        dropUnverified(except: target, keepingCurrent: false)
         if let existing = configs.macs.first(where: { $0.target == target }) {
             if configs.current?.id != existing.id { configs.select(existing.id) }
             return existing
         }
-        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil)
+        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil, verified: false)
         configs.add(mac)
         return mac
     }
 
-    /// Settings › Add Mac: the saved config for `target`, or a new one, **without** making it current.
-    /// `created`: this call saved it (the sheet discards it again on Cancel).
-    func draftMac(for target: SSHTarget) -> (mac: MacConfig, created: Bool) {
+    /// Settings › Add Mac and Edit: the saved config for `target`, or a new unverified one, **without** making it
+    /// current. `pinning`: the host key to expect (Edit keeps the Mac's key when only the user or port changes).
+    /// `created`: this call saved it (the sheet discards it again on Cancel). Another unverified attempt goes.
+    func draftMac(for target: SSHTarget, pinning: String? = nil) -> (mac: MacConfig, created: Bool) {
+        dropUnverified(except: target, keepingCurrent: true)
         if let existing = configs.macs.first(where: { $0.target == target }) { return (existing, false) }
-        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: nil)
+        let mac = MacConfig(id: UUID(), name: target.host, target: target, pinnedHostKey: pinning, verified: false)
         configs.add(mac, makeCurrent: false)
         return (mac, true)
+    }
+
+    /// Unverified Macs at other addresses: earlier attempts in this setup.
+    private func dropUnverified(except target: SSHTarget, keepingCurrent: Bool) {
+        for mac in configs.macs where !mac.verified && mac.target != target {
+            if keepingCurrent, mac.id == configs.currentID { continue }
+            removeSaved(mac.id)
+        }
+    }
+
+    /// Checking passed for this Mac: from now on it can be used.
+    func markVerified(_ id: UUID) { configs.markVerified(id: id) }
+
+    /// Edit: `draftID` (the new address, checked) replaces `id`'s address and host key. The Mac keeps its place
+    /// and, if it was named after its address, takes the new one. The current Mac starts over on the new address.
+    func applyEdit(of id: UUID, from draftID: UUID) async {
+        guard let old = configs.macs.first(where: { $0.id == id }),
+              let draft = configs.macs.first(where: { $0.id == draftID }), draft.verified else { return }
+        if id == draftID {
+            if id == configs.currentID { await restartConnection() }
+            return
+        }
+        var mac = old
+        mac.target = draft.target
+        mac.pinnedHostKey = draft.pinnedHostKey
+        if old.name == old.target.host { mac.name = draft.target.host }
+        removeSaved(draftID)
+        seenHostKeys[id] = nil
+        guard id == configs.currentID else { configs.update(mac); return }
+        // Possibly another Mac now: what was open belongs to the old address.
+        await changeMac { configs.update(mac) }
+        startConnection()
+    }
+
+    /// A saved Mac other than `id` at `target`: an edit can't make two of the same.
+    func otherMac(at target: SSHTarget, than id: UUID) -> MacConfig? {
+        configs.macs.first { $0.target == target && $0.id != id && $0.verified }
     }
 
     /// Removes a Mac that Add Mac saved but never finished. Never the current one.
@@ -361,7 +408,8 @@ final class AppModel {
 
     /// Makes a saved, trusted Mac current: the old Mac's terminals, chats and saved transcripts go, then it connects.
     func switchMac(to id: UUID) async {
-        guard id != configs.currentID, !changingMac, configs.macs.first(where: { $0.id == id })?.pinnedHostKey != nil else { return }
+        guard id != configs.currentID, !changingMac, let mac = configs.macs.first(where: { $0.id == id }),
+              mac.verified, mac.pinnedHostKey != nil else { return }
         await changeMac { configs.select(id) }
         startConnection()
     }
@@ -400,7 +448,7 @@ final class AppModel {
         lastPath = nil
         cancelPendingPathCheck()
         banners.reset()
-        banners.visibleChatID = nil
+        banners.clearOnScreen()
         macGeneration += 1
         await transcriptCache.clear()
     }
@@ -447,8 +495,8 @@ final class AppModel {
             configs.remove(id: id)
             seenHostKeys[id] = nil
         }
-        // Only a trusted Mac takes over; half-added ones (no host key) go with it rather than reopen setup on them.
-        if configs.current?.pinnedHostKey != nil { await restartConnection(); return }
+        // Only a verified Mac takes over; half-added ones go with it rather than reopen setup on them.
+        if configs.current?.verified == true, configs.current?.pinnedHostKey != nil { await restartConnection(); return }
         for mac in configs.macs { removeSaved(mac.id) }
         onboardingComplete = false
         defaults.set(false, forKey: "herdie.onboardingComplete")

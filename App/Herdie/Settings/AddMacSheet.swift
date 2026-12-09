@@ -1,43 +1,55 @@
 import SwiftUI
 import HerdieSSH
 
-/// Settings › Add Mac: the form, then Key and Checking for that Mac, without touching the one in use.
-/// When the checks pass, switching is offered in words. A Mac this sheet saved but never got through the checks goes on close.
+/// Settings › Add Mac, and a saved Mac's Edit: the form, then Key and Checking for that address, without touching
+/// the Mac in use. Adding: when the checks pass, switching is offered in words. Editing: the Mac takes the new
+/// address only once the checks pass. A Mac this sheet saved but never got through the checks goes on close.
 struct AddMacSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    /// The saved Mac being edited; nil when adding.
+    private let editing: MacConfig?
     /// A reference, as in `OnboardingFlow`: `navigationDestination` keeps its first closure, so a captured value goes stale.
-    @State private var draft = DraftBox()
+    @State private var draft: DraftBox
     @State private var path: [OnboardingStep] = []
     /// Saved by this sheet (one per address tried); all but a passed one go when the sheet closes.
     @State private var created: Set<UUID> = []
     @State private var passed: UUID?
     @State private var confirmSwitch = false
 
+    init(editing: MacConfig? = nil) {
+        self.editing = editing
+        _draft = State(initialValue: DraftBox(editing.map { MacDraft(target: $0.target) } ?? MacDraft()))
+    }
+
     private var passedMac: MacConfig? { model.configs.macs.first { $0.id == passed } }
     private var currentName: String { model.configs.current?.name ?? "this Mac" }
+    /// Editing to the address of another saved Mac would make two of the same.
+    private var taken: Bool { editing.map { model.otherMac(at: draft.value.target, than: $0.id) != nil } ?? false }
 
     var body: some View {
         @Bindable var draft = draft
         NavigationStack(path: $path) {
-            AddMacForm(draft: $draft.value) {
-                let r = model.draftMac(for: draft.value.target)
+            AddMacForm(draft: $draft.value, title: editing == nil ? "Add Mac" : "Edit Mac", taken: taken) {
+                // Same host: the same host key is expected (only the user or port changed).
+                let pin = editing.flatMap { $0.target.host == draft.value.target.host ? $0.pinnedHostKey : nil }
+                let r = model.draftMac(for: draft.value.target, pinning: pin)
                 if r.created { created.insert(r.mac.id) }
                 path.append(.key)
             }
+            .closeButton { dismiss() }
             .navigationDestination(for: OnboardingStep.self) { step in
                 switch step {
-                case .key: KeyView(draft: draft.value, next: { path.append(.checking) }, adding: true)
+                case .key: KeyView(draft: draft.value, next: { path.append(.checking) }, adding: true).closeButton { dismiss() }
                 case .checking:
                     CheckingView(draft: draft.value, onDone: {
-                        if passed == nil || passed == model.configs.currentID { dismiss() } else { confirmSwitch = true }
-                    }, adding: true, onPassed: { passed = $0 })
+                        if editing != nil || passed == nil || passed == model.configs.currentID { dismiss() } else { confirmSwitch = true }
+                    }, adding: true, onPassed: { id in
+                        passed = id
+                        if let editing { Task { await model.applyEdit(of: editing.id, from: id) } }
+                    }, onEdit: { path = [] })
+                    .closeButton { dismiss() }
                 case .findMac: EmptyView()
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
                 }
             }
         }
@@ -46,7 +58,8 @@ struct AddMacSheet: View {
                 let id = passed
                 Task { if let id { await model.switchMac(to: id) }; dismiss() }
             }
-            Button("Keep \(currentName)", role: .cancel) { dismiss() }
+            // Not `.cancel`: on iPhone the dialog is a popover, which hides a cancel button.
+            Button("Keep \(currentName)") { dismiss() }
         } message: {
             Text("Herdie disconnects from \(currentName) and connects to \(passedMac?.name ?? "the new Mac").")
         }
@@ -55,9 +68,24 @@ struct AddMacSheet: View {
     }
 }
 
-/// "Connect a Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
+extension View {
+    /// The sheet's ✕, on every step.
+    func closeButton(_ close: @escaping () -> Void) -> some View {
+        toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(action: close) { Image(systemName: "xmark") }.accessibilityLabel("Cancel")
+            }
+        }
+    }
+}
+
+/// "Add Mac": Address, User, Port in one group, one line of help, Connect pinned at the bottom.
+/// The one address form: first run ("Connect a Mac"), Add Mac and Edit.
 struct AddMacForm: View {
     @Binding var draft: MacDraft
+    var title = "Add Mac"
+    /// Another saved Mac has this address (Edit).
+    var taken = false
     let connect: () -> Void
     private enum Field { case host, username, port }
     @FocusState private var focus: Field?
@@ -66,6 +94,8 @@ struct AddMacForm: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// One label column, so the fields line up (stacked at accessibility sizes).
     @ScaledMetric(relativeTo: .body) private var labelWidth = 84.0
+
+    private var badPort: Bool { !draft.port.trimmingCharacters(in: .whitespaces).isEmpty && draft.portNumber == nil }
 
     var body: some View {
         Form {
@@ -90,6 +120,12 @@ struct AddMacForm: View {
                     .padding(.leading, -16).padding(.bottom, 8)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
+                    if badPort {
+                        Label("Port 1–65535.", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    }
+                    if taken {
+                        Label("Already saved.", systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                    }
                     Text("Tailscale name or IP.")
                     if hostEdited { TailscaleOnlyWarning(host: draft.target.host) }
                 }
@@ -100,9 +136,20 @@ struct AddMacForm: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Connect a Mac")
+        .navigationTitle(title)
         .onAppear { LocalNetworkPrompt.trigger() }
         .onChange(of: focus) { old, _ in if old == .host { hostEdited = true } }
+        .toolbar {
+            // The number pad has no return key.
+            if focus == .port {
+                ToolbarItem(placement: .keyboard) {
+                    HStack {
+                        Spacer()
+                        Button("Done") { focus = nil }.bold()
+                    }
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if !typeSize.isAccessibilitySize { connectButton.padding(.horizontal, 20).padding(.vertical, 8) }
         }
@@ -111,7 +158,7 @@ struct AddMacForm: View {
     private var connectButton: some View {
         Button(action: connect) { Text("Connect").frame(maxWidth: .infinity) }
             .buttonStyle(.glassProminent).controlSize(.large)
-            .disabled(!draft.isValid)
+            .disabled(!draft.isValid || taken)
     }
 
     private func row(_ label: String, @ViewBuilder field: () -> some View) -> some View {
@@ -123,5 +170,18 @@ struct AddMacForm: View {
             field().accessibilityLabel(label)
         }
         .frame(minHeight: 44)
+    }
+}
+
+/// An address that isn't a Tailscale name or 100.64.0.0/10 IP: the installed key (`from="100.64.0.0/10…"`) refuses it,
+/// so the first connect would fail as a misleading auth error. Warns; doesn't block.
+struct TailscaleOnlyWarning: View {
+    let host: String
+
+    var body: some View {
+        if !host.isEmpty, !TailscaleHost.isTailscale(host) {
+            Label("The key works over Tailscale only (100.x or .ts.net).", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(Color.needsYou)
+        }
     }
 }

@@ -86,3 +86,11 @@ import Testing
     #expect(PromptKind.escapeIsSafe(statusKind: "question", msg: "answer: Which? (A · B)"))
     #expect(PromptKind.escapeIsSafe(statusKind: "permission", msg: "Approve plan"))
 }
+
+@Test func aPermissionWithoutHcsKindStillGetsItsCard() {
+    // hc's `kind` is optional ("when the program said"); the msg shape decides, the call corroborates.
+    #expect(PromptKind.classify(statusKind: nil, msg: "approve Bash: rm -rf build", tool: "Bash") == .permission)
+    #expect(PromptKind.classify(statusKind: nil, msg: "approve Update: /r/a.swift", tool: "Edit") == .permission)
+    // A free-text msg (not hc's shape) is never guessed at.
+    #expect(PromptKind.classify(statusKind: nil, msg: "Wants to run rm -rf build", tool: "Bash") == .unknown)
+}

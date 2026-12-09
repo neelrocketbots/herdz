@@ -32,6 +32,13 @@ extension Tab {
     /// The chip label: the tab's name, or its 1-based position when it has none.
     public func title(at index: Int) -> String { name.isEmpty ? "\(index + 1)" : name }
 
+    /// The chip label with the terminals known: the tab's name, else what its first pane runs (the agent's
+    /// session title, or the program), else its position. A bare "1" said nothing about the tab.
+    public func title(at index: Int, terminals: [Terminal]) -> String {
+        if !name.isEmpty { return name }
+        return self.terminals(in: terminals).first?.paneTitle ?? title(at: index)
+    }
+
     /// The tab's terminals in layout order. Panes whose terminal isn't in `all` (just removed, or not seen yet) are skipped.
     public func terminals(in all: [Terminal]) -> [Terminal] {
         let byID = Dictionary(all.map { ($0.address, $0) }, uniquingKeysWith: { first, _ in first })
