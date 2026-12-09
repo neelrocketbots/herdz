@@ -13,6 +13,8 @@ struct KeyView: View {
     @State private var working = false
     @State private var error: String?
     @State private var errorDetails: String?
+    @State private var copies = 0
+    @State private var copied = false
 
     var body: some View {
         Form {
@@ -21,11 +23,25 @@ struct KeyView: View {
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .lineLimit(6)
+                // Borderless: in a form row, plain buttons all fire on any tap in the row (Copy opened AirDrop too).
                 HStack {
-                    Button("Copy") { UIPasteboard.general.string = KeyInstaller.command(for: publicKey) }
+                    Button {
+                        UIPasteboard.general.string = KeyInstaller.command(for: publicKey)
+                        copies += 1
+                        copied = true
+                    } label: {
+                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .haptic(.success, trigger: copies)
+                    .task(id: copies) { if (try? await Task.sleep(for: .seconds(2))) != nil { copied = false } }
                     Spacer()
-                    ShareLink(item: KeyInstaller.command(for: publicKey)) { Text("AirDrop") }
+                    ShareLink(item: KeyInstaller.command(for: publicKey)) {
+                        Label("AirDrop", systemImage: "square.and.arrow.up").frame(minHeight: 44).contentShape(Rectangle())
+                    }
                 }
+                .buttonStyle(.borderless)
+                .disabled(publicKey.isEmpty)
                 Button("I ran it", action: next).bold()
             } header: {
                 Text("Run this in Terminal on your Mac")
@@ -88,7 +104,7 @@ struct KeyView: View {
             errorDetails = failed.details
         } catch {
             self.error = SSHErrorMapping.map(error) == .authRefused
-                ? "Password not accepted. Use the command below instead."
+                ? "Password not accepted. Use the command above instead."
                 : SSHErrorMapping.map(error).message
         }
     }
