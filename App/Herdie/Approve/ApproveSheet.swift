@@ -143,9 +143,12 @@ struct ApproveSheet: View {
             act(.cancel, shown: shown)
         }
         #if DEBUG
-        Text(model.debugPromptFacts)
-            .font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
-            .textSelection(.enabled)
+        // Diagnostics only on request: they are not product UI (`-herdieDebugPromptFacts`).
+        if ProcessInfo.processInfo.arguments.contains("-herdieDebugPromptFacts") {
+            Text(model.debugPromptFacts)
+                .font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
         #endif
     }
 
