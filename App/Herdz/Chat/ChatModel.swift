@@ -579,8 +579,8 @@ final class ChatModel {
 
     /// A fresh read: true when a dialog is on screen, false when not (the input box is back), nil when the
     /// read failed (what is known stays). `endsSlashWindow`: an input box seen here ends `recentSlash`.
-    private func readDialog(endsSlashWindow: Bool = true) async -> Bool? {
-        await readDialogScreen(endsSlashWindow: endsSlashWindow)?.open
+    private func readDialog(endsSlashWindow: Bool = true, yieldingToKeys: Bool = false) async -> Bool? {
+        await readDialogScreen(endsSlashWindow: endsSlashWindow, yieldingToKeys: yieldingToKeys)?.open
     }
 
     /// What a dialog read saw: the screen, and the live status (`terminal.get`) read just before it. `live` is
@@ -590,9 +590,12 @@ final class ChatModel {
     /// `readDialog`, with the text and the live status read. The store can lag the Mac: a live blocked status
     /// means the screen is an approval picker, not a dialog, so `dialog` goes (the sheet closes and the approve
     /// handoff runs once the store catches up).
-    private func readDialogScreen(endsSlashWindow: Bool = true) async -> DialogRead? {
+    /// `yieldingToKeys`: the poll's recheck drops its read when a dialog key or prompt card started during it,
+    /// so it can't clear or replace `dialog` under them.
+    private func readDialogScreen(endsSlashWindow: Bool = true, yieldingToKeys: Bool = false) async -> DialogRead? {
         let live = try? await deps.composer?.status(terminalID)
         guard let text = await readScreen() else { return nil }
+        if yieldingToKeys, isPressingDialogKey || isPressingKey || isRunningPromptCard { return nil }
         let recent = recentSlash
         if endsSlashWindow, ClaudeScreen.parse(text).input != nil { lastSlashSendAt = nil }
         // A prompt or a turn means no dialog, whatever a late read says (a turn only when no `/` went out lately).
@@ -617,7 +620,7 @@ final class ChatModel {
     func recheckDialog() async {
         guard dialog != nil, deps.screen != nil, !isWorking, !isBlocked, !isPressingDialogKey, !isPressingKey,
               !isRunningPromptCard else { return }
-        await checkForDialog()
+        _ = await readDialog(yieldingToKeys: true)
     }
 
     /// Presses `key` in the dialog, each press only after a fresh read still shows the dialog: once the input

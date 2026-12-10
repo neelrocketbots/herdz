@@ -176,7 +176,8 @@ struct Composer<Notices: View, Approve: View>: View {
                 undo = DictationUndo(before: before, after: after, duration: Date.now.timeIntervalSince(started))
                 // Checked after the last words: the link or a prompt may have changed while it listened.
                 if DictationSend.shouldSend(enabled: prefs.sendAfterDictation, effect: effect, spoken: spoken,
-                                            isOnline: isOnline, isBlocked: model.isBlocked) {
+                                            isOnline: model.isOnline, isBlocked: model.isBlocked) {
+                    undo = nil
                     await model.send()
                 }
             }

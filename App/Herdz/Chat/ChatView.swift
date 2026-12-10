@@ -336,7 +336,7 @@ struct ChatView: View {
             }
         }
         // Activity lives in More, with the running count as the button's badge: a third button in the
-        // trailing capsule squeezed the title to "resp…". While anything runs the composer's line opens it too.
+        // trailing capsule squeezed the title to "resp…". More is the only way in.
         let tasks = model.backgroundTasks
         let running = model.subagents.runningCount + tasks.count(where: \.isRunning)
         ToolbarItem(placement: .topBarTrailing) {
