@@ -10,10 +10,14 @@ public struct LargeFileReader: Sendable {
 
     let runner: any CommandRunner
     let capBytes: Int
+    /// The output goes through `gzip -n` on the Mac: a page of transcript JSON shrinks 4-6x, which is worth a
+    /// process launch for big reads (`HCTranscriptSource`'s `large` reads).
+    let compressed: Bool
 
-    public init(runner: any CommandRunner, capBytes: Int = LargeFileReader.capBytes) {
+    public init(runner: any CommandRunner, capBytes: Int = LargeFileReader.capBytes, compressed: Bool = false) {
         self.runner = runner
         self.capBytes = capBytes
+        self.compressed = compressed
     }
 
     /// hc's size refusals ("<path> is over 64 MB", "line N is over 8 MB"), which this reader can serve.
@@ -41,20 +45,22 @@ public struct LargeFileReader: Sendable {
 
     /// One `sh` line (the login shell may be fish): exit 3 when the file is missing. `n` counts a last line
     /// without "\n", as `file.read` does.
-    static func line(path: String, offset: Int, limit: Int?, cap: Int) -> String {
+    static func line(path: String, offset: Int, limit: Int?, cap: Int, compressed: Bool = false) -> String {
         let script = #"[ -f "$1" ] || exit 3; n=$(wc -l < "$1" | tr -d ' '); e=$(tail -c 1 "$1" | wc -l | tr -d ' '); "#
             + #"if [ -s "$1" ] && [ "$e" = 0 ]; then n=$((n + 1)); fi; "#
             + "k=$((n - \(offset) + 1)); if [ $k -lt 0 ]; then k=0; fi; "
             + #"tail -n "$k" "$1" | LC_ALL=C awk "#
             + "-v off=\(offset) -v lim=\(limit ?? -1) -v cap=\(cap) -v nl=\"$e\" -v total=\"$n\" "
             + ShellQuote.single(program)
+            + (compressed ? " | gzip -n -c" : "")
         return "sh -c \(ShellQuote.single(script)) sh \(ShellQuote.single(path))"
     }
 
     public func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
-        let r = try await runner.run(Self.line(path: path, offset: offset, limit: limit, cap: capBytes), timeout: 30)
+        let r = try await runner.run(Self.line(path: path, offset: offset, limit: limit, cap: capBytes, compressed: compressed), timeout: 30)
         if r.code == 3 { throw HCError.rpc(code: -32000, message: "\(path): not found", kind: "not_found", hint: nil) }
-        guard r.code == 0, !r.timedOut, r.truncated != true, let data = r.stdoutData,
+        guard r.code == 0, !r.timedOut, r.truncated != true, let raw = r.stdoutData,
+              let data = compressed ? Gzip.inflate(raw) : raw,
               let rs = data.lastIndex(of: 0x1E) else {
             throw HCError.rpc(code: -32000, message: "Couldn't read \(path)", kind: "failed", hint: nil)
         }

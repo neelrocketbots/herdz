@@ -647,3 +647,31 @@ private final class ScriptedSource: TranscriptSource, Sendable {
     #expect(t.items.first == .user(id: "sa-u1", text: "Run the tests and report.", imageCount: 0))
     #expect(t.openToolCalls.map(\.id) == ["toolu_sub_2"])
 }
+
+/// Records which reads asked to be compressed.
+private final class LargeTrackingSource: TranscriptSource, Sendable {
+    let inner = MemorySource()
+    let large = Mutex<[Int]>([])
+    func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        try await inner.read(path: path, offset: offset, limit: limit)
+    }
+    func readLarge(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        large.withLock { $0.append(offset) }
+        return try await inner.read(path: path, offset: offset, limit: limit)
+    }
+}
+
+@Test func firstOpenAndEarlierPagesReadCompressedPollsDont() async throws {
+    let source = LargeTrackingSource()
+    let session = ref("s")
+    source.inner.set(session.transcriptPath, (1...100).map { line("u\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let reader = TranscriptReader(source: source)
+    _ = try await reader.refresh(session: session)
+    #expect(source.large.withLock { $0 } == [100 - TranscriptReader.initialWindow + 1])   // the first window
+    _ = try await reader.loadEarlier()
+    #expect(source.large.withLock { $0.count } == 2)                                     // the page
+    source.inner.set(session.transcriptPath, (1...101).map { line("u\($0)", "m\($0)") }.joined(separator: "\n") + "\n")
+    let t = try await reader.refresh(session: session)
+    #expect(source.large.withLock { $0.count } == 2)                                     // a poll: plain
+    #expect(t.items.count > 30)
+}

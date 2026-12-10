@@ -372,9 +372,14 @@ struct BackgroundOutputView: View {
             }
         }
         .task {
-            // Every second while it runs (two small reads over the open connection), then one last read once it ends.
+            // Every second while it runs (a line count, then only what's new), then one last read once it ends.
+            var tail: OutputTail?
             while !Task.isCancelled {
-                do { text = try await model.backgroundOutput(self.current, lines: Self.lines); failed = false } catch { failed = text == nil }
+                do {
+                    tail = try await model.backgroundOutput(self.current, lines: Self.lines, after: tail)
+                    if tail?.text != text { text = tail?.text }
+                    failed = false
+                } catch { failed = text == nil }
                 guard self.current.isRunning else { break }
                 try? await Task.sleep(for: .seconds(1))
             }

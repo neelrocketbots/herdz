@@ -3,6 +3,15 @@ import Foundation
 public protocol TranscriptSource: Sendable {
     /// Lines `offset...` (from 1), at most `limit`. Throws hc errors; `not_found` when the file is missing.
     func read(path: String, offset: Int, limit: Int?) async throws -> FileReadResult
+    /// The same, for a read expected to be big (a first open, a catch-up, an earlier page): a source may
+    /// compress it. Defaults to `read`.
+    func readLarge(path: String, offset: Int, limit: Int?) async throws -> FileReadResult
+}
+
+extension TranscriptSource {
+    public func readLarge(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        try await read(path: path, offset: offset, limit: limit)
+    }
 }
 
 public struct HCTranscriptSource: TranscriptSource {
@@ -17,6 +26,22 @@ public struct HCTranscriptSource: TranscriptSource {
         } catch where LargeFileReader.handles(error) {
             // Over hc's 64 MB file or 8 MB line limit (a long session with pasted images): read it with awk.
             return try await LargeFileReader(runner: HCCommandRunner(client: client)).read(path: path, offset: offset, limit: limit)
+        }
+    }
+
+    /// Gzipped through `machine.exec` (`LargeFileReader`, compressed): about 3-4x fewer bytes than `file.read`'s
+    /// JSON-escaped text, after base64. hc's answers pass through (not found, an offset past the end); anything
+    /// else (no gzip, a failed exec) falls back to `read`.
+    public func readLarge(path: String, offset: Int, limit: Int?) async throws -> FileReadResult {
+        do {
+            return try await LargeFileReader(runner: HCCommandRunner(client: client), compressed: true)
+                .read(path: path, offset: offset, limit: limit)
+        } catch let error as HCError where error.kind == "not_found" || error.kind == "invalid_params" {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return try await read(path: path, offset: offset, limit: limit)
         }
     }
 }
@@ -34,8 +59,9 @@ public actor TranscriptReader {
     public static let catchUpBytes = 1024 * 1024
     /// A tail read starts one line early (at the last line already read, which hc always accepts) when that
     /// line is at most this big. Then a poll with nothing new costs one `file.read` instead of a rejected
-    /// read plus a line-count probe. A bigger last line is not worth re-reading on every poll.
-    public static let anchorBytes = 64 * 1024
+    /// read plus a line-count probe. A bigger last line is not worth re-reading on every poll: most lines are
+    /// under 2 KB, but a big tool result (often 50 KB and more) would otherwise go again every 1.5 s.
+    public static let anchorBytes = 4 * 1024
 
     let source: any TranscriptSource
     /// Keep `isSidechain` records: true for a subagent's own transcript file.
@@ -57,6 +83,8 @@ public actor TranscriptReader {
     private var restoredLines: Int?
     /// Size of line `nextLine - 1` (with its "\n") when the last tail read ended on it; nil when unknown.
     private var lastLineBytes: Int?
+    /// The next tail read catches up a restored snapshot (up to `catchUpBytes` behind): read it compressed.
+    private var restoredCatchUp = false
 
     // Operations suspend at `await source.read`; this FIFO lock keeps them from interleaving.
     private var busy = false
@@ -184,7 +212,7 @@ public actor TranscriptReader {
         var count = min(sizer.pageLines, earliestLine - 1)
         while true {
             let start = earliestLine - count
-            let result = try await source.read(path: path, offset: start, limit: count)
+            let result = try await source.readLarge(path: path, offset: start, limit: count)
             fileLines = result.lines
             let parsed = Self.records(in: result.text, keepPartialLast: false, includeSidechain: includeSidechain)
             if parsed.completeLines >= count || count == 1 {
@@ -219,8 +247,13 @@ public actor TranscriptReader {
                 } else if behind == 0 {
                     fileLines = count
                     return
+                } else {
+                    restoredCatchUp = true
                 }
             }
+            // A first open, or a catch-up after a restored snapshot: possibly big, so compressed.
+            let large = nextLine == 0 || restoredCatchUp
+            restoredCatchUp = false
             if nextLine == 0 {
                 let probe = try await source.read(path: path, offset: 1, limit: 0)
                 nextLine = max(1, probe.lines - Self.initialWindow + 1)
@@ -241,6 +274,8 @@ public actor TranscriptReader {
                     } else {
                         result = try await source.read(path: path, offset: nextLine, limit: nil)
                     }
+                } else if large {
+                    result = try await source.readLarge(path: path, offset: nextLine, limit: nil)
                 } else {
                     result = try await source.read(path: path, offset: nextLine, limit: nil)
                 }
@@ -283,7 +318,7 @@ public actor TranscriptReader {
         itemLines = [:]
         usage = nil
         cacheable = false     // items from before the rewrite have no lines in the new file
-        return try await source.read(path: path, offset: nextLine, limit: nil)
+        return try await source.readLarge(path: path, offset: nextLine, limit: nil)
     }
 
     /// Remembers the line of each item-making record (the first sighting wins).

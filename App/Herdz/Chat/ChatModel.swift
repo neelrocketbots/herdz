@@ -310,11 +310,17 @@ final class ChatModel {
     var backgroundToolIDs: Set<String> { Set(backgroundTasks.filter(\.isRunning).map(\.toolUseID)) }
 
     /// The last `lines` lines of a background command's output file. Only Claude's own `.output` files.
-    func backgroundOutput(_ task: BackgroundCommand, lines: Int = 200) async throws -> String {
-        guard let path = task.outputPath, path.hasSuffix(".output"), path.contains("/tasks/") else { return "" }
-        let head = try await deps.source.read(path: path, offset: 1, limit: 1)
-        let start = max(1, head.lines - lines + 1)
-        return try await deps.source.read(path: path, offset: start, limit: lines).text
+    /// Given what is shown (`previous`), reads only from its last line on: a line count, then what's new.
+    func backgroundOutput(_ task: BackgroundCommand, lines: Int = 200, after previous: OutputTail? = nil) async throws -> OutputTail {
+        guard let path = task.outputPath, path.hasSuffix(".output"), path.contains("/tasks/") else { return OutputTail(lines: 0, text: "") }
+        let count = try await deps.source.read(path: path, offset: 1, limit: 0).lines
+        if let previous, let from = previous.resumeLine(count: count) {
+            let chunk = try await deps.source.read(path: path, offset: from, limit: nil).text
+            return previous.merged(chunk: chunk, count: count, keep: lines)
+        }
+        guard count > 0 else { return OutputTail(lines: 0, text: "") }
+        let start = max(1, count - lines + 1)
+        return OutputTail(lines: count, text: try await deps.source.read(path: path, offset: start, limit: lines).text)
     }
 
     /// Start, last write and last line of each background command's output file, by task id (`refreshBackgroundInfo`).

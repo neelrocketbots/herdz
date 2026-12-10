@@ -112,3 +112,37 @@ struct LargeFileReaderTests {
         #expect(r.lines == 50 && r.last == 50 && r.text.hasSuffix("\"m50\"}}\n"))
     }
 }
+
+struct CompressedReadTests {
+    let reader = LargeFileReader(runner: LocalRunner(), compressed: true)
+
+    @Test func compressedReadsMatchPlainOnes() async throws {
+        let lines = (1...200).map { #"{"type":"assistant","uuid":"a\#($0)","message":{"content":[{"type":"text","text":"héllo \#($0) ✓"}]}}"# }
+        let path = try tempFile(lines.joined(separator: "\n") + "\n")
+        let plain = LargeFileReader(runner: LocalRunner())
+        for (offset, limit) in [(1, nil), (150, nil), (20, 40), (1, 0), (200, 1)] as [(Int, Int?)] {
+            let a = try await reader.read(path: path, offset: offset, limit: limit)
+            let b = try await plain.read(path: path, offset: offset, limit: limit)
+            #expect(a.first == b.first && a.last == b.last && a.lines == b.lines && a.text == b.text)
+        }
+    }
+
+    @Test func aCompressedReadOfAnEmptyFileWorks() async throws {
+        let path = try tempFile("")
+        let r = try await reader.read(path: path, offset: 1, limit: nil)
+        #expect(r.lines == 0 && r.text == "")
+    }
+
+    @Test func compressedKeepsTheReadersAnswers() async throws {
+        let path = try tempFile("a\nb\n")
+        await #expect(throws: HCError.rpc(code: -32602, message: "offset 3: the file has 2 lines", kind: "invalid_params", hint: nil)) {
+            try await reader.read(path: path, offset: 3, limit: nil)
+        }
+        await #expect(throws: HCError.self) { try await reader.read(path: path + ".missing", offset: 1, limit: nil) }
+    }
+
+    @Test func gzipRejectsWhatIsntGzip() {
+        #expect(Gzip.inflate(Data("plain text, not gzip".utf8)) == nil)
+        #expect(Gzip.inflate(Data()) == nil)
+    }
+}
