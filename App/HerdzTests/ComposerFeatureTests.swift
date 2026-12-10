@@ -332,6 +332,8 @@ private func modelDialogScreen() -> String {
     #expect(model.dialog != nil)
     await model.recheckDialog()
     #expect(model.dialog != nil)                             // still open on the Mac: stays
+    await model.recheckDialog()                              // the same dialog: this poll skips its read
+    #expect(model.dialog != nil)
     await model.recheckDialog()
     #expect(model.dialog == nil)                             // the input box is back: the chip goes
     #expect(mac.keys.withLock { $0 }.isEmpty)                // only reads, never a key

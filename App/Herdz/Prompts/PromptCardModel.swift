@@ -92,13 +92,17 @@ final class PromptCardModel {
 
     /// Reads the screen for the prompt on show (capped like every chat read, `SendGate.readTimeout`). A failed
     /// read, or one that finishes after the prompt changed, keeps what was there.
-    func readScreen() async {
-        guard let chat, let prompt = chat.shownPrompt else { return }
-        guard let text = await chat.readScreen(), prompt == chat.shownPrompt else { return }
+    /// Returns whether the read showed something new (another screen, or the first one for this prompt).
+    @discardableResult
+    func readScreen() async -> Bool {
+        guard let chat, let prompt = chat.shownPrompt else { return false }
+        guard let text = await chat.readScreen(), prompt == chat.shownPrompt else { return false }
         let parsed = PromptScreen.parse(text)
+        let changed = parsed != screen || screenFor != prompt
         if parsed != screen { screen = parsed }
         if screenFor != prompt { screenFor = prompt }
         await readPlanFile()
+        return changed
     }
 
     /// Runs `action` on the prompt the card shows. True when every key went (the sheet closes). Refused while

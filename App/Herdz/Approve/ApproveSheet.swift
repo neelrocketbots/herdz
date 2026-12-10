@@ -113,12 +113,14 @@ struct ApproveSheet: View {
             armed = true
         }
         // The screen, for the cards' digits and notes and the fallback: at once for each prompt, then every 2 s while
-        // the app is active.
+        // the app is active, stretching to 8 s while it stays the same (`PollPace`). A new prompt restarts this.
         .task(id: ScreenReadKey(prompt: model.shownPrompt, active: scenePhase == .active)) {
             guard scenePhase == .active else { return }
+            var unchanged = 0
             while !Task.isCancelled {
-                await model.prompts.readScreen()
-                try? await Task.sleep(for: TerminalFooter.refreshInterval)
+                unchanged = await model.prompts.readScreen() ? 0 : unchanged + 1
+                let wait = PollPace.delay(base: TerminalFooter.refreshInterval, unchanged: unchanged, saving: DataSaver.isOn)
+                do { try await Task.sleep(for: wait) } catch { break }
             }
         }
     }

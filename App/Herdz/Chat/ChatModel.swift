@@ -630,9 +630,17 @@ final class ChatModel {
     /// dialog key or a prompt card is working the screen (they read it themselves).
     func recheckDialog() async {
         guard dialog != nil, deps.screen != nil, !isWorking, !isBlocked, !isPressingDialogKey, !isPressingKey,
-              !isRunningPromptCard else { return }
+              !isRunningPromptCard else { dialogRecheck = (0, 0); return }
+        // A dialog left open the same: re-read on every 2nd, then 4th poll (`PollPace`), so its closing on the
+        // Mac still shows within about 6 s.
+        if dialogRecheck.wait > 0 { dialogRecheck.wait -= 1; return }
+        let before = dialog
         _ = await readDialog(yieldingToKeys: true)
+        let unchanged = dialog != nil && dialog == before ? dialogRecheck.unchanged + 1 : 0
+        dialogRecheck = (PollPace.ticks(unchanged: unchanged, failures: 0, saving: DataSaver.isOn) - 1, unchanged)
     }
+    /// Polls to skip before the next dialog re-read, and same-dialog reads in a row.
+    @ObservationIgnored private var dialogRecheck: (wait: Int, unchanged: Int) = (0, 0)
 
     /// Presses `key` in the dialog, each press only after a fresh read still shows the dialog: once the input
     /// box is back, a key would go to Claude's input (Enter sends the Mac's draft, Esc clears it).
