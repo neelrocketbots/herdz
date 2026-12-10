@@ -202,6 +202,25 @@ private let dir = "/c/projects/-r/s1/subagents"
     #expect(snap.agent(for: bash) == nil)
 }
 
+@Test func sameAgentsIgnoresListingAndReadTimes() {
+    let a = SubagentState(id: "x", meta: nil, modified: 10, phase: .running, transcript: nil, transcriptReadAtSec: 100)
+    var later = a
+    later.transcriptReadAtSec = 105
+    // A later listing of the same agents: unequal as snapshots, the same for the cards.
+    let first = SubagentSnapshot(now: 100, agents: [a])
+    let second = SubagentSnapshot(now: 105, agents: [later])
+    #expect(first != second)
+    #expect(first.sameAgents(as: second))
+    // Anything the cards show still counts.
+    var wrote = later
+    wrote.modified = 104
+    #expect(!first.sameAgents(as: SubagentSnapshot(now: 105, agents: [wrote])))
+    var done = later
+    done.phase = .done
+    #expect(!first.sameAgents(as: SubagentSnapshot(now: 105, agents: [done])))
+    #expect(!first.sameAgents(as: SubagentSnapshot(now: 105, agents: [])))
+}
+
 @Test func lastLinePrefersTheNewestTextOrToolTitle() {
     func state(_ records: [TranscriptRecord]) -> SubagentState {
         var t = Transcript()

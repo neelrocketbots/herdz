@@ -187,7 +187,11 @@ final class ChatModel {
     private(set) var usage: ModelUsage?
     /// Branch and PR of the session's folder; nil until known, or when it isn't a git repository.
     private(set) var repo: RepoStatus?
+    /// The subagents as the cards show them: replaced only when an agent changes (`sameAgents`), so a listing
+    /// that only moves the times doesn't redraw the chat.
     private(set) var subagents = SubagentSnapshot.empty
+    /// The newest listing, times and all. The approval checks need its `now` and read times.
+    @ObservationIgnored private(set) var latestSubagents = SubagentSnapshot.empty
 
     @ObservationIgnored private let store: HerdrStore
     @ObservationIgnored private let deps: ChatDeps
@@ -337,7 +341,7 @@ final class ChatModel {
 
     /// A subagent's state, time, tool calls and report, from its listing and the main transcript.
     func subagentSummary(_ agent: SubagentState) -> SubagentSummary {
-        SubagentSummary.make(agent, items: transcript.items, now: subagents.now)
+        SubagentSummary.make(agent, items: transcript.items, now: latestSubagents.now)
     }
 
     /// The call the approve sheet asks about: the main agent's, or one subagent's (see `ApprovalTarget`).
@@ -347,9 +351,9 @@ final class ChatModel {
     /// unfinished subagent, all read at or after the block began (`.unfinished` refreshes while blocked, and
     /// the re-check, which passes the live prompt from `terminal.get`).
     private func approvalTarget(for prompt: PromptStamp?) -> ApprovalTarget? {
-        ApprovalTarget.resolve(main: transcript, subagents: subagents.agents,
+        ApprovalTarget.resolve(main: transcript, subagents: latestSubagents.agents,
                                blockedSinceMs: prompt?.statusMs,
-                               listedAtSec: subagents.now > 0 ? Int(subagents.now) : nil,
+                               listedAtSec: latestSubagents.now > 0 ? Int(latestSubagents.now) : nil,
                                statusMsg: prompt?.msg)
     }
 
@@ -359,12 +363,12 @@ final class ChatModel {
         let stamp = blockedPrompt
         let ms = stamp?.statusMs
         let blockStart = ms.map { Int(($0 + 999) / 1000) }
-        let live = subagents.agents.filter { $0.phase != .done }
+        let live = latestSubagents.agents.filter { $0.phase != .done }
         let liveFacts = live.map { "\($0.id.prefix(6)):t\($0.transcript != nil ? 1 : 0)@\($0.transcriptReadAtSec.map(String.init) ?? "nil")" }
-        let listedAt = subagents.now > 0 ? Int(subagents.now) : nil
-        let trace = ApprovalTarget.resolveTrace(main: transcript, subagents: subagents.agents, blockedSinceMs: ms,
+        let listedAt = latestSubagents.now > 0 ? Int(latestSubagents.now) : nil
+        let trace = ApprovalTarget.resolveTrace(main: transcript, subagents: latestSubagents.agents, blockedSinceMs: ms,
                                                 listedAtSec: listedAt, statusMsg: stamp?.msg)
-        let resolved = ApprovalTarget.resolve(main: transcript, subagents: subagents.agents, blockedSinceMs: ms,
+        let resolved = ApprovalTarget.resolve(main: transcript, subagents: latestSubagents.agents, blockedSinceMs: ms,
                                               listedAtSec: listedAt, statusMsg: stamp?.msg)
         let age = blockedSince.map { (ContinuousClock.now - $0).components.seconds }
         let card = prompts.card
@@ -380,7 +384,7 @@ final class ChatModel {
             "stamp=\(ms.map(String.init) ?? "nil") blockStart=\(blockStart.map(String.init) ?? "nil")",
             "session=\(session == nil ? "nil" : "set"):\(session?.transcriptPath.split(separator: "/").last.map(String.init) ?? "-")",
             "items=\(transcript.items.count) open=[\(transcript.openToolCalls.map(\.name).joined(separator: ","))]",
-            "subs=\(subagents.agents.count) live=\(live.count) now=\(subagents.now) [\(liveFacts.joined(separator: " "))]",
+            "subs=\(latestSubagents.agents.count) live=\(live.count) now=\(latestSubagents.now) [\(liveFacts.joined(separator: " "))]",
             "pending=\(pendingApproval == nil ? "nil" : "set") reading=\(isReadingPrompt)",
             "blockedSince=\(age.map { "\($0)s" } ?? "nil")",
             "needsListing=\(needsListingSinceBlock)",
@@ -392,7 +396,7 @@ final class ChatModel {
 
     /// No call is open in the transcripts as read (`UnwrittenCall.noOpenCall`): a call-less permission prompt may get
     /// a screen-bound card.
-    var noOpenCall: Bool { UnwrittenCall.noOpenCall(main: transcript, subagents: subagents.agents) }
+    var noOpenCall: Bool { UnwrittenCall.noOpenCall(main: transcript, subagents: latestSubagents.agents) }
 
     /// The subagent's own chat, read-only; one per subagent while this session lasts. Nil before the session is known.
     func subagentChatModel(for id: String) -> SubagentChatModel? {
@@ -425,7 +429,8 @@ final class ChatModel {
         subagentsRefreshedAt = .now
         let snapshot = try await tracker.refresh(session: session, linkedIDs: linked, tails: tails)
         guard session == self.session else { throw ActionError.promptChanged }
-        if snapshot != subagents { subagents = snapshot }
+        latestSubagents = snapshot
+        if !snapshot.sameAgents(as: subagents) { subagents = snapshot }
         if snapshot.now > 0 { macClockOffset = TimeInterval(snapshot.now) - Date.now.timeIntervalSince1970 }
         // A subagent's call may be the prompt the sheet is waiting for.
         updatePromptRead()
@@ -470,7 +475,7 @@ final class ChatModel {
     /// which only decides the spinner, so a late listing still turns the fallback into the real card.
     private var needsListingSinceBlock: Bool {
         guard isBlocked, let ms = blockedPrompt?.statusMs, ms > 0, pendingApproval == nil else { return false }
-        return subagents.now < Int64((ms + 999) / 1000)
+        return latestSubagents.now < Int64((ms + 999) / 1000)
     }
 
     var canReadFooter: Bool { deps.screen != nil }
@@ -804,6 +809,7 @@ final class ChatModel {
                     hasEarlier = false
                     usage = nil
                     subagents = .empty
+                    latestSubagents = .empty
                     subagentChats = [:]
                 }
             }

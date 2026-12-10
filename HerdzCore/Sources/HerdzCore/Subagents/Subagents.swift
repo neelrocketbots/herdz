@@ -170,6 +170,18 @@ public struct SubagentSnapshot: Equatable, Sendable {
 
     public func agent(id: String) -> SubagentState? { agents.first { $0.id == id } }
 
+    /// The same agents as `other`, apart from when they were listed (`now`) and read (`transcriptReadAtSec`).
+    /// Both move on every listing while anything runs; the cards don't need them (running times tick on the
+    /// phone's clock), so a view need not redraw for them.
+    public func sameAgents(as other: SubagentSnapshot) -> Bool {
+        guard agents.count == other.agents.count else { return false }
+        return zip(agents, other.agents).allSatisfy { a, b in
+            var a = a, b = b
+            a.transcriptReadAtSec = nil; b.transcriptReadAtSec = nil
+            return a == b
+        }
+    }
+
     /// The subagent an `Agent` / `Task` card stands for: by the meta's `toolUseId`, else the
     /// `agentId:` line in the call's result.
     public func agent(for call: ToolCall) -> SubagentState? {
