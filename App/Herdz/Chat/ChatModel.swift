@@ -461,7 +461,7 @@ final class ChatModel {
         // While the sheet waits for the request, as often as the transcript: the prompt may be a subagent's,
         // and only a listing taken after the block began can name any call.
         let fast = isReadingPrompt || needsListingSinceBlock
-        let interval = fast ? PromptRead.retryInterval : Self.subagentInterval
+        let interval = fast ? PromptRead.retryInterval : PollPace.delay(base: Self.subagentInterval, saving: DataSaver.isOn)
         let due = subagentsRefreshedAt.map { ContinuousClock.now - $0 >= interval } ?? true
         if force || (due && (isWorking || fast || subagents.runningCount > 0)) {
             await refreshSubagents(tails: isBlocked ? .unfinished : .running)
@@ -793,7 +793,8 @@ final class ChatModel {
         do {
             // Re-locate when the process or turn changed, or every `relocateInterval`: the session file can move (/clear).
             let turn = terminal?.turn
-            let stale = locatedAt.map { ContinuousClock.now - $0 >= Self.relocateInterval } ?? true
+            let relocate = PollPace.delay(base: Self.relocateInterval, saving: DataSaver.isOn)
+            let stale = locatedAt.map { ContinuousClock.now - $0 >= relocate } ?? true
             if session == nil || pid != lastPid || turn != locatedTurn || stale {
                 let located = try await deps.locate(pid)
                 locatedAt = .now
@@ -1712,7 +1713,9 @@ final class ChatModel {
         var wasWorking = isWorking
         while !Task.isCancelled {
             let fast = isReadingPrompt || needsListingSinceBlock
-            do { try await Task.sleep(for: fast ? PromptRead.retryInterval : Self.pollInterval) } catch { return }
+            // A prompt being read keeps its pace; otherwise saving (Low Power, cellular) halves it.
+            let pace = fast ? PromptRead.retryInterval : PollPace.delay(base: Self.pollInterval, saving: DataSaver.isOn)
+            do { try await Task.sleep(for: pace) } catch { return }
             // Until a call is named, the transcript too: it may land after the reading window.
             let due = isWorking || fast || wasWorking
             wasWorking = isWorking

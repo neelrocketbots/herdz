@@ -69,8 +69,9 @@ struct SubagentChatView: View {
             guard let main else { return }
             while !Task.isCancelled {
                 await main.refreshSubagents(tails: main.isBlocked ? .unfinished : .running)
-                let done = model.agent?.phase == .done
-                do { try await Task.sleep(for: done ? .seconds(30) : ChatModel.subagentInterval) } catch { break }
+                // Done: that listing was its last change. Nothing on this screen moves after it.
+                if model.agent?.phase == .done { break }
+                do { try await Task.sleep(for: PollPace.delay(base: ChatModel.subagentInterval, saving: DataSaver.isOn)) } catch { break }
             }
         }
     }

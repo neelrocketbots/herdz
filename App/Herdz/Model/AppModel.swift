@@ -256,13 +256,19 @@ final class AppModel {
         // Bound to the Mac current now: after a switch every call throws `.offline`.
         let mac = configs.currentID
         let client: @Sendable () async -> HCClient? = { [weak self] in await self?.requests(for: mac) }
+        // One chat's process starts: a re-locate (every 10 s while working) reads `ps` only for a new pid.
+        let starts = ProcessStartCache()
         return ChatDeps(
             locate: { [weak self] pid in
                 // No link is "not connected", not "no session": the chat must not say the conversation is missing.
                 guard let self, let client = await requests(for: mac), let dirs = await connection?.configDirs else { throw ActionError.offline }
-                return try await dirs.locate(pid: pid, files: HCFileReader(client: client)) { pid in
-                    try await SessionLocator.processStart(client: client, pid: pid)
+                let start: SessionLocator.ProcessStart = { pid in
+                    try await starts.start(pid) { try await SessionLocator.processStart(client: client, pid: $0) }
                 }
+                if let ref = try await dirs.locate(pid: pid, files: HCFileReader(client: client), processStart: start) { return ref }
+                // Nothing matched a cached start: the pid may be a new process's. Ask `ps` again.
+                guard starts.forget(pid) else { return nil }
+                return try await dirs.locate(pid: pid, files: HCFileReader(client: client), processStart: start)
             },
             source: LiveTranscriptSource(client: client),
             send: { t, text in try await AgentActions(client: Self.require(client)).reply(terminal: t, text: text) },

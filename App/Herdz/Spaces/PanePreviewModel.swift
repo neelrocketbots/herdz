@@ -21,13 +21,18 @@ final class PanePreviewModel {
     @discardableResult
     func refresh() async -> Bool {
         guard let text = try? await screen(terminalID, 0) else { return false }
-        lines = isAgent ? ScreenText.agentPreview(text) : ScreenText.preview(text)
+        let new = isAgent ? ScreenText.agentPreview(text) : ScreenText.preview(text)
+        changed = new != lines
+        if changed { lines = new }
         return true
     }
 
+    /// Whether the last good read changed the preview.
+    @ObservationIgnored private var changed = true
+
     /// The wait before the next read: `base`, doubling per consecutive failure, at most 5x base (2 s, 4 s, 8 s, 10 s).
     nonisolated static func delay(base: Duration, failures: Int) -> Duration {
-        min(base * (1 << min(max(failures, 0), 3)), base * 5)
+        PollPace.delay(base: base, failures: failures)
     }
 
     /// Whether a card keeps reading its screen: only a live pane that is working, or has no agent status (a
@@ -38,13 +43,21 @@ final class PanePreviewModel {
         return status.phase == .working
     }
 
-    /// While the card is visible: read now, then every `interval`. The card restarts this when the
-    /// terminal's turn or status changes, so those show at once.
-    func run(every interval: Duration = .seconds(2)) async {
+    /// While the card is visible: read now, then every `interval`, stretching to 4x while the preview stays the
+    /// same and doubling with `saving` (`PollPace`). The card restarts this when the terminal's turn or status
+    /// changes, so those show at once.
+    func run(every interval: Duration = .seconds(2), saving: @escaping () -> Bool = { DataSaver.isOn }) async {
         var failures = 0
+        var unchanged = 0
         while !Task.isCancelled {
-            failures = await refresh() ? 0 : failures + 1
-            do { try await Task.sleep(for: Self.delay(base: interval, failures: failures)) } catch { break }
+            if await refresh() {
+                failures = 0
+                unchanged = changed ? 0 : unchanged + 1
+            } else {
+                failures += 1
+            }
+            let wait = PollPace.delay(base: interval, unchanged: unchanged, failures: failures, saving: saving())
+            do { try await Task.sleep(for: wait) } catch { break }
         }
     }
 }

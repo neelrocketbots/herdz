@@ -63,7 +63,8 @@ final class SubagentChatModel {
             // Done: the read above (or the last pass) was the final one; the file no longer grows.
             if agent?.phase == .done { break }
             let running = agent?.phase == .running
-            do { try await Task.sleep(for: running ? Self.runningInterval : Self.idleInterval) } catch { break }
+            let pace = PollPace.delay(base: running ? Self.runningInterval : Self.idleInterval, saving: DataSaver.isOn)
+            do { try await Task.sleep(for: pace) } catch { break }
             await refresh()
             // One read after the phase turned done catches its last lines, then the loop ends above.
         }

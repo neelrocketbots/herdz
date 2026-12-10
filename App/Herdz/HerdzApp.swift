@@ -5,6 +5,8 @@ struct HerdzApp: App {
     @State private var model = AppModel.forApp()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() { DataSaver.start() }
+
     var body: some Scene {
         WindowGroup {
             Group {

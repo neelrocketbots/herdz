@@ -475,3 +475,24 @@ private final class Log: @unchecked Sendable {
     claudeTerminal(store, "blocked", ms: 9, seq: 11)
     #expect(m.needsApproval)
 }
+
+@MainActor @Test func anUnchangedScreenIsReadLessOftenUntilAKeyIsPressed() async throws {
+    let reads = Log()
+    var d = TerminalDeps.noop
+    d.screen = { _, _ in reads.add("r"); return "$ " }
+    let m = screenModel(d)
+    let task = Task { await m.run(every: .milliseconds(20), saving: { false }) }
+    try await Task.sleep(for: .milliseconds(600))
+    // About 30 ticks; an unchanged screen is read on every 4th once settled.
+    let settled = reads.all.count
+    #expect(settled < 15)
+    // A key press reads at once, and the pace starts over.
+    await m.press(.esc)
+    let afterPress = reads.all.count
+    #expect(afterPress >= settled + 1)
+    // Then the next tick, and 2 ticks after that: two more reads within about 4 ticks.
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(reads.all.count >= afterPress + 2)
+    task.cancel()
+    await task.value
+}

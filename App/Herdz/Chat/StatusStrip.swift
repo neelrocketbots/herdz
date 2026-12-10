@@ -58,9 +58,16 @@ struct TerminalFooterSheet: View {
                 }
             }
             .task {
+                var unchanged = 0
                 while !Task.isCancelled {
-                    if let read = await model.readFooter() { if read != lines { lines = read }; failed = false } else if lines == nil { failed = true }
-                    try? await Task.sleep(for: TerminalFooter.refreshInterval)
+                    if let read = await model.readFooter() {
+                        unchanged = read == lines ? unchanged + 1 : 0
+                        if read != lines { lines = read }
+                        failed = false
+                    } else if lines == nil { failed = true }
+                    // The footer moves slowly: read less often while it stays the same (`PollPace`).
+                    let wait = PollPace.delay(base: TerminalFooter.refreshInterval, unchanged: unchanged, saving: DataSaver.isOn)
+                    do { try await Task.sleep(for: wait) } catch { break }
                 }
             }
         }

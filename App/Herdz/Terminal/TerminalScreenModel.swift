@@ -49,7 +49,7 @@ final class TerminalScreenModel {
             lastReadError = nil
             shownStatus = before
             let new = ScreenText.lines(text)
-            if new != lines { lines = new }
+            if new != lines { lines = new; unchanged = 0 } else { unchanged += 1 }
             return true
         } catch is CancellationError {
             return true
@@ -73,14 +73,31 @@ final class TerminalScreenModel {
         }
     }
 
-    /// While on screen: read now, then every `interval`, backing off while reads fail (see
-    /// `PanePreviewModel.delay`). A terminal that is not live is read once.
-    func run(every interval: Duration = .seconds(1)) async {
+    /// Good reads in a row that showed the same screen; `run` reads less often while it grows (`PollPace`).
+    @ObservationIgnored private var unchanged = 0
+    /// Set after a send or key press: the next tick reads too, and the pace starts over (output may follow).
+    @ObservationIgnored private var nudged = false
+
+    private func nudge() { nudged = true; unchanged = 0 }
+
+    /// While on screen: read now, then on ticks every `interval`. An unchanged screen is read every 2nd, then 4th
+    /// tick, and `saving` doubles that; failures back off as before (see `PollPace`). A status change in the store,
+    /// or a send or key press, reads on the next tick. A terminal that is not live is read once.
+    func run(every interval: Duration = .seconds(1), saving: @escaping () -> Bool = { DataSaver.isOn }) async {
         var failures = 0
+        var wait = 0
+        var seen = LiveStatus(stored: terminal)
         while !Task.isCancelled {
-            failures = await refresh() ? 0 : failures + 1
-            if let terminal, !terminal.isLive { break }
-            do { try await Task.sleep(for: PanePreviewModel.delay(base: interval, failures: failures)) } catch { break }
+            let status = LiveStatus(stored: terminal)
+            if wait <= 0 || nudged || status != seen {
+                seen = status
+                nudged = false
+                failures = await refresh() ? 0 : failures + 1
+                if let terminal, !terminal.isLive { break }
+                wait = PollPace.ticks(unchanged: unchanged, failures: failures, saving: saving())
+            }
+            wait -= 1
+            do { try await Task.sleep(for: interval) } catch { break }
         }
     }
 
@@ -110,6 +127,7 @@ final class TerminalScreenModel {
         do {
             try await deps.send(terminalID, text)
             await refresh()
+            nudge()
         } catch {
             // Don't overwrite anything typed meanwhile.
             if draft.isEmpty { draft = text }
@@ -159,6 +177,7 @@ final class TerminalScreenModel {
             // Went to a prompt that opened after the check (or one never checked for): say so.
             if outcome.isBlocked, !wasBlocked { show("Claude needs your approval.") }
             await refresh()
+            nudge()
         } catch is CancellationError {
         } catch {
             show(Self.message(error, fallback: "Couldn't press that key."))

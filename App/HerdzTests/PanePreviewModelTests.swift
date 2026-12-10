@@ -204,3 +204,16 @@ private func terminal(_ json: String) throws -> Terminal { try JSONDecoder().dec
     #expect(!PanePreviewModel.polls(done))
     #expect(!PanePreviewModel.polls(exited))
 }
+
+@MainActor @Test func anUnchangedPreviewIsReadLessOften() async throws {
+    let same = Reads(), moving = Reads()
+    let still = PanePreviewModel(terminalID: "t1") { _, _ in same.add("r"); return "idle" }
+    let busy = PanePreviewModel(terminalID: "t2") { _, _ in moving.add("r"); return "tick \(moving.all.count)" }
+    let a = Task { await still.run(every: .milliseconds(20), saving: { false }) }
+    let b = Task { await busy.run(every: .milliseconds(20), saving: { false }) }
+    try await Task.sleep(for: .milliseconds(600))
+    a.cancel(); b.cancel()
+    await a.value; await b.value
+    // Unchanged: gaps of 1, 2, then 4 ticks, so well under half the reads of one that keeps changing.
+    #expect(same.all.count * 2 < moving.all.count)
+}
