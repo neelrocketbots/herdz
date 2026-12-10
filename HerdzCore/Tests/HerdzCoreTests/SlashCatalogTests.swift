@@ -144,7 +144,7 @@ private final class CatalogRunner: CommandRunner, Sendable {
 }
 
 @Test func listScriptRunsUnderShWithAQuoteInThePath() throws {
-    let base = URL(fileURLWithPath: "/Users/neel/Dev/herdz/.worktrees/_bench/plan3d")
+    let base = FileManager.default.temporaryDirectory
     let root = base.appendingPathComponent("it's-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let cmds = root.appendingPathComponent("commands/ns")

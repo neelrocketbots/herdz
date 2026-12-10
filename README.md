@@ -1,6 +1,10 @@
-# Herdz
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Herdz app icon">
+</p>
 
-**Your Claude Code agents, on your iPhone.**
+<h1 align="center">Herdz</h1>
+
+<p align="center"><strong>Your Claude Code agents, on your iPhone.</strong></p>
 
 Herdz is a native iPhone app for [Herdr](https://herdr.dev). It shows the Claude Code agents running on your Mac as conversations rather than terminals. You can see which ones need you, approve their prompts, reply, and keep an eye on everything else, over plain SSH.
 
