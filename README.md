@@ -1,37 +1,78 @@
 # Herdz
 
-A chat-first phone app for Herdr. It shows agents as conversations, never as terminals.
+**Your Claude Code agents, on your iPhone.**
 
-- `mockup/`: the screen mockups, one `.dc.html` per screen. `Glass*` files are the current
-  direction (Liquid Glass); the rest are the first flat pass. `canvas.json` records their layout.
-  This folder is the source of truth.
-- `research/`: how the app talks to Herdr.
+Herdz is a native iPhone app for [Herdr](https://herdr.dev). It shows the Claude Code agents running on your Mac as conversations rather than terminals. You can see which ones need you, approve their prompts, reply, and keep an eye on everything else, over plain SSH.
 
-## Decisions so far
+<p align="center">
+  <img src="docs/screenshots/inbox.png" width="240" alt="Inbox: agents grouped by Needs you, Working, Done and Idle">
+  <img src="docs/screenshots/chat.png" width="240" alt="A chat with tool calls, markdown and code">
+  <img src="docs/screenshots/approve.png" width="240" alt="The approve sheet for a Bash command">
+</p>
 
-- **Chats first, terminal second.** Agent panes show as chats. A raw Terminal screen with a key bar
-  is there as an escape hatch (from a chat's ⋯ menu or a Spaces card).
-- **Chat comes from the agent's own session file.** It is never parsed from terminal text. See `research/feasibility.md`.
-- **Compose** takes photos, camera shots, pasted screenshots and dictation
-  (on-device model or Apple speech).
-- **Spaces** mirror the desktop: tabs drawn as maps of their pane splits.
-- **Status line** strip under each chat: model, ctx, 5h / 7d limits, branch, PR.
-  Style option: the app's own look (default) or the user's statusLine command output.
-- **Files and Changes** per space: browse and read files (markdown rendered),
-  and the worktree's git changes with diffs, plus discard, commit and open PR. "Ask Claude" hands
-  a file or diff to the agent.
-- **Look:** Liquid Glass on the control layer only (Apple HIG), compact density,
-  user-picked background (Aurora, Ocean, Ember, Plain).
-- **Settings** match what the official Herdr phone app offers (machines from SSH config and Tailscale,
-  banners, dictation, swipe actions), plus alerts when the app is closed, status line and background.
-- **Agents:** Claude Code only in v1; the transcript reader is a protocol so Codex can follow.
-- **Codebase:** native Swift / SwiftUI, iPhone only. Non-UI code lives in a `HerdzCore` package so Android stays possible.
-- **Changes** gets write actions in v1: discard, commit, open PR.
-- **No alerts when the app is closed** in v1; banners while it is open.
-- **Nothing installed on the Mac.** Terminals are linked to Claude sessions through `~/.claude*/sessions/<pid>.json`. An optional status line hook adds limits and cost.
+## What it does
 
-Spec: `docs/specs/2026-12-07-herdz-v1-design.md`.
+- **Inbox.** Every agent, sorted by what needs you: Needs you, Working, Done and Idle. A prompt waiting for you sits at the top with a Review button.
+- **Chats, not terminal text.** Each agent's conversation comes from its own Claude Code session file: messages, tool calls with their results, markdown, code, images and links.
+- **Approve from the phone.** Permission prompts, questions, multi-select answers and plans each get a native card. Every key press is checked against the live screen before it goes.
+- **Reply and steer.** Send messages, queue them while Claude works, attach photos or dictate. A key row gives you esc, ctrl, ⇧tab and the arrows when you need them.
+- **Subagents and background work.** The Activity sheet lists running subagents (with their own chats) and background commands (with their output).
+- **Spaces.** Herdr's spaces, tabs and panes, each pane with a live preview, plus a raw Terminal screen when you need it.
+- **Light on battery and data.** Polling backs off when nothing changes and slows in Low Power Mode or on cellular, and big transcript reads are compressed.
 
-## Open questions
+<p align="center">
+  <img src="docs/screenshots/plan.png" width="190" alt="A plan to approve">
+  <img src="docs/screenshots/activity.png" width="190" alt="Activity: subagents and background commands">
+  <img src="docs/screenshots/space.png" width="190" alt="A space with live pane previews">
+  <img src="docs/screenshots/terminal.png" width="190" alt="The Terminal screen with the key row">
+</p>
 
-- None open in this file. Current state and what's next: `HANDOFF.md`.
+## How it works
+
+Herdz connects to your Mac over SSH (Remote Login, for example across your Tailscale tailnet) and runs `hc connect`, herdr-core's JSON-RPC interface. Through that one connection it follows Herdr's terminals, reads Claude Code's session files, reads the screen to answer prompts, and sends keys. Nothing is installed on the Mac, and no server sits in between: the traffic goes only from your phone to your Mac.
+
+The non-UI code (connection, transcript parsing, prompts, subagents) lives in the `HerdzCore` Swift package, so it is tested on its own and could back another client.
+
+## Requirements
+
+- An iPhone on iOS 26 or later.
+- A Mac running the Herdr desktop app with herdr-core (`hc`) and Claude Code.
+- SSH access from the phone to the Mac.
+
+## Building
+
+You need Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```sh
+cd App
+echo 'DEVELOPMENT_TEAM = ABCDE12345' > Config/Local.xcconfig   # your Apple team ID (gitignored)
+xcodegen generate
+open Herdz.xcodeproj
+```
+
+Tests:
+
+```sh
+cd HerdzCore && swift test                         # the core package
+xcodebuild test -project App/Herdz.xcodeproj -scheme Herdz \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro'   # the app
+```
+
+The app has preview modes with sample data for working on screens without a Mac, for example `-herdzPreviewInbox` or `-herdzPreview -herdzPreviewChat` as launch arguments. `scripts/preview-shot.sh` builds one and saves a screenshot. Releases to TestFlight are described in [docs/release.md](docs/release.md).
+
+## Repository
+
+- `App/`: the SwiftUI app (`project.yml` is the source; the Xcode project is generated).
+- `HerdzCore/`: the UI-free Swift package and its tests.
+- `docs/specs/`: the v1 design.
+- `research/`: how the app talks to Herdr, and the hc API schema.
+- `mockup/`: the original screen mockups.
+- `site/`: the website.
+
+## Status
+
+In development, not yet on the App Store or TestFlight. Herdz is an independent project and isn't affiliated with Herdr.
+
+## License
+
+[Apache License 2.0](LICENSE).

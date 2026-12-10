@@ -1,8 +1,8 @@
 #!/bin/zsh
 # Usage: scripts/preview-shot.sh -herdzPreviewTerminal path/to/terminal.png
-# Builds the app, installs it on the iPhone 17e simulator, opens a DEBUG preview screen and saves a screenshot.
+# Builds the app, installs it on the simulator in $HERDZ_SIM, opens a DEBUG preview screen and saves a screenshot.
 set -euo pipefail
-SIM=B7186689-220D-4A4A-AEE9-B8BAE52B748E
+SIM=${HERDZ_SIM:?set HERDZ_SIM to a simulator UDID}
 ROOT=${0:A:h:h}
 OUT=${2:a}
 DD="${HERDZ_DD:-$ROOT/.worktrees/_bench/dd}"

@@ -11,11 +11,11 @@ Build numbers must keep increasing within one version (`MARKETING_VERSION` in `A
 
 ## One-time setup in Xcode (local uploads)
 
-In Xcode, open Settings > Accounts and add the Apple ID that belongs to team `TEAMID0000`. `-allowProvisioningUpdates` then creates the App Store profile for `io.herdz.app` the first time you export.
+In Xcode, open Settings > Accounts and add your Apple ID, then put your team ID in `App/Config/Local.xcconfig` (`DEVELOPMENT_TEAM = ABCDE12345`; the file is gitignored). `-allowProvisioningUpdates` then creates the App Store profile for `io.herdz.app` the first time you export.
 
 ## One-time setup for the workflow
 
-1. **Runner**: in the runner app, open the menu bar icon, click **+**, and add `example/herdz`. the runner app labels the runner `herdz`, the label the workflow targets. Jobs run as you under launchd, using the Xcode, XcodeGen and simulator already on this Mac. The login keychain must be unlocked, so stay logged in.
+1. **Runner**: register a self-hosted runner for the repository on your Mac with the label `herdz`, the label the workflow targets. Set the repository variables `SIM_ID` (a simulator UDID for the app tests) and, optionally, `SIM_LOCK`. Jobs run as you under launchd, using the Xcode, XcodeGen and simulator already on this Mac. The login keychain must be unlocked, so stay logged in.
 2. **API key**: create one as described below.
 3. **Secrets**: add them under GitHub > Settings > Secrets and variables > Actions. The three API key secrets are required; the two certificate secrets are optional.
 
@@ -27,14 +27,14 @@ In Xcode, open Settings > Accounts and add the Apple ID that belongs to team `TE
 | `DIST_CERT_P12_BASE64` | no | The "Apple Distribution" certificate and its private key, as a base64-encoded .p12 |
 | `DIST_CERT_PASSWORD` | no | The password you set when exporting that .p12 |
 
-Without the .p12 secrets, the job signs with the "Apple Distribution: … (TEAMID0000)" identity in your login keychain. With them, it imports the .p12 into a temporary keychain and adds that keychain to the search list. Afterwards it deletes that temporary keychain and restores the search list exactly as it was. It never modifies the login keychain.
+Without the .p12 secrets, the job signs with the "Apple Distribution: … (your team)" identity in your login keychain. With them, it imports the .p12 into a temporary keychain and adds that keychain to the search list. Afterwards it deletes that temporary keychain and restores the search list exactly as it was. It never modifies the login keychain.
 
 The job does its work inside the runner's workspace: derived data and archives go to `.ci/` there. The app unit tests run on the iPhone 17e simulator, wrapped in `.worktrees/_bench/sim-lock.sh`, and are skipped when that script is missing. `swift test` in HerdzCore always runs.
 
 ### Distribution certificate (.p12, optional)
 
 1. Open Keychain Access > login > My Certificates.
-2. Expand **Apple Distribution: … (TEAMID0000)** so that its private key shows.
+2. Expand **Apple Distribution: … (your team)** so that its private key shows.
 3. Select both the certificate and the key, then choose File > Export Items… and save as `herdz-dist.p12` with a strong password.
 4. Store it as a secret:
    ```sh

@@ -13,3 +13,14 @@ xcuserdata/
 node_modules/
 dist/
 .astro/
+
+# Local signing team (see App/Config/Signing.xcconfig)
+App/Config/Local.xcconfig
+
+# Private working notes, kept on the maintainer's machine only
+HANDOFF.md
+checklist.md
+desktop/
+docs/plans/
+docs/audits/
+research/mobile-clients-comparison.md

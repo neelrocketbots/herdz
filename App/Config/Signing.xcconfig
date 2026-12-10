@@ -1,0 +1,4 @@
+// Signing. Set your own team in Local.xcconfig next to this file (gitignored):
+//   DEVELOPMENT_TEAM = ABCDE12345
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

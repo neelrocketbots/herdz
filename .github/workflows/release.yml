@@ -1,5 +1,5 @@
 # Archives Herdz, uploads it to App Store Connect (TestFlight), and optionally adds it to a tester group.
-# Runs on the owner's Mac through a self-hosted runner. Secrets and setup: docs/release.md.
+# Runs on the maintainer's Mac through a self-hosted runner. Secrets and setup: docs/release.md.
 name: Release
 
 on:
@@ -25,8 +25,10 @@ jobs:
     timeout-minutes: 120
     env:
       BUILD_NUMBER: ${{ github.run_number }}
-      SIM_ID: B7186689-220D-4A4A-AEE9-B8BAE52B748E
-      SIM_LOCK: /Users/neel/Dev/herdie/.worktrees/_bench/sim-lock.sh
+      # Repository variables, set on the runner's Mac: the simulator for app tests, and an optional lock script
+      # that serialises simulator use. Without SIM_ID the app tests are skipped.
+      SIM_ID: ${{ vars.SIM_ID }}
+      SIM_LOCK: ${{ vars.SIM_LOCK }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -47,9 +49,9 @@ jobs:
       - name: App tests (iPhone 17e simulator)
         working-directory: App
         run: |
-          if [ ! -x "$SIM_LOCK" ]; then echo "No sim-lock.sh on this Mac, skipping app tests."; exit 0; fi
+          if [ -z "$SIM_ID" ]; then echo "No SIM_ID variable, skipping app tests."; exit 0; fi
           xcodegen generate >/dev/null
-          "$SIM_LOCK" xcodebuild test -project Herdz.xcodeproj -scheme Herdz \
+          ${SIM_LOCK:+"$SIM_LOCK"} xcodebuild test -project Herdz.xcodeproj -scheme Herdz \
             -destination "id=$SIM_ID" -derivedDataPath "$WORK/dd-test" -quiet
 
       - name: Install API key (and optional .p12)

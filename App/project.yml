@@ -12,10 +12,12 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    DEVELOPMENT_TEAM: TEAMID0000
     # scripts/release.sh overrides CURRENT_PROJECT_VERSION with an increasing build number.
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
 targets:
   Herdz:
     type: application
