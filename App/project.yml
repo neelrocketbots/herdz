@@ -13,6 +13,9 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     DEVELOPMENT_TEAM: TEAMID0000
+    # scripts/release.sh overrides CURRENT_PROJECT_VERSION with an increasing build number.
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
 targets:
   Herdz:
     type: application
@@ -28,6 +31,10 @@ targets:
       path: Herdz/Info.plist
       properties:
         CFBundleDisplayName: Herdz
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # SSH only, standard published algorithms (mass market). Distributing on the App Store in France needs an ANSSI declaration first.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: Herdz connects to your Mac over SSH.
@@ -39,6 +46,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.herdz.app
         TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   HerdzTests:
