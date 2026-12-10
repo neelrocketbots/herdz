@@ -1,4 +1,4 @@
-# Herdz (working name)
+# Herdz
 
 A chat-first phone app for Herdr. It shows agents as conversations, never as terminals.
 
@@ -9,8 +9,8 @@ A chat-first phone app for Herdr. It shows agents as conversations, never as ter
 
 ## Decisions so far
 
-- **No terminal view anywhere.** Agent panes show as chats. Shell panes (dev server, tests)
-  show only their command, state and last line, with Restart / Stop.
+- **Chats first, terminal second.** Agent panes show as chats. A raw Terminal screen with a key bar
+  is there as an escape hatch (from a chat's ⋯ menu or a Spaces card).
 - **Chat comes from the agent's own session file.** It is never parsed from terminal text. See `research/feasibility.md`.
 - **Compose** takes photos, camera shots, pasted screenshots and dictation
   (on-device model or Apple speech).
@@ -34,4 +34,4 @@ Spec: `docs/specs/2026-12-07-herdz-v1-design.md`.
 
 ## Open questions
 
-- Name.
+- None open in this file. Current state and what's next: `HANDOFF.md`.
