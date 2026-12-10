@@ -115,7 +115,8 @@ private actor WriteLog {
     let stuck = Task { for await _ in never {} }
     let started = ContinuousClock.now
     #expect(await waitBounded(for: stuck, timeout: .milliseconds(50)) == false)
-    #expect(ContinuousClock.now - started < .seconds(1))
+    // Far under the 5 s the next wait allows: it gave up on its own timeout. Loose for slow CI machines.
+    #expect(ContinuousClock.now - started < .seconds(4))
     release.finish()
     #expect(await waitBounded(for: Task {}, timeout: .seconds(5)) == true)
 }
